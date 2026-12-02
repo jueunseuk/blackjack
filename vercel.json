@@ -1,0 +1,10 @@
+{
+    "$schema": "https://openapi.vercel.sh/vercel.json",
+    "framework": "vite",
+    "outputDirectory": "dist",
+    "functions": { "api/index.js": { "maxDuration": 10 } },
+    "rewrites": [
+        { "source": "/api/:path*", "destination": "/api/index?endpoint=:path*" },
+        { "source": "/:path((?!api/|assets/).*)", "destination": "/index.html" }
+    ]
+}

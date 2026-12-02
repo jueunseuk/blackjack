@@ -1,0 +1,47 @@
+# Blackjack
+
+한 방에서 두 플레이어가 자동 딜러와 각각 승부하는 한국어 블랙잭입니다. 가상 칩, 블랙잭 규칙 설정, 진행 중 재접속, 누적 전적을 지원합니다.
+
+## 로컬에서 실행
+
+Node.js 24와 npm을 준비합니다.
+
+1. `npm install`을 실행합니다.
+2. Upstash 콘솔에서 개발용 Redis 데이터베이스를 만들고 REST URL과 REST Token을 복사합니다.
+3. `.env.example`을 `.env.local`로 복사한 후 아래 값을 입력합니다.
+4. `npm run dev`를 실행하고 출력된 주소를 엽니다. Vite가 같은 주소에서 API도 제공합니다.
+5. 일반 창과 시크릿 창 또는 별도 기기에서 각각 다른 프로필로 입장합니다. 둘 다 준비하고 방장이 시작합니다.
+
+| 변수 | 값 |
+| --- | --- |
+| ROOM_PASSWORD | 두 사람이 공유할 방 암호 |
+| SESSION_SECRET | 최소 32바이트의 무작위 서명 키. `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`로 생성 |
+| PLAYER_ONE_NAME / PLAYER_TWO_NAME | 프로필 표시 이름 |
+| INITIAL_CHIPS | 최초 지급 및 무료 충전 목표 잔액. 기본값 1000, 최소 100 |
+| UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN | Upstash 데이터베이스의 REST 자격 증명 |
+| REDIS_KEY_PREFIX | 개발, Preview, Production에 각각 고유한 접두사 |
+| APP_ORIGIN | 선택 사항. 하나의 고정 도메인만 허용할 때 브라우저의 Origin을 지정 |
+
+`.env.local`은 Git에서 제외됩니다. 비밀 환경 변수 이름에 `VITE_`를 붙이면 브라우저 번들에 노출될 수 있습니다.
+
+## 테스트
+
+- `npm run lint`, `npm run test`, `npm run build`
+- 브라우저를 처음 준비할 때 `npx playwright install chromium`, 이후 `npm run test:e2e`
+- 자동 통합 및 브라우저 테스트에는 격리된 테스트 저장소가 사용됩니다.
+- 실제 데이터 연결은 개발용 Upstash를 설정한 뒤 두 창에서 한 라운드를 정산하고 Vite를 재시작한 후 잔액과 전적을 다시 조회해 확인합니다.
+
+## Vercel 설정
+
+1. 이 저장소를 Git 호스팅에 올린 후 Vercel의 New Project에서 가져옵니다.
+2. 프로젝트 루트를 저장소 루트로 두고 프레임워크를 Vite, Node.js 버전을 24.x로 설정합니다. 빌드는 `npm run build`, 출력은 `dist`입니다.
+3. Vercel 환경 변수에 위 설정을 등록합니다. Preview와 Production의 Redis 데이터베이스나 `REDIS_KEY_PREFIX`를 분리합니다. 방 암호와 세션 키도 환경별로 정합니다.
+4. Preview에서 `/guide`의 직접 접근, `/api/auth/profiles`의 JSON 응답, 독립 브라우저 2개의 입장과 재접속, 정산 후 전적을 확인한 후 Production을 배포합니다.
+
+[Vercel의 Vite 가이드](https://vercel.com/docs/frameworks/frontend/vite) · [Vercel Functions 제한](https://vercel.com/docs/functions/limitations)
+
+## 구성과 운영 특성
+
+React + Vite 화면은 `src`, 단일 Node Function 진입점은 `api`, 게임 엔진과 Redis 저장소는 `server`에 있습니다. 상세 문서는 `docs`에서 확인할 수 있습니다.
+
+연결은 정상 Heartbeat에서 30초 뒤 끊긴 것으로 간주합니다. 10분 유예가 지난 라운드는 다음 인증 요청에서 취소되고, 미정산 베팅과 추가 베팅이 반환됩니다. 브라우저가 장시간 백그라운드에 머물면 연결이 일시 정지될 수 있습니다.

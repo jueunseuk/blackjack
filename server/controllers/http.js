@@ -1,0 +1,121 @@
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+
+import { IDS } from "../game/engine.js";
+import { redisRepository } from "../repositories/redis.js";
+import { createRoom, RoomError } from "../services/room.js";
+
+const WEEK = 7 * 24 * 60 * 60;
+const COMMANDS = {
+    "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
+    "POST game/bet/confirm": "confirm", "POST game/bet/cancel": "cancel", "POST game/action": "action",
+    "POST game/next": "next", "POST game/lobby": "lobby", "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave"
+};
+const hash = (value) => createHash("sha256").update(value).digest();
+const equals = (a, b) => timingSafeEqual(hash(a), hash(b));
+const signed = (payload, secret) => createHmac("sha256", secret).update(payload).digest("base64url");
+const cookieName = "blackjack_session";
+
+const readSession = (req, secret, now) => {
+    const raw = req.headers.cookie?.split(";").map((item) => item.trim()).find((item) => item.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
+    const [payload, signature] = raw?.split(".") ?? [];
+    if (!signature || !equals(signature, signed(payload, secret))) return null;
+    try {
+        const actor = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+        return IDS.includes(actor.id) && now < actor.expires && typeof actor.sid === "string" ? actor : null;
+    } catch {
+        return null;
+    }
+};
+
+const cookie = (value, maxAge, secure) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+const badBody = () => new RoomError("INVALID_BODY", "요청 형식을 확인해 주세요.", 400);
+const readBody = async (req) => {
+    if (req.headers["content-type"]?.split(";")[0] !== "application/json") throw badBody();
+    let body = req.body;
+    if (body === undefined) {
+        const chunks = [];
+        let length = 0;
+        for await (const chunk of req) {
+            const bytes = Buffer.from(chunk);
+            length += bytes.length;
+            if (length > 4096) throw badBody();
+            chunks.push(bytes);
+        }
+        body = Buffer.concat(chunks).toString("utf8");
+    }
+    try {
+        if (typeof body === "string") body = JSON.parse(body);
+        if (!body || typeof body !== "object" || Array.isArray(body) || Buffer.byteLength(JSON.stringify(body)) > 4096) throw badBody();
+        return body;
+    } catch {
+        throw badBody();
+    }
+};
+
+export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory } = {}) => {
+    let storage = repository;
+    const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
+    return async (req, res) => {
+        const send = (status, payload) => {
+            res.statusCode = status;
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.end(JSON.stringify(payload));
+        };
+        try {
+            const secure = env.VERCEL === "1" || env.NODE_ENV === "production";
+            const origin = env.APP_ORIGIN || `${secure ? "https" : "http"}://${req.headers.host}`;
+            const url = new URL(req.url, "http://localhost");
+            const path = (url.pathname === "/api/index" ? url.searchParams.get("endpoint") || "" : url.pathname.slice(5)).replace(/^\/+|\/+$/g, "");
+            const route = `${req.method} ${path}`;
+            if (route === "GET auth/profiles") return send(200, { success: true, data: IDS.map((id) => ({ id, name: names[id] })) });
+            if (req.method !== "GET" && (req.headers.origin !== origin || req.headers["x-blackjack-request"] !== "1")) {
+                throw new RoomError("ORIGIN", "허용되지 않은 요청입니다.", 403);
+            }
+            const initialChips = Number(env.INITIAL_CHIPS || 1000);
+            const secret = env.SESSION_SECRET;
+            if (!env.ROOM_PASSWORD || !secret || Buffer.byteLength(secret) < 32 || !Number.isSafeInteger(initialChips) || initialChips < 100) {
+                throw new RoomError("CONFIG", "서버 환경 변수 설정을 확인해 주세요.", 503);
+            }
+            const actor = readSession(req, secret, clock());
+            if (!actor && route !== "POST auth/join") throw new RoomError("UNAUTHORIZED", "다시 입장해 주세요.", 401);
+            storage ??= redisRepository(env);
+            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory });
+            let data;
+            if (route === "POST auth/join") {
+                const body = await readBody(req);
+                const ip = (env.VERCEL === "1" ? req.headers["x-vercel-forwarded-for"] : null) || req.socket.remoteAddress || "unknown";
+                if (await storage.limit(hash(ip).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "입장 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+                if (!IDS.includes(body.playerId) || typeof body.password !== "string") throw badBody();
+                if (!equals(body.password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
+                const next = { id: body.playerId, sid: actor?.id === body.playerId ? actor.sid : randomUUID(), expires: clock() + WEEK * 1000 };
+                data = await room.join(next);
+                const payload = Buffer.from(JSON.stringify(next)).toString("base64url");
+                res.setHeader("Set-Cookie", cookie(`${payload}.${signed(payload, secret)}`, WEEK, secure));
+            } else if (["GET room", "GET game/state", "GET auth/session", "GET statistics"].includes(route)) {
+                data = await room.read(actor);
+                if ((route === "GET room" || route === "GET game/state") && url.searchParams.get("revision") === String(data.revision) && url.searchParams.get("presence") === data.players.map((player) => Number(player.connected)).join("")) {
+                    data = { unchanged: true, version: data.version, revision: data.revision };
+                }
+            } else if (route === "POST room/heartbeat") {
+                data = await room.read(actor, true);
+            } else if (route === "GET statistics/history") {
+                const offset = Number(url.searchParams.get("offset") ?? 0);
+                if (!Number.isSafeInteger(offset) || offset < 0) throw badBody();
+                data = await room.history(actor, offset);
+            } else if (Object.hasOwn(COMMANDS, route)) {
+                const body = await readBody(req);
+                if (typeof body.requestId !== "string" || !/^[\da-f-]{36}$/i.test(body.requestId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0 || !(body.roundId === null || typeof body.roundId === "string")) throw badBody();
+                data = await room.command(actor, COMMANDS[route], body);
+                if (COMMANDS[route] === "leave") res.setHeader("Set-Cookie", cookie("", 0, secure));
+            } else {
+                throw new RoomError("NOT_FOUND", "API를 찾을 수 없습니다.", 404);
+            }
+            return send(200, { success: true, data });
+        } catch (error) {
+            if (error instanceof RoomError) return send(error.status, { success: false, error: { code: error.code, message: error.message } });
+            return send(503, { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "게임 상태를 불러오거나 저장할 수 없습니다. 잠시 후 다시 시도해 주세요." } });
+        }
+    };
+};

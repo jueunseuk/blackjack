@@ -1,0 +1,134 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+
+import { api, errorText } from "@/apis/client";
+import { POLL } from "@/constants/app";
+
+const RoomContext = createContext(null);
+const requestId = () => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+
+export const useRoom = () => useContext(RoomContext);
+
+export const RoomProvider = ({ children }) => {
+    const [room, setRoom] = useState(null);
+    const [status, setStatus] = useState("loading");
+    const [error, setError] = useState("");
+    const [busy, setBusy] = useState(false);
+    const current = useRef(null);
+    const inFlight = useRef(false);
+    const epoch = useRef(0);
+    const retry = useRef(null);
+    const wake = useRef(null);
+
+    const accept = useCallback((data) => {
+        const previous = current.current;
+        if (data?.unchanged || (data && previous && (data.revision < previous.revision || (data.revision === previous.revision && data.observedAt < previous.observedAt)))) return;
+        current.current = data;
+        setRoom(data);
+    }, []);
+
+    useEffect(() => {
+        let timer;
+        let running = false;
+        let failures = 0;
+        let heartbeatAt = 0;
+        let stopped = false;
+        const controller = new AbortController();
+        const poll = async (force = false) => {
+            if (stopped || running) return;
+            clearTimeout(timer);
+            running = true;
+            const generation = epoch.current;
+            try {
+                const snapshot = current.current;
+                const heartbeat = force || !snapshot || Date.now() >= heartbeatAt;
+                const query = snapshot ? `?revision=${snapshot.revision}&presence=${snapshot.players.map((p) => Number(p.connected)).join("")}` : "";
+                const data = await (heartbeat ? api("room/heartbeat", { method: "POST", body: {}, signal: controller.signal }) : api(`${snapshot.game ? "game/state" : "room"}${query}`, { signal: controller.signal }));
+                if (stopped || generation !== epoch.current) return;
+                if (heartbeat) heartbeatAt = Date.now() + POLL.heartbeat;
+                accept(data);
+                failures = 0;
+                setStatus("online");
+            } catch (failure) {
+                if (stopped || generation !== epoch.current) return;
+                if (failure.code === "UNAUTHORIZED") {
+                    accept(null);
+                    setStatus("guest");
+                } else {
+                    failures++;
+                    setStatus("offline");
+                }
+            } finally {
+                running = false;
+                if (!stopped && (current.current || failures)) {
+                    const delay = current.current?.game?.paused ? POLL.paused : current.current?.game ? POLL.game : POLL.lobby;
+                    timer = setTimeout(poll, document.hidden ? POLL.background : Math.min(delay * 2 ** failures, POLL.maximum));
+                }
+            }
+        };
+        const onVisibility = () => { if (!document.hidden) poll(true); };
+        wake.current = onVisibility;
+        document.addEventListener("visibilitychange", onVisibility);
+        window.addEventListener("online", onVisibility);
+        poll(true);
+        return () => {
+            stopped = true;
+            controller.abort();
+            clearTimeout(timer);
+            document.removeEventListener("visibilitychange", onVisibility);
+            window.removeEventListener("online", onVisibility);
+        };
+    }, [accept]);
+
+    const run = async (operation) => {
+        if (inFlight.current) return false;
+        inFlight.current = true;
+        setBusy(true);
+        setError("");
+        try {
+            await operation();
+            return true;
+        } catch (failure) {
+            setError(errorText(failure));
+            if (!failure.code || failure.status >= 500) setStatus("offline");
+            if (failure.code === "UNAUTHORIZED") {
+                epoch.current++;
+                accept(null);
+                setStatus("guest");
+            }
+            wake.current?.();
+            return false;
+        } finally {
+            inFlight.current = false;
+            setBusy(false);
+        }
+    };
+
+    const join = (playerId, password) => run(async () => {
+        const data = await api("auth/join", { method: "POST", body: { playerId, password } });
+        epoch.current++;
+        accept(null);
+        accept(data);
+        setStatus("online");
+        wake.current?.();
+    });
+
+    const command = (path, values = {}, method = "POST") => run(async () => {
+        const snapshot = current.current;
+        const key = JSON.stringify([path, values, snapshot.game?.round.id, snapshot.version]);
+        if (retry.current?.key !== key) retry.current = { key, body: { ...values, requestId: requestId(), expectedVersion: snapshot.version, roundId: snapshot.game?.round.id ?? null } };
+        const data = await api(path, { method, body: retry.current.body });
+        retry.current = null;
+        if (path.endsWith("/leave")) epoch.current++;
+        accept(path.endsWith("/leave") ? null : data);
+        setStatus(path.endsWith("/leave") ? "guest" : "online");
+    });
+
+    return <RoomContext.Provider value={{ room, status, error, busy, join, command, setError }}>{children}</RoomContext.Provider>;
+};

@@ -1,0 +1,12 @@
+# 프로젝트 작업 지침
+
+- 사용자 대상 UI와 설명은 한국어로 작성한다. 블랙잭 용어는 영어를 병기할 수 있다.
+- React, Vite, JavaScript, styled-components, React Router DOM, Lucide, Context를 사용한다. 서버는 Vercel Node Functions와 Upstash Redis를 사용한다.
+- src는 화면과 클라이언트 상태, api는 HTTP 진입점, server는 권한·규칙·Redis, tests는 검증, docs는 운영 문서를 담당한다.
+- ESM, const 우선, 화살표 함수, 큰따옴표, 세미콜론, 공백 4칸을 사용한다. 짧은 문장과 JSX props에는 불필요한 줄바꿈을 피한다. src import는 @ 별칭을 우선한다.
+- React 컴포넌트는 PascalCase, 훅은 use, 이벤트 핸들러는 handle 접두사를 사용한다. API 요청은 apis 또는 hooks의 함수를 사용한다.
+- styled-components ThemeProvider 및 transient props를 사용하고 모바일 우선으로 구성한다.
+- 서버가 카드, 게임 상태, 칩의 기준이다. 결과와 칩 변경은 Redis CAS에 함께 기록한다. 요청 식별자, 버전, 라운드 ID를 확인한다.
+- HttpOnly 세션, Origin 검증, 시도 제한을 유지한다. 비밀과 미공개 카드를 응답, 번들, 로그에 넣지 않는다.
+- 변경 후 npm run lint, npm run test, npm run build를 실행한다. 테스트는 운영 Redis에 연결하지 않는다.
+- 요청 밖의 기능이나 리팩토링을 피한다. 운영 배포와 운영 데이터 삭제는 사용자 승인을 얻는다.
