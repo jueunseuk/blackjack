@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, newRound, score, validSettings } from "../game/engine.js";
+import { recordEvent } from "../game/events.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
@@ -87,7 +88,7 @@ const view = (state, id, names, now) => {
         game: game ? {
             id: game.id, settings: game.settings, paused: !!missing.length,
             reconnectUntil: missing.length ? Math.min(...missing.map((key) => disconnectAt(state.seats[key]) + RECONNECT)) : null,
-            round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn, dealer,
+            round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn, dealer, events: round.events ?? [],
                 dealerScore: score(dealer).total, dealerHidden: dealer.length === 1,
                 hands: Object.fromEntries(IDS.map((key) => [key, (round.hands[key] || []).map((hand) => ({ ...hand, score: score(hand.cards).total }))])) },
             actions: missing.length ? [] : actionsFor(state, id)
@@ -139,13 +140,15 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory) => {
         if (cmd === "confirm" || cmd === "cancel") {
             requireRound(round, "BETTING");
             if (cmd === "cancel") {
+                if (round.bets[id] !== undefined) recordEvent(round, "BET_CANCELLED", now, { playerId: id, amount: round.bets[id] });
                 delete round.bets[id];
             } else {
                 demand(round.bets[id] === undefined, "ALREADY_CONFIRMED", "이미 베팅했습니다.");
                 demand(isAmount(body.amount, game.settings.min, game.settings.max), "INVALID_BET", "베팅 범위와 10칩 단위를 확인해 주세요.", 400);
                 demand(body.amount <= player.chips, "INSUFFICIENT_CHIPS", "보유 칩이 부족합니다.");
                 round.bets[id] = body.amount;
-                if (IDS.every((key) => round.bets[key] !== undefined)) return deal(state, now, deckFactory?.(game.settings.decks));
+                recordEvent(round, "BET_CONFIRMED", now, { playerId: id, amount: body.amount });
+                if (IDS.every((key) => round.bets[key] !== undefined)) return deal(state, now, deckFactory?.(game.settings.decks, round.number));
             }
         } else if (cmd === "action") {
             requireRound(round, "PLAYER_TURN");
@@ -154,6 +157,7 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory) => {
         } else if (cmd === "next") {
             requireRound(round, "ROUND_RESULT");
             demand(canAfford(state), "INSUFFICIENT_CHIPS", "대기실로 돌아가 칩을 충전해 주세요.");
+            if (!round.agreed[id]) recordEvent(round, "NEXT_AGREED", now, { playerId: id });
             round.agreed[id] = true;
             if (IDS.every((key) => round.agreed[key])) game.round = newRound(round.number + 1, now);
         }

@@ -1,14 +1,25 @@
 import styled, { css, keyframes } from "styled-components";
 
-export const PlayingCard = ({ card, hidden = false, animate = false }) => (
-    <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $animate={animate} $hidden={hidden} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
+import { motion } from "@/styles/theme";
+
+export const PlayingCard = ({ card, hidden = false, movement }) => (
+    <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $movement={movement} $hidden={hidden} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true">{card.rank}<br />{card.suit}</Corner>}
         <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>
     </Card>
 );
 
 export const Cards = styled.div`display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; min-width: 0;`;
-const arrive = keyframes`from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); }`;
+const arrive = keyframes`from { opacity: 0; transform: translate(var(--deal-x, 18px), var(--deal-y, -20px)) rotate(-5deg); } to { opacity: 1; transform: none; }`;
+const flipAway = keyframes`from { transform: perspective(350px) rotateY(0); } to { transform: perspective(350px) rotateY(90deg); }`;
+const flipIn = keyframes`from { transform: perspective(350px) rotateY(-90deg); } to { transform: perspective(350px) rotateY(0); }`;
+const movementStyles = {
+    CARD_DEALT: css`animation: ${arrive} ${motion.deal}ms ${motion.travel} both;`,
+    CARD_DRAWN: css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
+    DEALER_CARD_DRAWN: css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
+    "flip-away": css`animation: ${flipAway} ${motion.flip / 2}ms ease-in both;`,
+    "flip-in": css`animation: ${flipIn} ${motion.flip / 2}ms ${motion.ease} both;`
+};
 const Card = styled.span`
     flex: 0 0 auto; width: var(--card-width, clamp(42px, 13vw, 68px)); aspect-ratio: 5/7; position: relative;
     border-radius: 6px; display: grid; place-items: center;
@@ -16,7 +27,7 @@ const Card = styled.span`
     background: ${({ $hidden }) => $hidden ? "repeating-linear-gradient(135deg, #1b3834 0 3px, #214540 3px 5px)" : "#f5f5f5"};
     border: 1px solid ${({ $hidden }) => $hidden ? "#458479" : "#d7d7d7"};
     box-shadow: 0 2px 4px #0003;
-    ${({ $animate }) => $animate && css`animation: ${arrive} 180ms ease-out;`}
+    ${({ $movement }) => movementStyles[$movement]}
 `;
 const Corner = styled.span`position: absolute; left: 10%; top: 8%; font: 700 .76rem/.9 system-ui;`;
 const Mark = styled.span`font-size: clamp(1.35rem, 4vw, 2.25rem); line-height: 1;`;

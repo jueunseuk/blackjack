@@ -30,6 +30,9 @@ export const RoomProvider = ({ children }) => {
         const previous = current.current;
         if (data?.unchanged || (data && previous && (data.revision < previous.revision || (data.revision === previous.revision && data.observedAt < previous.observedAt)))) return;
         current.current = data;
+        if (data && previous && data.version === previous.version && data.id === previous.id
+            && data.game?.reconnectUntil === previous.game?.reconnectUntil
+            && data.players.every((player, index) => player.connected === previous.players[index].connected && player.name === previous.players[index].name)) return;
         setRoom(data);
     }, []);
 
@@ -38,6 +41,7 @@ export const RoomProvider = ({ children }) => {
         let running = false;
         let failures = 0;
         let heartbeatAt = 0;
+        let refreshPending = false;
         let stopped = false;
         const controller = new AbortController();
         const poll = async (force = false) => {
@@ -50,13 +54,13 @@ export const RoomProvider = ({ children }) => {
                 const heartbeat = force || !snapshot || Date.now() >= heartbeatAt;
                 const query = snapshot ? `?revision=${snapshot.revision}&presence=${snapshot.players.map((p) => Number(p.connected)).join("")}` : "";
                 const data = await (heartbeat ? api("room/heartbeat", { method: "POST", body: {}, signal: controller.signal }) : api(`${snapshot.game ? "game/state" : "room"}${query}`, { signal: controller.signal }));
-                if (stopped || generation !== epoch.current) return;
+                if (stopped || generation !== epoch.current || refreshPending) return;
                 if (heartbeat) heartbeatAt = Date.now() + POLL.heartbeat;
                 accept(data);
                 failures = 0;
                 setStatus("online");
             } catch (failure) {
-                if (stopped || generation !== epoch.current) return;
+                if (stopped || generation !== epoch.current || refreshPending) return;
                 if (failure.code === "UNAUTHORIZED") {
                     accept(null);
                     setStatus("guest");
@@ -66,14 +70,22 @@ export const RoomProvider = ({ children }) => {
                 }
             } finally {
                 running = false;
-                if (!stopped && (current.current || failures)) {
+                if (!stopped && refreshPending) {
+                    refreshPending = false;
+                    poll(true);
+                } else if (!stopped && (current.current || failures)) {
                     const delay = current.current?.game?.paused ? POLL.paused : current.current?.game ? POLL.game : POLL.lobby;
                     timer = setTimeout(poll, document.hidden ? POLL.background : Math.min(delay * 2 ** failures, POLL.maximum));
                 }
             }
         };
-        const onVisibility = () => { if (!document.hidden) poll(true); };
-        wake.current = onVisibility;
+        const onVisibility = () => {
+            if (document.hidden) return;
+            if (current.current) setStatus("syncing");
+            if (running) refreshPending = true;
+            else poll(true);
+        };
+        wake.current = () => poll(true);
         document.addEventListener("visibilitychange", onVisibility);
         window.addEventListener("online", onVisibility);
         poll(true);

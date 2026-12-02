@@ -2,6 +2,7 @@ import styled, { createGlobalStyle, css } from "styled-components";
 
 export const theme = { bg: "#111318", surface: "#191c23", raised: "#22262e", border: "#303641", text: "#f1f3f5", muted: "#a1a8b3", primary: "#3fbf94", warning: "#e9b85c", danger: "#e16a72" };
 export const breakpoint = { mobile: "480px", tablet: "768px", desktop: "1024px", wide: "1440px" };
+export const motion = { button: 140, ui: 190, sheet: 240, exit: 180, deal: 220, card: 290, flip: 420, result: 320, chips: 340, ease: "cubic-bezier(.2,.65,.25,1)", travel: "cubic-bezier(.35,.05,.25,1)" };
 export const Global = createGlobalStyle`
     * { box-sizing: border-box; }
     body { margin: 0; min-width: 320px; min-height: 100dvh; color: ${({ theme }) => theme.text}; background: ${({ theme }) => theme.bg}; font: 1rem/1.55 Pretendard, "Malgun Gothic", system-ui, sans-serif; }
@@ -22,7 +23,9 @@ export const control = css`
     padding: 9px 15px; border: 1px solid ${({ theme, $primary }) => $primary ? theme.primary : theme.border};
     background: ${({ theme, $primary }) => $primary ? theme.primary : theme.raised};
     color: ${({ theme, $primary }) => $primary ? theme.bg : theme.text}; font-weight: 650;
+    transition: filter ${motion.button}ms ${motion.ease}, opacity ${motion.button}ms ${motion.ease}, transform ${motion.button}ms ${motion.ease};
     &:hover:not(:disabled) { filter: brightness(1.12); }
+    &:active:not(:disabled) { transform: scale(.98); }
 `;
 export const Button = styled.button`${control}`;
 export const Panel = styled.section`border: 1px solid ${({ theme }) => theme.border}; background: ${({ theme }) => theme.surface}; border-radius: 12px; padding: clamp(14px, 3vw, 24px);`;
