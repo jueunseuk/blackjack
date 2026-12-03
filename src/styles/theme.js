@@ -20,9 +20,9 @@ export const Global = createGlobalStyle`
 
 export const control = css`
     display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border-radius: 8px;
-    padding: 9px 15px; border: 1px solid ${({ theme, $primary }) => $primary ? theme.primary : theme.border};
+    padding: 9px 15px; border: 1px solid ${({ theme, $primary, $danger }) => $danger ? theme.danger : $primary ? theme.primary : theme.border};
     background: ${({ theme, $primary }) => $primary ? theme.primary : theme.raised};
-    color: ${({ theme, $primary }) => $primary ? theme.bg : theme.text}; font-weight: 650;
+    color: ${({ theme, $primary, $danger }) => $danger ? theme.danger : $primary ? theme.bg : theme.text}; font-weight: 650;
     transition: filter ${motion.button}ms ${motion.ease}, opacity ${motion.button}ms ${motion.ease}, transform ${motion.button}ms ${motion.ease};
     &:hover:not(:disabled) { filter: brightness(1.12); }
     &:active:not(:disabled) { transform: scale(.98); }

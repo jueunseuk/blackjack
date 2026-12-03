@@ -5,7 +5,7 @@ import styled from "styled-components";
 
 import { isChipAmount, MAX_CHIPS } from "../../shared/settings.js";
 import { api, errorText } from "@/apis/client";
-import { ConfirmModal } from "@/components/settings/ConfirmModal";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { breakpoint, Button, Input, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";

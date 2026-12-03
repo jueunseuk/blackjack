@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { Settings } from "@/components/lobby/Settings";
 import { ROOM_NAME, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
-import { breakpoint, Button, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";
+import { breakpoint, Button, Muted, Panel, Row, Stack } from "@/styles/theme";
 
 export const LobbyPage = () => {
     const { room, command, busy, status } = useRoom();
@@ -14,7 +14,6 @@ export const LobbyPage = () => {
     const disabled = busy || status !== "online" || !me.connected;
     return <Stack>
         <div><h1>{ROOM_NAME}</h1><Muted>두 플레이어가 준비되면 방장이 게임을 시작할 수 있습니다.</Muted></div>
-        {room.notice && <Notice role="status">{room.notice}</Notice>}
         <Seats>{room.players.map((player) => <Panel key={player.id}><Stack>
             <Row><h2>{player.name}</h2>{room.host === player.id && <small><Crown size={15} /> 방장</small>}{player.id === room.id && <small>나</small>}</Row>
             <Muted>{player.connected ? "접속 중" : "미접속"} · {player.ready ? "준비 완료" : "준비 대기"}</Muted>

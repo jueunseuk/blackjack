@@ -3,7 +3,7 @@ import styled from "styled-components";
 
 import { breakpoint, Button, Input, Notice, Row, Stack } from "@/styles/theme";
 
-export const ConfirmModal = ({ title, children, confirmationLabel, requirePassword, busy, blocked, error, onDismiss, onConfirm }) => {
+export const ConfirmModal = ({ title, children, confirmationLabel, requirePassword, danger, busy, blocked, error, onDismiss, onConfirm }) => {
     const dialog = useRef(null);
     const cancel = useRef(null);
     const passwordField = useRef(null);
@@ -46,7 +46,7 @@ export const ConfirmModal = ({ title, children, confirmationLabel, requirePasswo
             {error && <Notice role="alert">{error}</Notice>}
             <Controls>
                 <Button type="button" ref={cancel} disabled={busy} onClick={onDismiss}>취소</Button>
-                <Button $primary disabled={busy || Boolean(blocked) || (requirePassword && !password)}>{busy ? "처리 중…" : confirmationLabel}</Button>
+                <Button $primary={!danger} $danger={danger} disabled={busy || Boolean(blocked) || (requirePassword && !password)}>{busy ? "처리 중…" : confirmationLabel}</Button>
             </Controls>
         </Stack>
     </Dialog>;

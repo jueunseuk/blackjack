@@ -117,6 +117,121 @@ const openLog = async (page) => {
     return page.getByRole("list", { name: "현재 라운드 활동" });
 };
 
+test("공통 로고는 홈으로 이동하고 게임 종료와 재접속은 별도로 동작한다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(60_000);
+    expect((await request.post("/__browser/reset")).ok()).toBe(true);
+    const one = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 }, reducedMotion: "reduce", colorScheme: "light" });
+    const two = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 }, reducedMotion: "reduce", colorScheme: "dark" });
+    const a = await one.newPage();
+    const b = await two.newPage();
+    const home = async (page) => {
+        const logo = page.getByRole("banner").getByRole("link", { name: "Blackjack", exact: true });
+        await expect(logo).toHaveAttribute("href", "/");
+        await logo.click();
+        await expect(page).toHaveURL(new URL("/", baseURL).href);
+        await expect(page.getByRole("heading", { name: "Blackjack" })).toBeVisible();
+    };
+    const start = async () => {
+        await expect(a).toHaveURL(/\/lobby$/);
+        await expect(b).toHaveURL(/\/lobby$/);
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await expect(b).toHaveURL(/\/game$/);
+    };
+    const leave = async (page) => {
+        await action(page, "게임 나가기").click();
+        await action(page.getByRole("dialog", { name: "테이블에서 나갈까요?" }), "나가기").click();
+        await expect(page).toHaveURL(/\/join$/);
+    };
+    const endDialog = (page) => page.getByRole("dialog", { name: "게임을 종료하시겠어요?" });
+
+    try {
+        for (const path of ["/", "/join", "/guide", "/없는-페이지"]) {
+            await a.goto(path);
+            await home(a);
+        }
+        await a.goto("/join");
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/\/lobby$/);
+        await home(a);
+        await a.getByRole("link", { name: "게임 접속", exact: true }).click();
+        await b.goto("/join");
+        await join(b, "PLAYER_TWO");
+        await start();
+        await bet(a);
+        await bet(b);
+        await expect(cards(a)).toHaveCount(2);
+        const active = (await heartbeat(a)).game;
+
+        for (const path of ["/game", "/settings", "/statistics", "/guide"]) {
+            await b.goto(path);
+            await home(b);
+            await expect(b.getByRole("link", { name: "게임 이어하기" })).toBeVisible();
+        }
+        await b.reload();
+        await expect(b).toHaveURL(new URL("/", baseURL).href);
+        await expect(action(a, "스플릿")).toBeEnabled();
+        expect((await heartbeat(b)).game.id).toBe(active.id);
+        await b.getByRole("link", { name: "게임 이어하기" }).click();
+        await expect(cards(b)).toHaveCount(2);
+        await fits(a, 320, 740);
+        await fits(b, 1280);
+
+        await action(a, "게임 종료").click();
+        const confirmation = endDialog(a);
+        await expect(confirmation).toContainText("진행 중인 라운드의 베팅 칩은 반환");
+        await a.keyboard.press("Escape");
+        await expect(confirmation).toBeHidden();
+        await expect(action(a, "게임 종료")).toBeFocused();
+        expect((await heartbeat(a)).game.round.id).toBe(active.round.id);
+
+        let release;
+        const sending = new Promise((resolve) => { release = resolve; });
+        await a.route("**/api/game/end", async (route) => {
+            await sending;
+            await route.continue();
+        }, { times: 1 });
+        await action(a, "게임 종료").click();
+        await action(confirmation, "게임 종료").click();
+        try {
+            await expect(action(confirmation, "처리 중…")).toBeDisabled();
+        } finally {
+            release();
+        }
+        await expect(a).toHaveURL(/\/lobby$/);
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(a.getByRole("status").filter({ hasText: "게임이 종료되었습니다." })).toBeVisible();
+        await expect(b.getByRole("status").filter({ hasText: "상대방이 게임을 종료했습니다." })).toBeVisible();
+        await expect(cards(b)).toHaveCount(0);
+        await expect(action(b, "히트")).toHaveCount(0);
+        await home(a);
+        await home(b);
+        await Promise.all([a.getByRole("link", { name: "게임 접속", exact: true }).click(), b.getByRole("link", { name: "게임 접속", exact: true }).click()]);
+        await start();
+        const second = (await heartbeat(a)).game;
+        expect(second.id).not.toBe(active.id);
+
+        await leave(b);
+        await expect(a.getByText(/재접속을 기다리고/).first()).toBeVisible();
+        const paused = (await heartbeat(a)).game;
+        expect(paused).toMatchObject({ id: second.id, paused: true, reconnectUntil: expect.any(Number) });
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/game$/);
+        expect((await heartbeat(b)).game.id).toBe(second.id);
+        await leave(b);
+        await expect(a.getByText(/재접속을 기다리고/).first()).toBeVisible();
+        await action(a, "게임 종료").click();
+        await action(endDialog(a), "게임 종료").click();
+        await expect(a).toHaveURL(/\/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(b.getByText("상대방이 게임을 종료했습니다.")).toBeVisible();
+    } finally {
+        await one.close();
+        await two.close();
+    }
+});
+
 test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운드의 정산을 확인한다", async ({ browser, baseURL, request }) => {
     test.setTimeout(80_000);
     expect((await request.post("/__browser/reset")).ok()).toBe(true);
@@ -196,7 +311,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(covered(b)).toHaveCount(2);
         for (const [index, rank] of [[1, "6"], [2, "3"]]) {
             const splitHand = seat(b, "상대 자리").getByRole("group", { name: `핸드 ${index}` });
-            await expect(splitHand.getByRole("img", { name: "비공개 카드" })).toBeVisible();
+            await expect(splitHand.getByRole("img", { name: "비공개 카드" })).toHaveCount(1);
             await expect(splitHand.getByRole("img", { name: `${rank} ♠` })).toBeVisible();
         }
         await verifyNetworkPrivacy(b, "PLAYER_ONE", ["6", "3"]);

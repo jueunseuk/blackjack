@@ -36,9 +36,10 @@ const canAfford = (state) => IDS.every((id) => state.players[id].chips >= state.
 const canStart = (state, now) => !state.game && allConnected(state, now) && IDS.every((id) => state.ready[id]) && canAfford(state) && validSettings(state.settings);
 const disconnectAt = (seat) => seat.leftAt ?? seat.seen + OFFLINE;
 
-const endGame = (state, now, reason) => {
+const endGame = (state, now, reason, endedBy) => {
     const { id, settings, startedAt, round } = state.game;
-    state.lastGame = { id, settings: normalizeSettings(settings), startedAt, endedAt: now, reason, players: IDS, rulesVersion: round.rulesVersion ?? LEGACY_RULES_VERSION };
+    refundBets(state);
+    state.lastGame = { id, roundId: round.id, settings: normalizeSettings(settings), startedAt, endedAt: now, reason, endedBy, players: IDS, rulesVersion: round.rulesVersion ?? LEGACY_RULES_VERSION };
     state.game = null;
     state.ready = {};
 };
@@ -50,7 +51,6 @@ const migrate = (state, now) => {
     state.historyGeneration ??= 0;
     state.settings = normalizeSettings(state.settings);
     if (legacyGame) {
-        refundBets(state);
         state.notice = state.game.round.phase === "PLAYER_TURN"
             ? "이전 규칙의 라운드를 취소하고 미정산 베팅을 반환했습니다."
             : "이전 규칙의 게임을 종료했습니다. 대기실에서 새 게임을 시작할 수 있습니다.";
@@ -64,7 +64,6 @@ const reconcile = (state, now) => {
     let changed = false;
     if (state.game && missing.some((id) => now >= disconnectAt(state.seats[id]) + RECONNECT)) {
         const { round } = state.game;
-        refundBets(state);
         state.notice = "재접속 시간이 만료되어 대기실로 이동했습니다.";
         endGame(state, now, round.phase === "ROUND_RESULT" ? "DISCONNECTED" : "CANCELLED");
         changed = true;
@@ -86,7 +85,7 @@ const reconcile = (state, now) => {
 };
 
 const authenticate = (state, actor) => {
-    demand(actor && state.seats[actor.id]?.sid === actor.sid, "UNAUTHORIZED", "다시 입장해 주세요.", 401);
+    demand(IDS.includes(actor?.id) && actor.sid && state.seats[actor.id]?.sid === actor.sid, "UNAUTHORIZED", "다시 입장해 주세요.", 401);
     return actor.id;
 };
 
@@ -94,8 +93,11 @@ const view = (state, id, names, now) => {
     const { game } = state;
     const round = game?.round;
     const missing = game ? IDS.filter((key) => !connected(state, key, now)) : [];
+    const notice = !game && state.lastGame?.endedBy
+        ? state.lastGame.endedBy === id ? "게임이 종료되었습니다." : "상대방이 게임을 종료했습니다."
+        : state.notice;
     return {
-        id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice: state.notice,
+        id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
             const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, busts, wagered, profit, refills, refillChips } = state.players[key];
@@ -179,6 +181,9 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomSta
         setChips(state, body.chips);
     } else if (isReset(cmd)) {
         resetStatistics(state, cmd === "resetAll" ? initialChips : null);
+    } else if (cmd === "end") {
+        endGame(state, now, round.phase === "ROUND_RESULT" ? "FINISHED" : "CANCELLED", id);
+        reconcile(state, now);
     } else if (cmd === "lobby") {
         requireRound(round, "ROUND_RESULT");
         endGame(state, now, "FINISHED");
@@ -275,13 +280,19 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
         command: (actor, cmd, body) => transact(async (state, now) => {
             const id = authenticate(state, actor);
             demand(connected(state, id, now), "PAUSED", "연결을 복구한 후 다시 시도해 주세요.");
-            const receipt = `${id}:${body.requestId}`;
-            if (Object.hasOwn(state.receipts, receipt)) return { id };
+            const ending = cmd === "end";
+            const game = ending ? state.game ?? state.lastGame : state.game;
+            if (ending) demand(game && game.id === body.gameId, "STALE_GAME", "이미 끝났거나 다른 게임입니다.");
+            const receipt = ending ? `${id}:end:${body.gameId}:${body.requestId}` : `${id}:${body.requestId}`;
+            const repeated = Object.hasOwn(state.receipts, receipt);
+            if (!ending && repeated) return { id };
             const parallel = ["ready", "confirm", "cancel", "next"].includes(cmd);
             const lane = `${id}:${cmd === "cancel" ? "confirm" : cmd}`;
             const last = Math.max(state.lanes[lane] ?? 0, state.lanes.barrier ?? 0, state.version - 128);
-            demand(body.expectedVersion === state.version || (parallel && body.expectedVersion >= last && body.expectedVersion < state.version), "STALE_STATE", "게임 상태가 바뀌었습니다. 다시 시도해 주세요.");
-            demand(body.roundId === (state.game?.round.id ?? null), "STALE_ROUND", "이미 다른 라운드가 시작되었습니다.");
+            const acceptsOlderVersion = ending ? body.expectedVersion >= 0 : parallel && body.expectedVersion >= last;
+            demand(body.expectedVersion === state.version || (acceptsOlderVersion && body.expectedVersion < state.version), "STALE_STATE", "게임 상태가 바뀌었습니다. 다시 시도해 주세요.");
+            demand(body.roundId === (game?.round?.id ?? game?.roundId ?? null), "STALE_ROUND", "이미 다른 라운드가 시작되었습니다.");
+            if (ending && (!state.game || repeated)) return { id };
             if (isReset(cmd)) {
                 lobbyOnly(state);
                 demand(typeof body.password === "string", "INVALID_BODY", "입장 암호를 입력해 주세요.", 400);

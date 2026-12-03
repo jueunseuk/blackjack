@@ -6,10 +6,12 @@ import { redisRepository } from "../repositories/redis.js";
 import { createRoom, RoomError } from "../services/room.js";
 
 const WEEK = 7 * 24 * 60 * 60;
+const isUuid = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
     "POST game/bet/confirm": "confirm", "POST game/bet/cancel": "cancel", "POST game/action": "action",
-    "POST game/next": "next", "POST game/lobby": "lobby", "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave",
+    "POST game/next": "next", "POST game/lobby": "lobby", "POST game/end": "end",
+    "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave",
     "PATCH settings/chips": "setChips", "POST settings/reset/statistics": "resetStatistics", "POST settings/reset/all": "resetAll"
 };
 const hash = (value) => createHash("sha256").update(value).digest();
@@ -115,9 +117,11 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 data = await room.history(actor, offset);
             } else if (Object.hasOwn(COMMANDS, route)) {
                 const body = await readBody(req);
+                const command = COMMANDS[route];
                 if (typeof body.requestId !== "string" || !/^[\da-f-]{36}$/i.test(body.requestId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0 || !(body.roundId === null || typeof body.roundId === "string")) throw badBody();
-                data = await room.command(actor, COMMANDS[route], body);
-                if (COMMANDS[route] === "leave") res.setHeader("Set-Cookie", cookie("", 0, secure));
+                if (command === "end" && (!isUuid(body.gameId) || !isUuid(body.roundId))) throw badBody();
+                data = await room.command(actor, command, body);
+                if (command === "leave") res.setHeader("Set-Cookie", cookie("", 0, secure));
             } else {
                 throw new RoomError("NOT_FOUND", "API를 찾을 수 없습니다.", 404);
             }

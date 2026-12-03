@@ -17,7 +17,7 @@ export const Layout = () => {
     }, [activeError]);
     return <>
         <Header><Bar>
-            <Brand to={room ? room.game ? "/game" : "/lobby" : "/"}><Club size={22} fill="currentColor" /><span>{APP_NAME}</span></Brand>
+            <Brand to="/"><Club size={22} fill="currentColor" /><span>{APP_NAME}</span></Brand>
             <Nav aria-label="주 메뉴">
                 {room && <Link to="/statistics">전적</Link>}
                 <Link to="/guide">게임 방법</Link>
@@ -29,6 +29,7 @@ export const Layout = () => {
             <AlertFrame $open={Boolean(activeError)} aria-hidden={!activeError}>
                 <AlertClip>{(activeError || lastError.current) && <Notice role={activeError ? "alert" : undefined}>{activeError || lastError.current}</Notice>}</AlertClip>
             </AlertFrame>
+            {room?.notice && <RoomNotice role="status">{room.notice}</RoomNotice>}
             <PageContent key={pathname}><Outlet /></PageContent>
         </Main>
     </>;
@@ -42,6 +43,7 @@ const Connection = styled.span`display: flex; align-items: center; gap: 4px; whi
 const Main = styled.main`max-width: 1080px; margin: 0 auto; padding: clamp(20px, 4vw, 48px) 16px calc(24px + env(safe-area-inset-bottom)); display: grid;`;
 const arrive = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 const PageContent = styled.div`min-width: 0; animation: ${arrive} ${motion.ui}ms ${motion.ease};`;
+const RoomNotice = styled(Notice)`margin-bottom: 12px;`;
 const AlertFrame = styled.div`
     display: grid; grid-template-rows: ${({ $open }) => $open ? "1fr" : "0fr"}; min-width: 0;
     margin-bottom: ${({ $open }) => $open ? "10px" : "0"}; opacity: ${({ $open }) => Number($open)};

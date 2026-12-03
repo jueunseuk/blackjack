@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleHelp, LogOut, Settings2 } from "lucide-react";
+import { CircleHelp, LogOut, Settings2, Square } from "lucide-react";
 import styled, { keyframes } from "styled-components";
 
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { Betting } from "@/components/game/Betting";
 import { GameActions } from "@/components/game/GameActions";
 import { GameHelp } from "@/components/game/GameHelp";
@@ -24,6 +25,8 @@ export const GamePage = () => {
     const other = room.players.find((player) => player.id !== room.id);
     const { frame, isPlaying, skipMotion } = useRoundPresentation(room, status);
     const [help, setHelp] = useState(null);
+    const [endTarget, setEndTarget] = useState(null);
+    const [endError, setEndError] = useState("");
     const dialog = useRef(null);
     const leave = useRef(null);
     const menuHelp = useRef(null);
@@ -44,6 +47,7 @@ export const GamePage = () => {
     const helpReason = help?.action && !availableActions.includes(help.action)
         ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, chips: me.chips, settings: game.settings }) : null;
     const helpDetail = useMemo(() => help?.action ? { action: help.action, reason: helpReason } : help, [help, helpReason]);
+    const canEnd = status === "online" && me.connected;
 
     useEffect(() => {
         document.title = `라운드 ${round.number} · ${APP_NAME}`;
@@ -55,13 +59,26 @@ export const GamePage = () => {
         setHelp(detail);
     };
 
+    const handleOpenEnd = (event) => {
+        event.currentTarget.focus();
+        setEndTarget({ gameId: game.id, roundId: round.id, version: room.version });
+        setEndError("");
+    };
+
+    const handleEnd = async () => {
+        setEndError("");
+        const success = await command("game/end", { gameId: endTarget.gameId }, "POST", { expected: endTarget, onError: setEndError });
+        if (success) setEndTarget(null);
+        return success;
+    };
+
     return <GameLayout>
         <Top>
             <h1>라운드 {round.number}</h1>
             <Menu>
                 <MenuButton ref={menuHelp} aria-label="게임 도움말" aria-haspopup="dialog" onClick={(event) => handleHelp(event, "all")}><CircleHelp size={18} aria-hidden="true" /><span>도움말</span></MenuButton>
                 <MenuButton aria-label="현재 게임 설정" aria-haspopup="dialog" onClick={(event) => handleHelp(event, "settings")}><Settings2 size={18} aria-hidden="true" /><span>설정</span></MenuButton>
-                <MenuButton ref={leave} aria-label="나가기" disabled={busy} onClick={() => dialog.current.showModal()}><LogOut size={18} aria-hidden="true" /><span>나가기</span></MenuButton>
+                <MenuButton ref={leave} aria-label="게임 나가기" aria-haspopup="dialog" disabled={busy} onClick={() => dialog.current.showModal()}><LogOut size={18} aria-hidden="true" /><span>나가기</span></MenuButton>
             </Menu>
         </Top>
         <GameHelp settings={game.settings} detail={helpDetail} onClose={() => setHelp(null)} fallbackFocus={menuHelp} />
@@ -69,6 +86,10 @@ export const GamePage = () => {
             <h2 id="leave-title">테이블에서 나갈까요?</h2><Muted>{round.phase === "ROUND_RESULT" ? "정산된 결과는 전적에서 볼 수 있어요." : "진행 중인 라운드는 일시 정지돼요. 재접속 유예 시간은 10분이에요."}</Muted>
             <Row><Button autoFocus onClick={() => dialog.current.close()}>계속 플레이</Button><Button $primary disabled={busy} onClick={async () => { if (await command("game/leave")) dialog.current?.close(); }}>나가기</Button></Row>
         </Stack></Dialog>
+        {endTarget?.gameId === game.id && endTarget.roundId === round.id && <ConfirmModal title="게임을 종료하시겠어요?" confirmationLabel="게임 종료" danger busy={busy}
+            blocked={canEnd ? "" : "서버에 다시 연결한 뒤 게임을 종료할 수 있습니다."} error={endError} onConfirm={handleEnd} onDismiss={() => setEndTarget(null)}>
+            <p>현재 게임이 즉시 종료되며, 다시 이어서 진행할 수 없습니다. 진행 중인 라운드의 베팅 칩은 반환되고, 이전에 완료된 게임 기록은 유지됩니다.</p>
+        </ConfirmModal>}
         <GameProgress stage={frame.stage} />
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused} guidance={guidance} starterId={round.starterId} />
@@ -82,6 +103,7 @@ export const GamePage = () => {
                 <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button></Row>
         </Stack></Controls>}
         <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other)} />
+        <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={handleOpenEnd}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>
     </GameLayout>;
 };
 

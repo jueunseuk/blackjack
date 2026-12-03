@@ -11,7 +11,9 @@
 | POST | game/bet/confirm, game/bet/cancel | 확정에 `amount` 사용 |
 | POST | game/action | `action`은 `hit`, `stand`, `double`, `split` 중 하나 |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
-| POST | room/leave, game/leave, auth/logout | 세션 종료 |
+| POST | game/leave | 현재 프로필의 연결 종료. 미정산 게임은 재접속 유예 적용 |
+| POST | game/end | `gameId`와 공통 명령 필드. 두 플레이어의 현재 게임 즉시 종료 |
+| POST | room/leave, auth/logout | 인증 세션 종료 |
 | POST | player/refill | 무료 칩 충전 |
 | GET | statistics/history | `offset`부터 최대 20개 기록 |
 | GET | settings | 서비스 설정 조회 |
@@ -28,6 +30,12 @@
 상대 최초 카드의 응답에는 무작위 `id`와 `isHidden: true`만 들어갑니다. 상대 점수, 소프트 핸드, 내추럴 여부와 구체적 종료 사유는 진행 중 제공하지 않습니다. `game.actions`는 요청한 플레이어의 행동만 반환합니다. 정산 요청에서 라운드가 `ROUND_RESULT`로 바뀌면 `CARD_REVEALED` 이벤트가 최초 카드별 공개 정보를 전달하고 `ROUND_SETTLED`가 뒤따릅니다. 이전 `CARD_DEALT` 이벤트의 상대 뒷면은 유지됩니다.
 
 기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 전적에는 정산 완료된 라운드만 들어가며, 각 결과의 `rulesVersion`으로 신규 2인 규칙과 기존 딜러 규칙을 구분합니다.
+
+## 게임 즉시 종료
+
+`POST /api/game/end`는 인증된 게임 참가자가 `gameId`, `roundId`, `expectedVersion`, `requestId`를 보내면 최신 방 스냅샷을 반환합니다. 두 식별자가 현재 게임과 라운드를 가리키면 앞서 관측한 버전도 허용합니다. 그사이에 행동이나 정산이 반영되면 서버는 최신 베팅과 정산 상태에서 종료합니다. 이미 닫힌 동일한 게임과 라운드에 대한 재시도는 결과 스냅샷을 반환합니다. 다른 게임이나 라운드에는 `STALE_GAME`, `STALE_ROUND`가 반환됩니다.
+
+종료 후 `game`은 `null`이며 `notice`에 요청자와 상대방의 안내 문구가 각각 표시됩니다. 인증 쿠키는 이어서 사용할 수 있습니다.
 
 ## 서비스 설정
 

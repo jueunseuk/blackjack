@@ -29,6 +29,39 @@ const withApi = async (exercise) => {
     }
 };
 
+it("게임 종료 API가 인증, Origin, 게임·라운드 ID를 검증하고 응답 유실 뒤 같은 결과를 반환", () => withApi(async ({ repository, request, join, command, commandBody }) => {
+    const a = await join("PLAYER_ONE");
+    const b = await join("PLAYER_TWO");
+    const ready = await command("room/ready", a.cookie, b.data, { ready: true });
+    const both = await command("room/ready", b.cookie, ready.data, { ready: true });
+    const started = (await command("room/start", a.cookie, both.data)).data;
+    const first = await command("game/bet/confirm", a.cookie, started, { amount: 100 });
+    const dealt = (await command("game/bet/confirm", b.cookie, first.data, { amount: 200 })).data;
+    const body = commandBody(dealt, { gameId: dealt.game.id });
+    const end = (changes = {}, cookie = a.cookie, source) => request("game/end", cookie, "POST", { ...body, ...changes }, source);
+
+    expect((await end({}, null)).status).toBe(401);
+    expect(await end({}, a.cookie, "http://another.invalid")).toMatchObject({ status: 403, error: { code: "ORIGIN" } });
+    expect(await end({ gameId: "invalid" })).toMatchObject({ status: 400, error: { code: "INVALID_BODY" } });
+    expect(await end({ gameId: randomUUID() })).toMatchObject({ status: 409, error: { code: "STALE_GAME" } });
+    expect(await end({ roundId: randomUUID() })).toMatchObject({ status: 409, error: { code: "STALE_ROUND" } });
+    expect(await end({ expectedVersion: dealt.version + 1 })).toMatchObject({ status: 409, error: { code: "STALE_STATE" } });
+
+    const commit = repository.commit;
+    repository.commit = async (...args) => {
+        await commit(...args);
+        throw new Error("response lost");
+    };
+    expect((await end()).status).toBe(503);
+    repository.commit = commit;
+    const retry = await end();
+    expect(retry).toMatchObject({ status: 200, data: { game: null, notice: "게임이 종료되었습니다." } });
+    expect(retry.cookie).toBeUndefined();
+    expect(retry.data.players.map(({ chips }) => chips)).toEqual([1200, 1200]);
+    expect((await request("game/state", b.cookie)).data).toMatchObject({ game: null, notice: "상대방이 게임을 종료했습니다." });
+    expect((await request("auth/session", a.cookie)).status).toBe(200);
+}));
+
 it("입장 암호, Origin, 쿠키, 인증된 세션 및 저장소 장애", async () => {
     const repository = memoryRepository();
     const env = { ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5) };
