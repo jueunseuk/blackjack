@@ -1,22 +1,36 @@
 # JSON API
 
-| 메서드 | /api 이하 경로 | 요청 |
+| 메서드 | /api 이하 경로 | 요청 본문 또는 쿼리 |
 | --- | --- | --- |
 | GET | auth/profiles | 공개 프로필 선택 목록 |
-| POST | auth/join | playerId, password |
+| POST | auth/join | `playerId`, `password` |
 | GET | auth/session, room, game/state, statistics | 인증된 화면 상태 |
 | POST | room/heartbeat | 빈 객체, 접속 갱신 |
-| PATCH | room/settings | settings |
-| POST | room/ready, room/start | ready는 Boolean, start는 공통 필드 |
-| POST | game/bet/confirm, game/bet/cancel | 확정에 amount 사용 |
-| POST | game/action | action은 hit, stand, double, split 중 하나 |
+| PATCH | room/settings | `settings` |
+| POST | room/ready, room/start | 준비에 `ready` 사용 |
+| POST | game/bet/confirm, game/bet/cancel | 확정에 `amount` 사용 |
+| POST | game/action | `action`은 `hit`, `stand`, `double`, `split` 중 하나 |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
 | POST | room/leave, game/leave, auth/logout | 세션 종료 |
 | POST | player/refill | 무료 칩 충전 |
-| GET | statistics/history?offset=0 | 최대 20개 기록과 다음 offset |
+| GET | statistics/history | `offset`부터 최대 20개 기록 |
+| GET | settings | 서비스 설정 조회 |
+| PATCH | settings/chips | `chips` 객체에 `PLAYER_ONE`과 `PLAYER_TWO`의 잔액 |
+| POST | settings/reset/statistics | 입장 암호 `password` |
+| POST | settings/reset/all | 입장 암호 `password` |
 
-명령에는 requestId(UUID), expectedVersion, roundId(대기실에서는 null)를 넣는다. POST와 PATCH에는 JSON Content-Type과 `X-Blackjack-Request: 1` 헤더가 필요하다. 성공은 `{success:true,data}`, 실패는 `{success:false,error:{code,message}}` 형태다. 게임을 조회할 때 마지막 revision과 두 접속 상태를 비트 문자열로 보낼 수 있으며, 상태가 동일하면 unchanged를 반환한다.
+변경 명령에는 `requestId`(UUID), `expectedVersion`, `roundId`를 보냅니다. 대기실과 서비스 설정 변경의 `roundId`는 `null`입니다. POST와 PATCH는 동일 Origin의 브라우저에서 JSON Content-Type과 `X-Blackjack-Request: 1` 헤더를 보내야 합니다. 응답은 성공 시 `{success:true,data}`, 실패 시 `{success:false,error:{code,message}}`입니다. 응답에는 `Cache-Control: no-store`가 적용됩니다.
 
-게임 응답의 `game.round.events`는 현재 라운드에서 공개할 수 있는 최근 이벤트 최대 128개를 오름차순으로 제공한다. 각 이벤트에 라운드 내 단조 증가하는 `sequence`, `type`, 서버 시각 `at`을 포함한다. 이벤트에 따라 `playerId`, 0부터 시작하는 `handIndex`, `amount`, `balance`, `score`, `reason`, 공개된 `card`를 포함한다. 이벤트 식별에는 라운드 ID와 순번을 함께 사용한다.
+## 플레이어별 게임 응답
 
-초기 딜러 뒷면 이벤트에 들어가는 추가 필드는 `hidden: true`뿐이다. 해당 카드는 서버 정산 이후 `DEALER_CARD_REVEALED`에 포함된다. 이전 버전에서 시작한 라운드의 이벤트 배열은 비어 있을 수 있으며, 클라이언트는 기존 스냅샷으로 복원한다.
+게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 현재 `turn`, 핸드와 최근 진행 이벤트 최대 128개가 포함됩니다. 이벤트는 라운드별 증가하는 `sequence`, `type`, 서버 시각 `at`을 제공합니다. 게임을 조회할 때 마지막 `revision`과 두 접속 상태의 비트 문자열 `presence`를 보내면 변경이 없는 응답은 `unchanged`가 됩니다.
+
+상대 최초 카드의 응답에는 무작위 `id`와 `isHidden: true`만 들어갑니다. 상대 점수, 소프트 핸드, 내추럴 여부와 구체적 종료 사유는 진행 중 제공하지 않습니다. `game.actions`는 요청한 플레이어의 행동만 반환합니다. 정산 요청에서 라운드가 `ROUND_RESULT`로 바뀌면 `CARD_REVEALED` 이벤트가 최초 카드별 공개 정보를 전달하고 `ROUND_SETTLED`가 뒤따릅니다. 이전 `CARD_DEALT` 이벤트의 상대 뒷면은 유지됩니다.
+
+기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 전적에는 정산 완료된 라운드만 들어가며, 각 결과의 `rulesVersion`으로 신규 2인 규칙과 기존 딜러 규칙을 구분합니다.
+
+## 서비스 설정
+
+`GET /api/settings`는 `{version, revision, initialChips, canModify, roundId, players}`를 반환합니다. 각 플레이어에는 `id`, `name`, `chips`가 있습니다. 인증된 두 프로필 모두 사용할 수 있고, 변경 명령은 일반 방 스냅샷을 반환합니다.
+
+직접 입력은 0 이상 1,000,000,000 이하의 정수입니다. 진행 중인 게임이 있으면 결과 화면과 연결 중단을 포함해 모든 서비스 설정 변경을 막습니다. 확인 시점의 버전과 현재 버전이 다르면 `STALE_STATE`를 반환합니다. 기록 초기화와 전체 초기화는 암호 재검증이 필요하며 같은 요청 ID로 재시도한 처리 완료 명령은 다시 적용되지 않습니다. 기록만 초기화하면 잔액을 유지하며, 전체 초기화는 잔액을 `INITIAL_CHIPS`로 복원합니다.

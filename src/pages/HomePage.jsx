@@ -1,4 +1,4 @@
-import { BookOpen, Play } from "lucide-react";
+import { BookOpen, Play, Settings } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
@@ -11,8 +11,8 @@ export const HomePage = () => (
         <Stack>
             <Label>2인용 온라인 블랙잭</Label>
             <Title>{APP_NAME}</Title>
-            <Muted>둘만의 테이블에서 가상 칩을 걸고 딜러와 승부하세요.</Muted>
-            <Row><Button as={Link} to="/join" $primary><Play size={17} />게임 접속</Button><Button as={Link} to="/guide"><BookOpen size={17} />게임 방법</Button></Row>
+            <Muted>둘만의 테이블에서 가상 칩을 걸고 상대 플레이어와 승부하세요.</Muted>
+            <Row><Button as={Link} to="/join" $primary><Play size={17} />게임 접속</Button><Button as={Link} to="/guide"><BookOpen size={17} />게임 방법</Button><Button as={Link} to="/settings"><Settings size={17} />설정</Button></Row>
         </Stack>
         <Art aria-hidden="true"><Cards><PlayingCard card={{ rank: "A", suit: "♠" }} /><PlayingCard card={{ rank: "K", suit: "♥" }} /></Cards></Art>
     </Hero>

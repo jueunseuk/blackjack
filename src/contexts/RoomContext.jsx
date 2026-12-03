@@ -98,7 +98,7 @@ export const RoomProvider = ({ children }) => {
         };
     }, [accept]);
 
-    const run = async (operation) => {
+    const run = async (operation, onError) => {
         if (inFlight.current) return false;
         inFlight.current = true;
         setBusy(true);
@@ -107,7 +107,8 @@ export const RoomProvider = ({ children }) => {
             await operation();
             return true;
         } catch (failure) {
-            setError(errorText(failure));
+            if (onError) onError(errorText(failure), failure.code);
+            else setError(errorText(failure));
             if (!failure.code || failure.status >= 500) setStatus("offline");
             if (failure.code === "UNAUTHORIZED") {
                 epoch.current++;
@@ -125,22 +126,26 @@ export const RoomProvider = ({ children }) => {
     const join = (playerId, password) => run(async () => {
         const data = await api("auth/join", { method: "POST", body: { playerId, password } });
         epoch.current++;
+        retry.current = null;
         accept(null);
         accept(data);
         setStatus("online");
         wake.current?.();
     });
 
-    const command = (path, values = {}, method = "POST") => run(async () => {
+    const command = (path, values = {}, method = "POST", { expected, onError } = {}) => run(async () => {
         const snapshot = current.current;
-        const key = JSON.stringify([path, values, snapshot.game?.round.id, snapshot.version]);
-        if (retry.current?.key !== key) retry.current = { key, body: { ...values, requestId: requestId(), expectedVersion: snapshot.version, roundId: snapshot.game?.round.id ?? null } };
-        const data = await api(path, { method, body: retry.current.body });
+        const expectedVersion = expected?.version ?? snapshot.version;
+        const roundId = expected ? expected.roundId : snapshot.game?.round.id ?? null;
+        const { password, ...parameters } = values;
+        const key = JSON.stringify([path, parameters, roundId, expectedVersion]);
+        if (retry.current?.key !== key) retry.current = { key, id: requestId() };
+        const data = await api(path, { method, body: { ...parameters, ...(password === undefined ? {} : { password }), requestId: retry.current.id, expectedVersion, roundId } });
         retry.current = null;
         if (path.endsWith("/leave")) epoch.current++;
         accept(path.endsWith("/leave") ? null : data);
         setStatus(path.endsWith("/leave") ? "guest" : "online");
-    });
+    }, onError);
 
     return <RoomContext.Provider value={{ room, status, error, busy, join, command, setError }}>{children}</RoomContext.Provider>;
 };

@@ -12,7 +12,14 @@ local count = redis.call("INCR", KEYS[1])
 if count == 1 then redis.call("EXPIRE", KEYS[1], 60) end
 return count
 `;
-const HISTORY = 'return redis.call("HMGET", KEYS[1], unpack(ARGV))';
+const HISTORY = `
+local state = redis.call("HGET", KEYS[1], "state")
+if not state or (cjson.decode(state).historyGeneration or 0) ~= tonumber(ARGV[1]) then return -1 end
+if #ARGV == 1 then return {} end
+return redis.call("HMGET", KEYS[1], unpack(ARGV, 2))
+`;
+
+const historyField = (generation, index) => generation === 0 ? `history:${index}` : `history:${generation}:${index}`;
 
 export const redisRepository = (env) => {
     if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) throw new Error("CONFIG");
@@ -21,11 +28,11 @@ export const redisRepository = (env) => {
     const key = `${prefix}:room`;
     return {
         read: () => redis.hget(key, "state"),
-        commit: async (before, after, entries) => Number(await redis.eval(COMMIT, [key], [before || "", "state", after, ...entries.flatMap(({ index, record }) => [`history:${index}`, JSON.stringify(record)])])) === 1,
-        history: async (indexes) => {
-            if (!indexes.length) return [];
-            const fields = indexes.map((index) => `history:${index}`);
-            const data = await redis.eval(HISTORY, [key], fields);
+        commit: async (before, after, entries) => Number(await redis.eval(COMMIT, [key], [before || "", "state", after, ...entries.flatMap(({ generation, index, record }) => [historyField(generation, index), JSON.stringify(record)])])) === 1,
+        history: async (indexes, generation) => {
+            const fields = indexes.map((index) => historyField(generation, index));
+            const data = await redis.eval(HISTORY, [key], [generation, ...fields]);
+            if (data === -1) return null;
             return data.map((record) => {
                 if (typeof record !== "string") throw new Error("HISTORY_MISSING");
                 return JSON.parse(record);

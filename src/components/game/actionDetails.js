@@ -2,7 +2,7 @@ export const actionDetails = {
     hit: { caption: "카드 추가", description: "현재 베팅을 유지하고 카드 한 장을 더 받습니다. 합계가 21을 넘으면 버스트가 됩니다." },
     stand: { caption: "점수 유지", description: "카드를 더 받지 않고 현재 점수로 승부합니다. 이 핸드의 차례가 끝납니다." },
     double: { caption: "두 배 베팅", description: "같은 금액을 추가로 베팅하고 마지막 카드 한 장만 받습니다. 카드를 받은 뒤 이 핸드의 차례가 끝납니다." },
-    split: { caption: "카드 분리", description: "랭크가 같은 처음 두 카드를 나누고 같은 금액을 추가로 베팅합니다. 두 핸드는 각각 카드를 받고 딜러와 따로 승부합니다. 에이스를 나누면 각 핸드에 카드 한 장씩만 받습니다." }
+    split: { caption: "카드 분리", description: "랭크가 같은 처음 두 카드를 나누고 같은 금액을 추가로 베팅합니다. 각 핸드에 공개 카드 한 장씩을 받고 상대방의 가장 강한 핸드와 각각 승부합니다. 에이스를 나누면 한 장씩 받은 뒤 각 핸드의 차례가 끝납니다." }
 };
 
 export const whyActionIsDisabled = ({ action, disabledReason, hand, chips, settings }) => {

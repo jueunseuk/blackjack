@@ -5,140 +5,166 @@ import { DEFAULTS, IDS } from "../../server/game/engine.js";
 import { createRoom, OFFLINE, RECONNECT } from "../../server/services/room.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
-const setup = (initialChips = 100, ranks = ["8", "10", "10", "8", "8", "7", "K", "5", "3"]) => {
+const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8", "3"]) => {
     let time = 1000;
-    const deckFactory = () => ranks.map((rank, index) => ({ id: index, rank, suit: "♠" })).reverse();
+    const deckFactory = () => ranks.map((rank) => ({ id: `private-${rank}`, rank, suit: "♠" })).reverse();
     const repository = memoryRepository();
-    const room = createRoom({ repository, names: {}, initialChips, clock: () => time, deckFactory });
+    const room = createRoom({
+        repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => 0,
+        authorizeReset: (_, password) => { expect(password).toBe("test-room"); }
+    });
     const [a, b] = IDS.map((id) => ({ id, sid: randomUUID() }));
-    const command = (actor, action, state, data, requestId = randomUUID()) => room.command(actor, action, { requestId, expectedVersion: state.version, roundId: state.game?.round.id ?? null, ...data });
-    const start = async () => {
+    const command = (actor, action, state, data, requestId = randomUUID()) => room.command(actor, action, {
+        requestId, expectedVersion: state.version, roundId: state.game?.round.id ?? state.roundId ?? null, ...data
+    });
+    const prepare = async () => {
         await room.join(a);
         const joined = await room.join(b);
         await Promise.all([command(a, "ready", joined, { ready: true }), command(b, "ready", joined, { ready: true })]);
-        return command(a, "start", await room.read(a));
+        return room.read(a);
     };
-    return { room, a, b, command, start, repository, advance: (ms) => { time += ms; } };
+    const start = async () => command(a, "start", await prepare());
+    const bet = async (started, amountA = 100, amountB = 100) => {
+        await Promise.all([command(a, "confirm", started, { amount: amountA }), command(b, "confirm", started, { amount: amountB })]);
+        return room.read(a);
+    };
+    const finish = async (snapshot) => command(b, "action", await command(a, "action", snapshot, { action: "stand" }), { action: "stand" });
+    return { room, a, b, command, prepare, start, bet, finish, repository, advance: (ms) => { time += ms; } };
 };
 
-it("동시 베팅, 숨은 카드, 잘못된 턴, 정산 재시도와 전적", async () => {
-    const { room, a, b, command, start } = setup();
-    const started = await start();
-    await Promise.all([command(a, "confirm", started, { amount: 100 }), command(b, "confirm", started, { amount: 100 })]);
-    const dealt = await room.read(a);
-    expect(dealt.game.round.dealer).toHaveLength(1);
-    expect(dealt.game.round.dealerHidden).toBe(true);
-    expect(JSON.stringify(dealt)).not.toContain('"deck"');
-    const events = dealt.game.round.events;
-    expect(events.filter(({ type }) => type === "BET_CONFIRMED")).toHaveLength(2);
-    expect(events.filter(({ type }) => type === "CARD_DEALT").map(({ card, playerId, hidden }) => [card?.id, playerId, hidden])).toEqual([
-        [0, a.id, undefined], [1, b.id, undefined], [2, undefined, undefined], [3, a.id, undefined], [4, b.id, undefined], [undefined, undefined, true]
-    ]);
-    expect(events.find(({ hidden }) => hidden)).toEqual({ type: "CARD_DEALT", sequence: 11, at: 1000, hidden: true });
+it("동시 베팅, 세션별 최초 카드와 행동, 정산 재시도 및 전적", async () => {
+    const { room, a, b, command, start, bet } = setup(100, ["8", "10", "7", "9"]);
+    const dealt = await bet(await start(), 100, 80);
+    const opponent = await room.read(b);
+    expect(dealt.game.round).not.toHaveProperty("dealer");
+    expect(dealt.game.round).not.toHaveProperty("deck");
+    expect(dealt.game.round.starterId).toBe(a.id);
+    expect(opponent.game.actions).toEqual([]);
+    for (const state of [dealt, opponent]) {
+        const other = IDS.find((id) => id !== state.id);
+        const [ownHand] = state.game.round.hands[state.id];
+        const [otherHand] = state.game.round.hands[other];
+        expect(ownHand).toHaveProperty("score");
+        for (const key of ["score", "soft", "natural", "result", "paid"]) expect(otherHand).not.toHaveProperty(key);
+        const concealed = otherHand.cards;
+        expect(concealed).toEqual(Array.from({ length: 2 }, () => ({ id: expect.stringMatching(/^[a-f0-9-]{36}$/), isHidden: true })));
+        const cards = state.game.round.events.filter(({ type }) => type === "CARD_DEALT");
+        expect(cards).toHaveLength(4);
+        expect(cards.filter(({ playerId }) => playerId === other).map((event) => {
+            expect(event).not.toHaveProperty("score");
+            return event.card;
+        })).toEqual(concealed);
+        expect(JSON.stringify(state)).not.toContain("private-");
+    }
     await expect(command(b, "action", dealt, { action: "stand" })).rejects.toMatchObject({ code: "INVALID_ACTION" });
     const next = await command(a, "action", dealt, { action: "stand" });
+    const observed = await room.read(b);
+    expect(observed.game.round.events.find(({ type }) => type === "HAND_STOOD")).not.toHaveProperty("score");
     const requestId = randomUUID();
-    const [first, retry] = await Promise.all([command(b, "action", next, { action: "stand" }, requestId), command(b, "action", next, { action: "stand" }, requestId)]);
+    const [first, retry] = await Promise.all(Array.from({ length: 2 }, () => command(b, "action", next, { action: "stand" }, requestId)));
     expect(first).toEqual(retry);
     expect(first.game.round.events.filter(({ type }) => type === "ROUND_SETTLED")).toHaveLength(1);
-    expect(first.game.round.events.find(({ type }) => type === "DEALER_CARD_REVEALED")).toMatchObject({ card: { id: 5, rank: "7" }, score: 17 });
-    expect(first.players.map(({ chips, wins }) => [chips, wins])).toEqual([[0, 0], [200, 1]]);
+    const revealed = first.game.round.events.filter(({ type, playerId }) => type === "CARD_REVEALED" && playerId === a.id);
+    expect(revealed.map(({ card }) => card)).toEqual(first.game.round.hands[a.id][0].cards);
+    expect(revealed.map(({ card }) => card.id)).toEqual(opponent.game.round.hands[a.id][0].cards.map(({ id }) => id));
+    expect(first.players.map(({ chips, wins, games }) => [chips, wins, games])).toEqual([[0, 0, 1], [180, 1, 1]]);
     expect((await room.history(a, 0)).rows).toHaveLength(2);
     const lobby = await command(a, "lobby", first);
     const refilled = await command(a, "refill", lobby);
     expect(refilled.players[0]).toMatchObject({ chips: 100, losses: 1, profit: -100, refills: 1, refillChips: 100 });
 });
 
-it("스플릿, 더블 다운, 연속 딜러 카드를 실제 서버 순서와 잔액으로 기록", async () => {
-    const { room, a, b, command, start } = setup(1000, ["8", "10", "6", "8", "7", "6", "K", "3", "3", "K", "2", "5"]);
-    const started = await start();
-    await command(a, "confirm", started, { amount: 100 });
-    let snapshot = await command(b, "confirm", started, { amount: 100 });
-    const turnSequence = snapshot.game.round.events.at(-1).sequence;
-    expect(snapshot.game.round.events.filter(({ type }) => type === "BET_DEBIT")).toEqual([
-        expect.objectContaining({ playerId: a.id, amount: 100, balance: 900 }),
-        expect.objectContaining({ playerId: b.id, amount: 100, balance: 900 })
-    ]);
-    snapshot = await command(a, "action", snapshot, { action: "split" });
-    snapshot = await command(a, "action", snapshot, { action: "double" });
-    snapshot = await command(a, "action", snapshot, { action: "hit" });
-    snapshot = await command(b, "action", snapshot, { action: "stand" });
-    const activity = (await room.read(b)).game.round.events;
-    expect(activity).toEqual(snapshot.game.round.events);
-    expect(activity.map(({ sequence }) => sequence)).toEqual(activity.map((_, index) => index + 1));
-    expect(activity.filter(({ sequence }) => sequence > turnSequence)).toEqual([
-        expect.objectContaining({ type: "HAND_SPLIT", handIndex: 0, amount: 100, balance: 800 }),
-        expect.objectContaining({ type: "CARD_DEALT", handIndex: 0, card: { id: 6, rank: "K", suit: "♠" }, score: 18 }),
-        expect.objectContaining({ type: "CARD_DEALT", handIndex: 1, card: { id: 7, rank: "3", suit: "♠" }, score: 11 }),
-        expect.objectContaining({ type: "HAND_DOUBLED", handIndex: 0, amount: 100, balance: 700 }),
-        expect.objectContaining({ type: "CARD_DRAWN", handIndex: 0, score: 21 }),
-        expect.objectContaining({ type: "HAND_FINISHED", handIndex: 0, reason: "double" }),
-        expect.objectContaining({ type: "TURN_CHANGED", playerId: a.id, handIndex: 1 }),
-        expect.objectContaining({ type: "CARD_DRAWN", handIndex: 1, score: 21 }),
-        expect.objectContaining({ type: "HAND_FINISHED", handIndex: 1, reason: "twenty-one" }),
-        expect.objectContaining({ type: "TURN_CHANGED", playerId: b.id, handIndex: 0 }),
-        expect.objectContaining({ type: "HAND_STOOD", playerId: b.id, score: 17 }),
-        expect.objectContaining({ type: "DEALER_CARD_REVEALED", score: 12 }),
-        expect.objectContaining({ type: "DEALER_CARD_DRAWN", score: 14 }),
-        expect.objectContaining({ type: "DEALER_CARD_DRAWN", score: 19 }),
-        expect.objectContaining({ type: "DEALER_FINISHED", score: 19, reason: "stood" }),
-        expect.objectContaining({ type: "ROUND_SETTLED" })
-    ]);
-    const firstAgreement = await command(a, "next", snapshot);
-    expect(firstAgreement.game.round.events.at(-1)).toMatchObject({ type: "NEXT_AGREED", playerId: a.id });
-    const next = await command(b, "next", firstAgreement);
-    expect(next.game.round.events).toEqual([{ type: "ROUND_STARTED", sequence: 1, at: 1000 }]);
+it("스플릿 시 최초 카드가 이동해도 숨겨지고 추가·더블·히트 카드는 공개", async () => {
+    const { room, a, b, command, start, bet } = setup(1000, ["8", "10", "8", "Q", "3", "K", "8", "3"]);
+    let state = await bet(await start());
+    const initial = (await room.read(b)).game.round.hands[a.id][0].cards;
+    state = await command(a, "action", state, { action: "split" });
+    const split = (await room.read(b)).game.round.hands[a.id];
+    expect(split.map(({ cards }) => cards[0])).toEqual(initial);
+    expect(split.map(({ cards }) => cards[1].rank)).toEqual(["3", "K"]);
+    state = await command(a, "action", state, { action: "double" });
+    expect(state.game.round.turn).toEqual({ id: a.id, index: 1 });
+    const doubled = (await room.read(b)).game.round;
+    expect(doubled.hands[a.id][0]).toMatchObject({ done: true, bet: 200 });
+    expect(doubled.events.find(({ type }) => type === "HAND_FINISHED")).not.toHaveProperty("reason");
+    expect(doubled.events.find(({ type }) => type === "CARD_DRAWN")).toMatchObject({ card: { rank: "8" } });
+    expect(doubled.events.find(({ type }) => type === "CARD_DRAWN")).not.toHaveProperty("score");
+    state = await command(a, "action", state, { action: "hit" });
+    const hit = await room.read(b);
+    expect(hit.game.round.hands[a.id][1].cards.map(({ rank }) => rank)).toEqual([undefined, "K", "3"]);
+    expect(hit.game.round.turn.id).toBe(b.id);
+    state = await command(b, "action", state, { action: "stand" });
+    expect(state.game.round.hands[a.id].map(({ result, paid }) => [result, paid])).toEqual([["LOSE", 0], ["WIN", 200]]);
+    expect(state.game.round.hands[b.id][0].result).toBe("LOSE");
+    const firstAgreed = await command(a, "next", state);
+    const next = await command(b, "next", firstAgreed);
+    expect(next.game.round).toMatchObject({ number: 2, starterId: b.id, phase: "BETTING" });
+    expect((await bet(next)).game.round.turn.id).toBe(b.id);
 });
 
-it("블랙잭과 버스트를 정산 전 행동으로 기록", async () => {
-    const { a, b, command, start } = setup(1000, ["A", "8", "9", "K", "8", "8", "8"]);
-    const started = await start();
-    await command(a, "confirm", started, { amount: 100 });
-    const dealt = await command(b, "confirm", started, { amount: 100 });
-    expect(dealt.game.round.events.at(-2)).toMatchObject({ type: "HAND_BLACKJACK", playerId: a.id, handIndex: 0, score: 21 });
-    expect(dealt.game.round.events.at(-1)).toMatchObject({ type: "TURN_CHANGED", playerId: b.id });
+it("자연 블랙잭의 구체적 종료 사유를 상대에게 숨기고 상대는 자기 차례를 진행", async () => {
+    const { a, b, command, start, bet, room } = setup(1000, ["A", "8", "K", "8", "8"]);
+    const dealt = await bet(await start());
+    expect(dealt.game.round.events.find(({ type }) => type === "HAND_FINISHED")).toMatchObject({ playerId: a.id, score: 21, reason: "blackjack" });
+    const other = (await room.read(b)).game.round;
+    expect(other.events.find(({ type }) => type === "HAND_FINISHED")).toEqual({ sequence: expect.any(Number), type: "HAND_FINISHED", at: 1000, playerId: a.id, handIndex: 0 });
+    expect(other.turn.id).toBe(b.id);
+    expect((await room.history(b, 0)).rows).toEqual([]);
     const result = await command(b, "action", dealt, { action: "hit" });
-    expect(result.game.round.events.at(-4)).toMatchObject({ type: "HAND_BUSTED", playerId: b.id, handIndex: 0, score: 24 });
-    expect(result.game.round.events.at(-2)).toMatchObject({ type: "DEALER_FINISHED", reason: "no-action" });
     expect(result.game.round.hands[a.id][0].result).toBe("BLACKJACK");
     expect(result.game.round.hands[b.id][0].result).toBe("BUST");
 });
 
-it("진행 중이던 기존 라운드에서 기록 없이 복원하고 다음 행동부터 기록", async () => {
-    const { room, a, b, command, start, repository } = setup(1000);
-    const started = await start();
-    await command(a, "confirm", started, { amount: 100 });
-    const dealt = await command(b, "confirm", started, { amount: 100 });
-    const raw = await repository.read();
-    const stored = JSON.parse(raw);
-    delete stored.game.round.events;
-    await repository.commit(raw, JSON.stringify(stored), []);
-    const previous = await room.read(a);
-    expect(previous.game.round).toEqual({ ...dealt.game.round, events: [] });
-    const next = await command(a, "action", previous, { action: "stand" });
-    expect(next.game.round.events).toEqual([
-        expect.objectContaining({ sequence: 1, type: "HAND_STOOD", playerId: a.id }),
-        expect.objectContaining({ sequence: 2, type: "TURN_CHANGED", playerId: b.id })
-    ]);
-});
-
-it("복귀 시 기존 카드 진행을 유지하고 만료 시 추가 베팅까지 한 번만 반환", async () => {
-    const { room, a, b, command, start, advance } = setup(1000);
-    const started = await start();
-    await command(a, "confirm", started, { amount: 100 });
-    const dealt = await command(b, "confirm", started, { amount: 100 });
+it("재접속 시 비공개 카드와 활성 핸드를 유지하고 만료 시 추가 베팅까지 한 번만 반환", async () => {
+    const { room, a, b, command, start, bet, advance } = setup();
+    const dealt = await bet(await start());
     const split = await command(a, "action", dealt, { action: "split" });
     const doubled = await command(a, "action", split, { action: "double" });
+    await command(b, "leave", doubled);
+    const again = { ...b, sid: randomUUID() };
+    const resumed = await room.join(again);
+    expect(resumed.game.round.turn).toEqual(doubled.game.round.turn);
+    expect(resumed.game.round.hands[a.id].every(({ cards }) => cards[0].isHidden)).toBe(true);
+    await expect(room.read(b)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     advance(OFFLINE);
-    const paused = await room.read(b, true);
+    const paused = await room.read(again, true);
     expect(paused.game.paused).toBe(true);
     expect(paused.game.actions).toEqual([]);
     expect((await room.read(a, true)).game.round).toEqual(doubled.game.round);
     advance(OFFLINE + RECONNECT);
-    const cancelled = await room.read(b, true);
+    const cancelled = await room.read(again, true);
     expect(cancelled.game).toBeNull();
     expect(cancelled.players.map(({ chips, rounds }) => [chips, rounds])).toEqual([[1000, 0], [1000, 0]]);
-    expect((await room.read(b, true)).players).toEqual(cancelled.players);
+    expect((await room.read(again, true)).players).toEqual(cancelled.players);
+});
+
+it.each(["BETTING", "PLAYER_TURN", "ROUND_RESULT"])("구 규칙 %s 이관은 미정산 베팅만 반환하고 인증, 설정, 전적을 유지", async (phase) => {
+    const { room, a, b, prepare, repository } = setup();
+    await prepare();
+    const raw = await repository.read();
+    const state = JSON.parse(raw);
+    state.schema = 1;
+    delete state.historyGeneration;
+    state.settings = { ...DEFAULTS, decks: 2, soft17: "Hit" };
+    state.historyCount = 1;
+    state.players[a.id].rounds = 17;
+    state.players[a.id].profit = 150;
+    state.players[a.id].chips = 850;
+    state.players[b.id].chips = 900;
+    state.game = {
+        id: "legacy-game", settings: state.settings, startedAt: 1000,
+        round: { id: "legacy-round", phase, hands: { [a.id]: [{ bet: 100 }, { bet: 50 }], [b.id]: [{ bet: 100 }] }, dealer: [{ id: "legacy-dealer" }] }
+    };
+    const legacy = { roundId: "legacy-settled", dealer: [{ rank: "8", suit: "♠" }], hands: [], balance: 1000 };
+    await repository.commit(raw, JSON.stringify(state), [{ index: 0, record: legacy }]);
+    await Promise.all([room.read(a), room.settings(b)]);
+    const current = await room.read(a);
+    expect(current.game).toBeNull();
+    expect(current.settings).toEqual({ ...DEFAULTS, decks: 2 });
+    expect(current.players[0]).toMatchObject({ rounds: 17, profit: 150 });
+    expect(current.players.map(({ chips }) => chips)).toEqual(phase === "PLAYER_TURN" ? [1000, 1000] : [850, 900]);
+    expect((await room.history(b, 0)).rows).toEqual([{ ...legacy, rulesVersion: 1 }]);
+    expect(JSON.parse(await repository.read())).toMatchObject({ schema: 2, historyGeneration: 0 });
 });
 
 it("중복 접속 거부, 방장 권한, 설정 저장과 준비 초기화", async () => {
@@ -152,4 +178,93 @@ it("중복 접속 거부, 방장 권한, 설정 저장과 준비 초기화", asy
     expect(modified.settings.decks).toBe(1);
     expect(modified.players.some(({ ready }) => ready)).toBe(false);
     expect((await command(a, "leave", modified)).host).toBe(b.id);
+});
+
+it("칩 관리의 동시 변경은 한 건만 저장되고 통계와 최고 보유 칩은 게임 결과만 반영", async () => {
+    const { room, a, b, command, prepare, bet, finish } = setup(1000, ["10", "8", "K", "9"]);
+    const before = await prepare();
+    const amounts = { [a.id]: 5000, [b.id]: 9000 };
+    const save = (actor) => command(actor, "setChips", before, { chips: amounts });
+    const writes = await Promise.allSettled([save(a), save(b)]);
+    expect(writes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(writes.find(({ status }) => status === "rejected").reason.code).toBe("STALE_STATE");
+    const saved = await room.read(a);
+    expect(saved.players.map(({ chips, peak, wagered, profit }) => [chips, peak, wagered, profit])).toEqual([[5000, 1000, 0, 0], [9000, 1000, 0, 0]]);
+    const result = await finish(await bet(await command(a, "start", saved)));
+    expect(result.players.map(({ chips, peak, profit, refills }) => [chips, peak, profit, refills])).toEqual([[5100, 1100, 100, 0], [8900, 1000, -100, 0]]);
+});
+
+it("게임 시작과 동시에 칩을 저장하더라도 하나의 상태만 반영", async () => {
+    const { room, a, b, command, prepare } = setup();
+    const before = await prepare();
+    const outcomes = await Promise.allSettled([
+        command(a, "start", before), command(b, "setChips", before, { chips: { [a.id]: 0, [b.id]: 0 } })
+    ]);
+    expect(outcomes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    const state = await room.read(a);
+    expect(state.players.map(({ chips }) => chips)).toEqual(state.game ? [1000, 1000] : [0, 0]);
+});
+
+it("수동 감액 후 무료 충전을 해도 실제 잔액보다 높은 최고 기록이 생기지 않음", async () => {
+    const { a, b, command, prepare } = setup();
+    const before = await prepare();
+    const updated = await command(a, "setChips", before, { chips: { [a.id]: 0, [b.id]: 1000 } });
+    const refilled = await command(a, "refill", updated);
+    expect(refilled.players[0]).toMatchObject({ chips: 1000, peak: 1000, refills: 1, refillChips: 1000, profit: 0 });
+});
+
+it("게임 중 변경을 차단하고 초기화와 이전 세대 기록 읽기 경합을 해결", async () => {
+    const { room, a, b, command, start, bet, finish, repository, advance } = setup();
+    const started = await start();
+    const password = { password: "test-room" };
+    const change = { chips: { [a.id]: 1, [b.id]: 2 } };
+    expect(await room.settings(a)).toMatchObject({ canModify: false, roundId: started.game.round.id });
+    await expect(command(a, "setChips", started, change)).rejects.toMatchObject({ code: "ACTIVE_GAME" });
+    const dealt = await bet(started);
+    await expect(command(b, "resetStatistics", dealt, password)).rejects.toMatchObject({ code: "ACTIVE_GAME" });
+    const afterFirstStand = await command(a, "action", dealt, { action: "stand" });
+    const [settled, resetWhileSettling] = await Promise.allSettled([
+        command(b, "action", afterFirstStand, { action: "stand" }), command(a, "resetStatistics", afterFirstStand, password)
+    ]);
+    expect(settled.status).toBe("fulfilled");
+    expect(resetWhileSettling.status).toBe("rejected");
+    const result = settled.value;
+    await expect(command(a, "resetAll", result, password)).rejects.toMatchObject({ code: "ACTIVE_GAME" });
+    advance(OFFLINE);
+    const paused = await room.read(a, true);
+    expect(paused.game.paused).toBe(true);
+    await expect(command(a, "resetAll", paused, password)).rejects.toMatchObject({ code: "ACTIVE_GAME" });
+    await room.read(b, true);
+    const lobby = await command(a, "lobby", await room.read(a));
+    expect((await room.history(a, 0)).rows).toHaveLength(2);
+    const history = repository.history;
+    let markReading;
+    const reading = new Promise((resolve) => { markReading = resolve; });
+    let resume;
+    const wait = new Promise((resolve) => { resume = resolve; });
+    repository.history = async (indexes, generation) => {
+        if (generation === 0) {
+            markReading();
+            await wait;
+        }
+        return history(indexes, generation);
+    };
+    const staleRead = room.history(b, 0);
+    await reading;
+    const requestId = randomUUID();
+    const resets = await Promise.all(Array.from({ length: 2 }, () => command(a, "resetStatistics", lobby, password, requestId)));
+    resume();
+    expect(resets[0]).toEqual(resets[1]);
+    expect(await staleRead).toEqual({ historyGeneration: 1, rows: [], next: null });
+    const [reset] = resets;
+    expect(reset.players.map(({ chips, peak, games, rounds, hands, wins, losses, pushes, blackjacks, busts, profit, wagered, refills, refillChips }) =>
+        [chips, peak, games, rounds, hands, wins, losses, pushes, blackjacks, busts, profit, wagered, refills, refillChips])).toEqual(
+        lobby.players.map(({ chips }) => [chips, chips, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    );
+    const nextResult = await finish(await bet(await start()));
+    expect((await room.history(b, 0))).toMatchObject({ historyGeneration: 1, rows: [{ roundId: nextResult.game.round.id }, { roundId: nextResult.game.round.id }] });
+    const nextLobby = await command(a, "lobby", nextResult);
+    const all = await command(b, "resetAll", nextLobby, password);
+    expect(all.players.map(({ chips, peak, games, rounds }) => [chips, peak, games, rounds])).toEqual([[1000, 1000, 0, 0], [1000, 1000, 0, 0]]);
+    expect(await room.history(a, 0)).toEqual({ historyGeneration: 2, rows: [], next: null });
 });

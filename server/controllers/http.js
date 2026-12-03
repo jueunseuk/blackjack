@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
+import { isChipAmount } from "../../shared/settings.js";
 import { IDS } from "../game/engine.js";
 import { redisRepository } from "../repositories/redis.js";
 import { createRoom, RoomError } from "../services/room.js";
@@ -8,7 +9,8 @@ const WEEK = 7 * 24 * 60 * 60;
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
     "POST game/bet/confirm": "confirm", "POST game/bet/cancel": "cancel", "POST game/action": "action",
-    "POST game/next": "next", "POST game/lobby": "lobby", "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave"
+    "POST game/next": "next", "POST game/lobby": "lobby", "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave",
+    "PATCH settings/chips": "setChips", "POST settings/reset/statistics": "resetStatistics", "POST settings/reset/all": "resetAll"
 };
 const hash = (value) => createHash("sha256").update(value).digest();
 const equals = (a, b) => timingSafeEqual(hash(a), hash(b));
@@ -52,7 +54,7 @@ const readBody = async (req) => {
     }
 };
 
-export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory } = {}) => {
+export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter } = {}) => {
     let storage = repository;
     const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
     return async (req, res) => {
@@ -75,13 +77,18 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
             }
             const initialChips = Number(env.INITIAL_CHIPS || 1000);
             const secret = env.SESSION_SECRET;
-            if (!env.ROOM_PASSWORD || !secret || Buffer.byteLength(secret) < 32 || !Number.isSafeInteger(initialChips) || initialChips < 100) {
+            if (!env.ROOM_PASSWORD || !secret || Buffer.byteLength(secret) < 32 || !isChipAmount(initialChips) || initialChips < 100) {
                 throw new RoomError("CONFIG", "서버 환경 변수 설정을 확인해 주세요.", 503);
             }
             const actor = readSession(req, secret, clock());
             if (!actor && route !== "POST auth/join") throw new RoomError("UNAUTHORIZED", "다시 입장해 주세요.", 401);
             storage ??= redisRepository(env);
-            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory });
+            let resetAuthorization;
+            const authorizeReset = (id, password) => resetAuthorization ??= (async () => {
+                if (await storage.limit(hash(`reset:${id}`).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "암호 확인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+                if (!equals(password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
+            })();
+            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, authorizeReset });
             let data;
             if (route === "POST auth/join") {
                 const body = await readBody(req);
@@ -100,6 +107,8 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 }
             } else if (route === "POST room/heartbeat") {
                 data = await room.read(actor, true);
+            } else if (route === "GET settings") {
+                data = await room.settings(actor);
             } else if (route === "GET statistics/history") {
                 const offset = Number(url.searchParams.get("offset") ?? 0);
                 if (!Number.isSafeInteger(offset) || offset < 0) throw badBody();

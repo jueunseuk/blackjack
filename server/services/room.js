@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, newRound, score, validSettings } from "../game/engine.js";
-import { recordEvent } from "../game/events.js";
+import { isChipAmount } from "../../shared/settings.js";
+import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
+import { publicEvents, recordEvent } from "../game/events.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
@@ -19,14 +20,14 @@ const demand = (condition, code, message, status) => {
     if (!condition) throw new RoomError(code, message, status);
 };
 
-const profile = (chips, now) => ({
-    chips, peak: chips, registeredAt: now, lastPlayedAt: null, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0,
-    blackjacks: 0, busts: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0
+const statistics = (chips) => ({
+    peak: chips, lastPlayedAt: null, games: 0, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0,
+    blackjacks: 0, busts: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0
 });
 
 const initial = (chips, now) => ({
-    schema: 1, version: 0, revision: 0, historyCount: 0, host: null, ready: {}, seats: {}, settings: DEFAULTS,
-    players: Object.fromEntries(IDS.map((id) => [id, profile(chips, now)])), game: null, receipts: {}, lanes: {}, updatedAt: now
+    schema: 2, version: 0, revision: 0, historyCount: 0, historyGeneration: 0, host: null, ready: {}, seats: {}, settings: DEFAULTS,
+    players: Object.fromEntries(IDS.map((id) => [id, { chips, registeredAt: now, ...statistics(chips) }])), game: null, receipts: {}, lanes: {}, updatedAt: now
 });
 
 const connected = (state, id, now) => Boolean(state.seats[id]?.sid && now < state.seats[id].seen + OFFLINE);
@@ -36,10 +37,26 @@ const canStart = (state, now) => !state.game && allConnected(state, now) && IDS.
 const disconnectAt = (seat) => seat.leftAt ?? seat.seen + OFFLINE;
 
 const endGame = (state, now, reason) => {
-    const { id, settings, startedAt } = state.game;
-    state.lastGame = { id, settings, startedAt, endedAt: now, reason, players: IDS };
+    const { id, settings, startedAt, round } = state.game;
+    state.lastGame = { id, settings: normalizeSettings(settings), startedAt, endedAt: now, reason, players: IDS, rulesVersion: round.rulesVersion ?? LEGACY_RULES_VERSION };
     state.game = null;
     state.ready = {};
+};
+
+const migrate = (state, now) => {
+    const legacyGame = state.game && state.game.round.rulesVersion !== RULES_VERSION;
+    if (state.schema === 2 && !legacyGame) return false;
+    state.schema = 2;
+    state.historyGeneration ??= 0;
+    state.settings = normalizeSettings(state.settings);
+    if (legacyGame) {
+        refundBets(state);
+        state.notice = state.game.round.phase === "PLAYER_TURN"
+            ? "이전 규칙의 라운드를 취소하고 미정산 베팅을 반환했습니다."
+            : "이전 규칙의 게임을 종료했습니다. 대기실에서 새 게임을 시작할 수 있습니다.";
+        endGame(state, now, "RULES_UPGRADED");
+    }
+    return true;
 };
 
 const reconcile = (state, now) => {
@@ -47,9 +64,7 @@ const reconcile = (state, now) => {
     let changed = false;
     if (state.game && missing.some((id) => now >= disconnectAt(state.seats[id]) + RECONNECT)) {
         const { round } = state.game;
-        if (round.phase === "PLAYER_TURN") {
-            for (const id of IDS) state.players[id].chips += round.hands[id].reduce((sum, hand) => sum + hand.bet, 0);
-        }
+        refundBets(state);
         state.notice = "재접속 시간이 만료되어 대기실로 이동했습니다.";
         endGame(state, now, round.phase === "ROUND_RESULT" ? "DISCONNECTED" : "CANCELLED");
         changed = true;
@@ -78,28 +93,55 @@ const authenticate = (state, actor) => {
 const view = (state, id, names, now) => {
     const { game } = state;
     const round = game?.round;
-    const reveal = round?.phase === "ROUND_RESULT";
-    const dealer = reveal ? round.dealer : round?.dealer.slice(0, 1) ?? [];
     const missing = game ? IDS.filter((key) => !connected(state, key, now)) : [];
     return {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice: state.notice,
-        canStart: canStart(state, now), historyCount: state.historyCount,
-        players: IDS.map((key) => ({ id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], ...state.players[key] })),
+        canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
+        players: IDS.map((key) => {
+            const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, busts, wagered, profit, refills, refillChips } = state.players[key];
+            return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, busts, wagered, profit, refills, refillChips };
+        }),
         game: game ? {
             id: game.id, settings: game.settings, paused: !!missing.length,
             reconnectUntil: missing.length ? Math.min(...missing.map((key) => disconnectAt(state.seats[key]) + RECONNECT)) : null,
-            round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn, dealer, events: round.events ?? [],
-                dealerScore: score(dealer).total, dealerHidden: dealer.length === 1,
-                hands: Object.fromEntries(IDS.map((key) => [key, (round.hands[key] || []).map((hand) => ({ ...hand, score: score(hand.cards).total }))])) },
+            round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
+                starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id),
+                hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id)])) },
             actions: missing.length ? [] : actionsFor(state, id)
         } : null
     };
 };
 
+const viewSettings = (state, names, initialChips) => ({
+    version: state.version, revision: state.revision, initialChips, canModify: !state.game, roundId: state.game?.round.id ?? null,
+    players: IDS.map((id) => ({ id, name: names[id], chips: state.players[id].chips }))
+});
+
 const lobbyOnly = (state) => demand(!state.game, "ACTIVE_GAME", "게임이 진행 중입니다.");
 const requireRound = (round, phase) => demand(round?.phase === phase, "INVALID_PHASE", "현재 단계에서 실행할 수 없습니다.");
+const isReset = (cmd) => cmd === "resetStatistics" || cmd === "resetAll";
 
-const execute = (state, id, cmd, body, now, initialChips, deckFactory) => {
+const setChips = (state, chips) => {
+    demand(chips && IDS.every((id) => isChipAmount(chips[id])), "INVALID_CHIPS", "두 플레이어의 보유 칩을 허용 범위의 정수로 입력해 주세요.", 400);
+    for (const id of IDS) {
+        const player = state.players[id];
+        player.chipAdjustment = Math.max(0, (player.chipAdjustment ?? 0) + chips[id] - player.chips);
+        player.chips = chips[id];
+    }
+};
+
+const resetStatistics = (state, initialChips) => {
+    state.historyGeneration++;
+    state.historyCount = 0;
+    delete state.lastGame;
+    for (const id of IDS) {
+        const player = state.players[id];
+        player.chips = initialChips ?? player.chips;
+        Object.assign(player, statistics(player.chips));
+    }
+};
+
+const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomStarter) => {
     const game = state.game;
     const round = game?.round;
     const player = state.players[id];
@@ -118,20 +160,25 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory) => {
         lobbyOnly(state);
         demand(state.host === id, "FORBIDDEN", "방장만 설정할 수 있습니다.", 403);
         demand(validSettings(body.settings), "INVALID_SETTINGS", "게임 설정값을 확인해 주세요.", 400);
-        state.settings = Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, body.settings[key]]));
+        state.settings = normalizeSettings(body.settings);
         state.ready = {};
     } else if (cmd === "start") {
         demand(state.host === id, "FORBIDDEN", "방장만 시작할 수 있습니다.", 403);
         demand(canStart(state, now), "CANNOT_START", "두 플레이어의 접속 상태, 준비와 칩을 확인해 주세요.");
         delete state.notice;
-        state.game = { id: randomUUID(), settings: { ...state.settings }, startedAt: now, round: newRound(1, now) };
+        state.game = { id: randomUUID(), settings: { ...state.settings }, startedAt: now, round: newRound(1, now, undefined, randomStarter) };
     } else if (cmd === "refill") {
         lobbyOnly(state);
         demand(player.chips < state.settings.min, "REFILL_UNAVAILABLE", "최소 베팅 금액 미만일 때 충전할 수 있습니다.");
         player.refillChips += initialChips - player.chips;
         player.refills++;
         player.chips = initialChips;
-        player.peak = Math.max(player.peak, player.chips);
+        player.peak = Math.max(player.peak, player.chips - (player.chipAdjustment ?? 0));
+    } else if (cmd === "setChips") {
+        lobbyOnly(state);
+        setChips(state, body.chips);
+    } else if (isReset(cmd)) {
+        resetStatistics(state, cmd === "resetAll" ? initialChips : null);
     } else if (cmd === "lobby") {
         requireRound(round, "ROUND_RESULT");
         endGame(state, now, "FINISHED");
@@ -159,40 +206,45 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory) => {
             demand(canAfford(state), "INSUFFICIENT_CHIPS", "대기실로 돌아가 칩을 충전해 주세요.");
             if (!round.agreed[id]) recordEvent(round, "NEXT_AGREED", now, { playerId: id });
             round.agreed[id] = true;
-            if (IDS.every((key) => round.agreed[key])) game.round = newRound(round.number + 1, now);
+            if (IDS.every((key) => round.agreed[key])) game.round = newRound(round.number + 1, now, round.starterId);
         }
     }
     return [];
 };
 
-export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory }) => {
-    const transact = async (operation) => {
+export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, authorizeReset }) => {
+    const transact = async (operation, project = view) => {
         for (let attempt = 0; attempt < 12; attempt++) {
             const before = await repository.read();
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
-            if (state.schema !== 1) throw new Error("SCHEMA");
-            if (reconcile(state, now)) {
+            if (state.schema !== 1 && state.schema !== 2) throw new Error("SCHEMA");
+            const migrated = migrate(state, now);
+            if (reconcile(state, now) || migrated) {
                 state.version++;
                 state.updatedAt = now;
+                if (migrated) state.lanes.barrier = state.version;
             }
             const checkpoint = structuredClone(state);
             let outcome;
             let failure;
             try {
-                outcome = operation(state, now);
+                outcome = await operation(state, now);
             } catch (error) {
                 if (!(error instanceof RoomError) && !(error instanceof RangeError && error.message === "DECK_EMPTY")) throw error;
                 failure = error instanceof RoomError ? error : new RoomError("DECK_EMPTY", "카드를 더 뽑을 수 없습니다. 다시 시도해 주세요.", 503);
                 state = checkpoint;
             }
-            const entries = (outcome?.history ?? []).map((record) => ({ index: state.historyCount++, record }));
+            if (outcome?.history?.length && state.game.round.number === 1) {
+                for (const id of IDS) state.players[id].games = (state.players[id].games ?? 0) + 1;
+            }
+            const entries = (outcome?.history ?? []).map((record) => ({ generation: state.historyGeneration, index: state.historyCount++, record }));
             if (JSON.stringify(state) !== before) {
                 state.revision++;
                 if (!await repository.commit(before, JSON.stringify(state), entries)) continue;
             }
             if (failure) throw failure;
-            return view(state, outcome.id, names, now);
+            return project(state, outcome.id, names, now);
         }
         throw new RoomError("RETRY", "요청이 많습니다. 잠시 후 다시 시도해 주세요.", 503);
     };
@@ -219,7 +271,8 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             }
             return { id };
         }),
-        command: (actor, cmd, body) => transact((state, now) => {
+        settings: (actor) => transact((state) => ({ id: authenticate(state, actor) }), (state) => viewSettings(state, names, initialChips)),
+        command: (actor, cmd, body) => transact(async (state, now) => {
             const id = authenticate(state, actor);
             demand(connected(state, id, now), "PAUSED", "연결을 복구한 후 다시 시도해 주세요.");
             const receipt = `${id}:${body.requestId}`;
@@ -229,7 +282,13 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const last = Math.max(state.lanes[lane] ?? 0, state.lanes.barrier ?? 0, state.version - 128);
             demand(body.expectedVersion === state.version || (parallel && body.expectedVersion >= last && body.expectedVersion < state.version), "STALE_STATE", "게임 상태가 바뀌었습니다. 다시 시도해 주세요.");
             demand(body.roundId === (state.game?.round.id ?? null), "STALE_ROUND", "이미 다른 라운드가 시작되었습니다.");
-            const history = execute(state, id, cmd, body, now, initialChips, deckFactory);
+            if (isReset(cmd)) {
+                lobbyOnly(state);
+                demand(typeof body.password === "string", "INVALID_BODY", "입장 암호를 입력해 주세요.", 400);
+                demand(authorizeReset, "FORBIDDEN", "입장 암호를 확인할 수 없습니다.", 403);
+                await authorizeReset(id, body.password);
+            }
+            const history = execute(state, id, cmd, body, now, initialChips, deckFactory, randomStarter);
             state.version++;
             state.updatedAt = now;
             state.lanes[lane] = state.version;
@@ -241,10 +300,15 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             return { id, history };
         }),
         history: async (actor, offset) => {
-            const snapshot = await transact((state) => ({ id: authenticate(state, actor) }));
-            const length = Math.max(0, Math.min(20, snapshot.historyCount - offset));
-            const rows = await repository.history(Array.from({ length }, (_, index) => snapshot.historyCount - offset - index - 1));
-            return { rows, next: offset + length < snapshot.historyCount ? offset + length : null };
+            for (let attempt = 0; attempt < 12; attempt++) {
+                const { historyCount, historyGeneration } = await transact((state) => ({ id: authenticate(state, actor) }), ({ historyCount, historyGeneration }) => ({ historyCount, historyGeneration }));
+                const length = Math.max(0, Math.min(20, historyCount - offset));
+                const indexes = Array.from({ length }, (_, index) => historyCount - offset - index - 1);
+                const rows = await repository.history(indexes, historyGeneration);
+                if (rows === null) continue;
+                return { historyGeneration, rows: rows.map((row) => ({ ...row, rulesVersion: row.rulesVersion ?? LEGACY_RULES_VERSION })), next: offset + length < historyCount ? offset + length : null };
+            }
+            throw new RoomError("RETRY", "요청이 많습니다. 잠시 후 다시 시도해 주세요.", 503);
         }
     };
 };

@@ -1,8 +1,10 @@
 # Blackjack
 
-한 방에서 두 플레이어가 자동 딜러와 각각 승부하는 한국어 블랙잭입니다. 가상 칩, 블랙잭 규칙 설정, 진행 중 재접속, 누적 전적을 지원합니다.
+한 방에서 두 플레이어가 서로 대결하는 한국어 블랙잭입니다. 서버가 카드를 배분하고 정산합니다. 최초 두 장과 상대 점수는 모든 행동이 끝날 때까지 비공개이며, 이후 추가로 받는 카드는 바로 공개합니다. 매 라운드 선행 플레이어가 교대합니다.
 
 게임 화면에서 라운드 단계와 활성 핸드, 행동별 도움말과 사용 불가 사유, 현재 설정을 볼 수 있습니다. 진행 기록을 펼치면 이번 라운드에서 놓친 행동을 확인할 수 있습니다. 브라우저에서 동작 줄이기를 켜면 최신 카드와 결과가 바로 표시됩니다.
+
+홈의 **설정**에서 입장한 플레이어가 두 프로필의 보유 칩을 변경할 수 있습니다. 게임이 종료된 뒤에는 입장 암호를 다시 입력해 전적만 초기화하거나, 전적을 초기화하고 보유 칩도 최초 지급량으로 복원할 수 있습니다.
 
 ## 로컬에서 실행
 
@@ -10,7 +12,7 @@ Node.js 24와 npm을 준비합니다.
 
 1. `npm install`을 실행합니다.
 2. Upstash 콘솔에서 개발용 Redis 데이터베이스를 만들고 REST URL과 REST Token을 복사합니다.
-3. `.env.example`을 `.env.local`로 복사한 후 아래 값을 입력합니다.
+3. 프로젝트 루트에 `.env.local`을 만들고 아래 값을 입력합니다.
 4. `npm run dev`를 실행하고 출력된 주소를 엽니다. Vite가 같은 주소에서 API도 제공합니다.
 5. 일반 창과 시크릿 창 또는 별도 기기에서 각각 다른 프로필로 입장합니다. 둘 다 준비하고 방장이 시작합니다.
 
@@ -19,7 +21,7 @@ Node.js 24와 npm을 준비합니다.
 | ROOM_PASSWORD | 두 사람이 공유할 방 암호 |
 | SESSION_SECRET | 최소 32바이트의 무작위 서명 키. `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`로 생성 |
 | PLAYER_ONE_NAME / PLAYER_TWO_NAME | 프로필 표시 이름 |
-| INITIAL_CHIPS | 최초 지급 및 무료 충전 목표 잔액. 기본값 1000, 최소 100 |
+| INITIAL_CHIPS | 최초 지급, 무료 충전 목표, 전체 초기화 시 적용할 잔액. 기본값 1,000, 범위 100–1,000,000,000 |
 | UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN | Upstash 데이터베이스의 REST 자격 증명 |
 | REDIS_KEY_PREFIX | 개발, Preview, Production에 각각 고유한 접두사 |
 | APP_ORIGIN | 선택 사항. 하나의 고정 도메인만 허용할 때 브라우저의 Origin을 지정 |
@@ -38,12 +40,13 @@ Node.js 24와 npm을 준비합니다.
 1. 이 저장소를 Git 호스팅에 올린 후 Vercel의 New Project에서 가져옵니다.
 2. 프로젝트 루트를 저장소 루트로 두고 프레임워크를 Vite, Node.js 버전을 24.x로 설정합니다. 빌드는 `npm run build`, 출력은 `dist`입니다.
 3. Vercel 환경 변수에 위 설정을 등록합니다. Preview와 Production의 Redis 데이터베이스나 `REDIS_KEY_PREFIX`를 분리합니다. 방 암호와 세션 키도 환경별로 정합니다.
-4. Preview에서 `/guide`의 직접 접근, `/api/auth/profiles`의 JSON 응답, 독립 브라우저 2개의 입장과 재접속, 정산 후 전적을 확인한 후 Production을 배포합니다.
+4. Preview에서 `/guide`와 `/settings` 직접 접근, 독립 브라우저 2개의 입장과 재접속, 상대 카드가 가려진 응답, 정산 후 전적, 테스트 데이터로 설정 변경과 초기화를 확인합니다.
+5. 운영 전환 전 진행 중인 게임을 마칩니다. 진행 중인 구 규칙 게임이 남아 있으면 새 서버의 첫 입장 또는 상태 요청 시 미정산 베팅을 반환하고 게임을 종료합니다. 기존 전적과 설정은 보존됩니다. 스키마 2로 전환한 상태는 이전 빌드가 읽을 수 없으므로 롤백 계획을 함께 확인합니다.
 
 [Vercel의 Vite 가이드](https://vercel.com/docs/frameworks/frontend/vite) · [Vercel Functions 제한](https://vercel.com/docs/functions/limitations)
 
 ## 구성과 운영 특성
 
-React + Vite 화면은 `src`, 단일 Node Function 진입점은 `api`, 게임 엔진과 Redis 저장소는 `server`에 있습니다. 상세 문서는 `docs`에서 확인할 수 있습니다.
+React + Vite 화면은 `src`, 단일 Node Function 진입점은 `api`, 게임 엔진과 Redis 저장소는 `server`에 있습니다. 칩 직접 입력 한도는 `shared/settings.js`에 있습니다. 게임 규칙과 운영 세부 사항은 [게임 규칙](docs/GAME_RULES.md), [API](docs/API.md), [데이터 모델](docs/DATA_MODEL.md)에서 확인할 수 있습니다.
 
 연결은 정상 Heartbeat에서 30초 뒤 끊긴 것으로 간주합니다. 10분 유예가 지난 라운드는 다음 인증 요청에서 취소되고, 미정산 베팅과 추가 베팅이 반환됩니다. 브라우저가 장시간 백그라운드에 머물면 연결이 일시 정지될 수 있습니다.

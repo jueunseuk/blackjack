@@ -5,7 +5,7 @@ import { DEFAULTS } from "@/constants/app";
 import { Button, Input, Row, Select, Stack, breakpoint } from "@/styles/theme";
 
 const numbers = [["min", "최소 베팅", 10, 100], ["max", "최대 베팅", 100, 1000]];
-const selections = [["decks", "카드 덱 수", [1, 2, 4, 6, 8]], ["payout", "블랙잭 배당", ["3:2", "6:5"]], ["soft17", "딜러 소프트 17", ["Stand", "Hit"]]];
+const selections = [["decks", "카드 덱 수", [1, 2, 4, 6, 8]], ["payout", "블랙잭 배당", ["3:2", "6:5"]]];
 const toggles = [["double", "더블 다운"], ["split", "스플릿"]];
 
 export const Settings = ({ settings, editable, disabled, save }) => {
@@ -13,7 +13,7 @@ export const Settings = ({ settings, editable, disabled, save }) => {
     const values = editable ? draft : settings;
     const set = (key, value) => setDraft((before) => ({ ...before, [key]: value }));
     return <Stack as="form" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
-        <h2>게임 설정</h2>
+        <h2>게임 규칙 설정</h2>
         <Fields disabled={!editable || disabled}>
             {selections.map(([key, label, options]) => <label key={key}>{label}<Select value={values[key]} onChange={(event) => set(key, key === "decks" ? Number(event.target.value) : event.target.value)}>{options.map((option) => <option key={option}>{option}</option>)}</Select></label>)}
             {numbers.map(([key, label, min, max]) => <label key={key}>{label}<Input type="number" required min={min} max={max} step={10} value={values[key]} onChange={(event) => set(key, Number(event.target.value))} /></label>)}

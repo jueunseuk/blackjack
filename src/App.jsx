@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { RoomProvider, useRoom } from "@/contexts/RoomContext";
 import { Layout } from "@/layouts/Layout";
@@ -7,15 +7,21 @@ import { GuidePage } from "@/pages/GuidePage";
 import { HomePage } from "@/pages/HomePage";
 import { JoinPage } from "@/pages/JoinPage";
 import { LobbyPage } from "@/pages/LobbyPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { StatisticsPage } from "@/pages/StatisticsPage";
 import { Button, Notice, Stack } from "@/styles/theme";
 
 const Gate = ({ page, children }) => {
     const { room, status } = useRoom();
+    const { state } = useLocation();
     if (!room && status === "loading") return <p role="status">테이블을 확인하는 중…</p>;
     if (!room && page !== "join" && status === "offline") return <Notice role="status">서버에 다시 연결하는 중입니다.</Notice>;
-    if (!room && page !== "join") return <Navigate replace to="/join" />;
-    if (room && (page === "join" || (page !== "statistics" && page !== (room.game ? "game" : "lobby")))) return <Navigate replace to={room.game ? "/game" : "/lobby"} />;
+    if (!room && page !== "join") return <Navigate replace to="/join" state={page === "settings" ? { returnTo: "/settings" } : undefined} />;
+    if (room) {
+        const table = room.game ? "game" : "lobby";
+        if (page === "join") return <Navigate replace to={state?.returnTo === "/settings" ? "/settings" : `/${table}`} />;
+        if (page !== "settings" && page !== "statistics" && page !== table) return <Navigate replace to={`/${table}`} />;
+    }
     return children;
 };
 
@@ -27,6 +33,7 @@ export const App = () => <BrowserRouter><RoomProvider><Routes>
         <Route path="lobby" element={<Gate page="lobby"><LobbyPage /></Gate>} />
         <Route path="game" element={<Gate page="game"><GamePage /></Gate>} />
         <Route path="statistics" element={<Gate page="statistics"><StatisticsPage /></Gate>} />
+        <Route path="settings" element={<Gate page="settings"><SettingsPage /></Gate>} />
         <Route path="*" element={<Stack><h1>페이지를 찾을 수 없습니다</h1><div><Button as={Link} to="/">홈으로</Button></div></Stack>} />
     </Route>
 </Routes></RoomProvider></BrowserRouter>;

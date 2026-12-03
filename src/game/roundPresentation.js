@@ -2,15 +2,15 @@ import { motion } from "@/styles/theme";
 
 const stageFromPhase = { BETTING: "betting", PLAYER_TURN: "player", ROUND_RESULT: "result" };
 const handState = (cards, bet, split = false) => ({ cards, bet, split, score: null });
+const balancesFor = (room) => Object.fromEntries(room.players.map(({ id, chips }) => [id, chips]));
 export const eventsFor = (round) => round.events ?? [];
 
 export const snapshotPresentation = (room) => {
     const { round } = room.game;
     return {
         id: round.id, sequence: eventsFor(round).at(-1)?.sequence ?? 0, stage: stageFromPhase[round.phase],
-        dealer: round.dealer, dealerHidden: round.dealerHidden, dealerScore: round.dealerScore,
         hands: round.hands, bets: round.bets, agreed: round.agreed, turn: round.turn,
-        balances: Object.fromEntries(room.players.map(({ id, chips }) => [id, chips])), hold: null, move: null
+        balances: balancesFor(room), hold: null, move: null, showPayout: round.phase === "ROUND_RESULT"
     };
 };
 
@@ -33,8 +33,15 @@ const cancelBet = (bets, id) => {
 };
 
 const finishHand = (frame, event) => updateHand(frame, event.playerId, event.handIndex, (hand) => ({
-    ...hand, score: event.score, done: true, note: event.reason ?? event.type
+    ...hand, score: event.score ?? hand.score, done: true, reason: event.reason ?? event.type
 }));
+
+const revealCard = (frame, event, room, now) => event.playerId === room.id
+    ? frame : waitFor(frame, event, motion.flip / 2, now, "flip-away");
+
+const handsWithScores = (round) => Object.fromEntries(Object.entries(round.hands).map(([id, hands]) => [id,
+    hands.map(({ cards, bet, split, done, score }) => ({ cards, bet, split, done, score }))
+]));
 
 export const startFrame = (previous, event, room, now) => {
     const frame = { ...previous, sequence: event.sequence, move: null };
@@ -48,14 +55,11 @@ export const startFrame = (previous, event, room, now) => {
             return updateBalance({ ...frame, stage: "dealing" }, event);
         case "CARD_DEALT":
         case "CARD_DRAWN": {
-            const next = id ? updateHand(frame, id, index, (hand) => ({ ...hand, cards: [...hand.cards, card] }))
-                : { ...frame, dealer: card ? [...frame.dealer, card] : frame.dealer, dealerHidden: !!event.hidden };
+            const next = updateHand(frame, id, index, (hand) => ({ ...hand, cards: [...hand.cards, card] }));
             return waitFor(next, event, type === "CARD_DEALT" ? motion.deal : motion.card, now);
         }
         case "HAND_STOOD":
             return waitFor(finishHand(frame, event), event, motion.ui, now);
-        case "HAND_BUSTED":
-        case "HAND_BLACKJACK":
         case "HAND_FINISHED":
             return finishHand(frame, event);
         case "HAND_DOUBLED": {
@@ -70,14 +74,11 @@ export const startFrame = (previous, event, room, now) => {
         }
         case "TURN_CHANGED":
             return { ...frame, stage: "player", turn: { id, index } };
-        case "DEALER_CARD_REVEALED":
-            return waitFor({ ...frame, stage: "dealer", turn: null }, event, motion.flip / 2, now, "flip-away");
-        case "DEALER_CARD_DRAWN":
-            return waitFor({ ...frame, dealer: [...frame.dealer, card] }, event, motion.card, now);
-        case "DEALER_FINISHED":
-            return waitFor({ ...frame, dealerScore: event.score }, event, motion.ui, now);
+        case "CARD_REVEALED":
+            if (frame.stage !== "reveal") return waitFor({ ...frame, stage: "reveal", turn: null }, event, motion.ui, now, "reveal-intro");
+            return revealCard(frame, event, room, now);
         case "ROUND_SETTLED":
-            return waitFor({ ...frame, stage: "result", hands: room.game.round.hands }, event, motion.result, now);
+            return waitFor({ ...frame, stage: "result", turn: null, hands: handsWithScores(room.game.round) }, event, motion.result, now, "final-scores");
         case "NEXT_AGREED":
             return { ...frame, agreed: { ...frame.agreed, [id]: true } };
         default:
@@ -88,19 +89,24 @@ export const startFrame = (previous, event, room, now) => {
 export const finishFrame = (frame, room, now) => {
     const { event } = frame.hold;
     const next = { ...frame, hold: null, move: null };
-    if (frame.move?.kind === "read-score") return next;
     switch (event.type) {
         case "CARD_DEALT":
         case "CARD_DRAWN":
-            if (event.playerId) return updateHand(next, event.playerId, event.handIndex, (hand) => ({ ...hand, score: event.score }));
-            return event.hidden ? next : { ...next, dealerScore: event.score };
-        case "DEALER_CARD_REVEALED":
-            if (frame.move.kind === "flip-away") return waitFor({ ...next, dealer: [next.dealer[0], event.card], dealerHidden: false }, event, motion.flip / 2, now, "flip-in");
-            return waitFor({ ...next, dealerScore: event.score }, event, motion.ui, now, "read-score");
-        case "DEALER_CARD_DRAWN":
-            return waitFor({ ...next, dealerScore: event.score }, event, motion.ui, now, "read-score");
-        case "ROUND_SETTLED":
-            return { ...next, balances: Object.fromEntries(room.players.map(({ id, chips }) => [id, chips])) };
+            return updateHand(next, event.playerId, event.handIndex, (hand) => ({ ...hand, score: event.score ?? hand.score }));
+        case "CARD_REVEALED": {
+            if (frame.move.kind === "reveal-intro") return revealCard(next, event, room, now);
+            if (frame.move.kind !== "flip-away") return next;
+            const revealed = updateHand(next, event.playerId, event.handIndex, (hand) => ({
+                ...hand, cards: hand.cards.map((card) => card.id === event.card.id ? event.card : card)
+            }));
+            return waitFor(revealed, event, motion.flip / 2, now, "flip-in");
+        }
+        case "ROUND_SETTLED": {
+            if (frame.move.kind === "final-scores") return waitFor({ ...next, hands: room.game.round.hands }, event, motion.result, now, "outcomes");
+            if (frame.move.kind === "outcomes") return waitFor({ ...next, showPayout: true }, event, motion.ui, now, "payouts");
+            if (frame.move.kind === "payouts") return waitFor({ ...next, balances: balancesFor(room) }, event, motion.chips, now, "balances");
+            return next;
+        }
         default:
             return next;
     }

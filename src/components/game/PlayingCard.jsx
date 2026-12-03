@@ -2,12 +2,13 @@ import styled, { css, keyframes } from "styled-components";
 
 import { motion } from "@/styles/theme";
 
-export const PlayingCard = ({ card, hidden = false, movement }) => (
-    <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $movement={movement} $hidden={hidden} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
+export const PlayingCard = ({ card, movement }) => {
+    const hidden = card.isHidden === true;
+    return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $movement={movement} $hidden={hidden} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true">{card.rank}<br />{card.suit}</Corner>}
         <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>
-    </Card>
-);
+    </Card>;
+};
 
 export const Cards = styled.div`display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; min-width: 0;`;
 const arrive = keyframes`from { opacity: 0; transform: translate(var(--deal-x, 18px), var(--deal-y, -20px)) rotate(-5deg); } to { opacity: 1; transform: none; }`;
@@ -16,7 +17,6 @@ const flipIn = keyframes`from { transform: perspective(350px) rotateY(-90deg); }
 const movementStyles = {
     CARD_DEALT: css`animation: ${arrive} ${motion.deal}ms ${motion.travel} both;`,
     CARD_DRAWN: css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
-    DEALER_CARD_DRAWN: css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
     "flip-away": css`animation: ${flipAway} ${motion.flip / 2}ms ease-in both;`,
     "flip-in": css`animation: ${flipIn} ${motion.flip / 2}ms ${motion.ease} both;`
 };

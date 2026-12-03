@@ -6,4 +6,33 @@ export const recordEvent = (round, type, at, fields = {}) => {
     if (round.events.length > MAX_ROUND_EVENTS) round.events.shift();
 };
 
-export const publicCard = ({ id, rank, suit }) => ({ id, rank, suit });
+export const publicCard = ({ id, rank, suit, initial }, visible) => initial && !visible ? { id, isHidden: true } : { id, rank, suit };
+
+const eventFields = {
+    ROUND_STARTED: [],
+    BET_CONFIRMED: ["playerId", "amount"],
+    BET_CANCELLED: ["playerId", "amount"],
+    BET_DEBIT: ["playerId", "amount", "balance"],
+    CARD_DEALT: ["playerId", "handIndex"],
+    CARD_DRAWN: ["playerId", "handIndex"],
+    TURN_CHANGED: ["playerId", "handIndex"],
+    HAND_FINISHED: ["playerId", "handIndex"],
+    HAND_STOOD: ["playerId", "handIndex"],
+    HAND_SPLIT: ["playerId", "handIndex", "amount", "balance"],
+    HAND_DOUBLED: ["playerId", "handIndex", "amount", "balance"],
+    CARD_REVEALED: ["playerId", "handIndex"],
+    ROUND_SETTLED: [],
+    NEXT_AGREED: ["playerId"]
+};
+
+export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((event) => {
+    const { sequence, type, at, playerId, card, score, reason } = event;
+    if (!Object.hasOwn(eventFields, type) || (type === "CARD_REVEALED" && round.phase !== "ROUND_RESULT")) return [];
+    const view = { sequence, type, at };
+    for (const field of eventFields[type]) view[field] = event[field];
+    const own = playerId === actorId;
+    if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED"].includes(type)) view.card = publicCard(card, own || type === "CARD_REVEALED");
+    if (own && ["CARD_DEALT", "CARD_DRAWN", "HAND_FINISHED", "HAND_STOOD"].includes(type)) view.score = score;
+    if (own && type === "HAND_FINISHED") view.reason = reason;
+    return [view];
+});

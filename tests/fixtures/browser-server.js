@@ -6,9 +6,9 @@ import { createHandler } from "../../server/controllers/http.js";
 import { memoryRepository } from "./memory.js";
 
 const decks = [
-    ["8", "6", "5", "8", "5", "6", "2", "9", "5", "2", "5", "2"],
-    ["A", "10", "4", "K", "6", "7", "K"],
-    ["8", "10", "10", "8", "8", "7", "K", "5"]
+    ["8", "10", "8", "10", "6", "3", "5", "K"],
+    ["A", "10", "K", "7", "K"],
+    ["8", "10", "8", "7", "K", "5"]
 ];
 
 let offset;
@@ -18,6 +18,7 @@ const createFixture = () => {
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01" },
         repository: memoryRepository(),
         clock: () => Date.now() + offset,
+        randomStarter: () => 0,
         deckFactory: (_decks, round) => (decks[round - 1] ?? decks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };

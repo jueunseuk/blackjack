@@ -1,97 +1,221 @@
 import { describe, expect, it } from "vitest";
 
-import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, makeDeck, natural, newRound, outcome, payout, score, validSettings } from "../../server/game/engine.js";
+import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, makeDeck, natural, newRound, normalizeSettings, payout, publicHands, refundBets, RULES_VERSION, score, validSettings } from "../../server/game/engine.js";
+import { publicEvents } from "../../server/game/events.js";
 
-const cards = (...ranks) => ranks.map((rank, index) => ({ id: index, rank, suit: "♠" }));
-const setup = (ranks, settings = {}) => {
-    const round = newRound(1, 0);
-    for (const id of IDS) round.bets[id] = 100;
+const [one, two] = IDS;
+const cards = (...ranks) => ranks.map((rank, index) => ({ id: `${rank}-${index}`, rank, suit: "♠" }));
+const setup = (ranks, { bets = [100, 100], settings = {}, starter = 0 } = {}) => {
+    const round = newRound(1, 0, undefined, () => starter);
+    IDS.forEach((id, index) => { round.bets[id] = bets[index]; });
     const players = Object.fromEntries(IDS.map((id) => [id, { chips: 1000, peak: 1000, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, busts: 0, wagered: 0, profit: 0 }]));
     const state = { players, game: { id: "test", round, settings: { ...DEFAULTS, ...settings } } };
     const history = deal(state, 0, cards(...ranks).reverse());
     return { state, round, players, history };
 };
 
+const play = (state, ...actions) => actions.reduce((history, action, index) => {
+    expect(history).toHaveLength(0);
+    return act(state, state.game.round.turn.id, action, index + 1);
+}, []);
+
+const results = (round) => IDS.map((id) => round.hands[id].map((hand) => hand.result));
+
 describe("블랙잭 엔진", () => {
     it.each([
         [["7", "K"], 17, false], [["A", "6"], 17, true], [["A", "A", "9"], 21, true],
         [["A", "A", "9", "K"], 21, false], [["A", "6", "K"], 17, false], [["K", "Q", "2"], 22, false]
-    ])("%j 점수와 소프트 여부", (ranks, total, soft) => expect(score(cards(...ranks))).toEqual({ total, soft }));
+    ])("%j 점수와 소프트 핸드 판정", (ranks, total, soft) => expect(score(cards(...ranks))).toEqual({ total, soft }));
 
-    it("덱 수와 카드 ID, 재현 가능한 셔플", () => {
+    it("셔플은 멀티덱의 카드 구성을 보존하고 순서를 바꾼다", () => {
         const ordered = makeDeck(2, (size) => size - 1);
         const shuffled = makeDeck(2, () => 0);
-        expect(new Set(ordered.map(({ id }) => id)).size).toBe(104);
+        const faces = (deck) => deck.map(({ rank, suit }) => `${rank}${suit}`).sort();
+        expect(ordered).toHaveLength(104);
+        expect(new Set(faces(ordered)).size).toBe(52);
         expect(shuffled).not.toEqual(ordered);
-        expect(shuffled.map(({ id }) => id).sort()).toEqual(ordered.map(({ id }) => id).sort());
+        expect(faces(shuffled)).toEqual(faces(ordered));
     });
 
-    it("내추럴과 일반 21, 버스트, 무승부 우선순위", () => {
+    it("두 플레이어에게만 네 장을 배분하고 서버에서 불투명한 ID를 발급한다", () => {
+        const { round } = setup(["A", "9", "6", "8", "J"]);
+        expect(round).not.toHaveProperty("dealer");
+        expect(round.deck).toEqual(cards("A", "9", "6", "8", "J").slice(-1));
+        expect(round.events.filter(({ type }) => type === "CARD_DEALT").map(({ playerId }) => playerId)).toEqual([one, two, one, two]);
+        const dealt = IDS.flatMap((id) => round.hands[id][0].cards);
+        expect(dealt.map(({ rank }) => rank)).toEqual(["A", "6", "9", "8"]);
+        expect(new Set(dealt.map(({ id }) => id)).size).toBe(4);
+        expect(dealt.every(({ id }) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
+    });
+
+    it.each([
+        [["10", "9", "K", "9"], ["stand", "stand"], ["WIN", "LOSE"]],
+        [["10", "J", "7", "9"], ["stand", "stand"], ["LOSE", "WIN"]],
+        [["10", "J", "K", "Q"], ["stand", "stand"], ["PUSH", "PUSH"]],
+        [["10", "J", "8", "Q", "4"], ["stand", "hit"], ["WIN", "BUST"]],
+        [["10", "J", "K", "7", "4"], ["hit", "stand"], ["BUST", "WIN"]],
+        [["10", "J", "K", "Q", "3", "5"], ["hit", "hit"], ["PUSH", "PUSH"]],
+        [["A", "10", "J", "8", "3"], ["hit"], ["BLACKJACK", "LOSE"]],
+        [["10", "A", "8", "J", "3"], ["hit"], ["LOSE", "BLACKJACK"]],
+        [["A", "A", "K", "Q"], [], ["PUSH", "PUSH"]]
+    ])("%j 점수로 양쪽 핸드를 비교한다", (ranks, actions, expected) => {
+        const { state, round, history } = setup(ranks, { bets: [100, 200] });
+        const settled = actions.length ? play(state, ...actions) : history;
+        expect(round.phase).toBe("ROUND_RESULT");
+        expect(round.turn).toBeNull();
+        expect(round).not.toHaveProperty("deck");
+        expect(results(round)).toEqual(expected.map((result) => [result]));
+        expect(settled).toHaveLength(2);
+        expect(settled.every((row) => row.rulesVersion === RULES_VERSION && !Object.hasOwn(row, "dealer"))).toBe(true);
+        expect(round.events.some(({ type }) => type.startsWith("DEALER"))).toBe(false);
+    });
+
+    it("모두 버스트하면 베팅금을 반환하고 각 핸드의 버스트를 집계한다", () => {
+        const { state, players } = setup(["10", "J", "K", "Q", "3", "5"], { bets: [100, 200] });
+        play(state, "hit", "hit");
+        expect(players[one]).toMatchObject({ chips: 1000, pushes: 1, losses: 0, busts: 1, wagered: 100, profit: 0 });
+        expect(players[two]).toMatchObject({ chips: 1000, pushes: 1, losses: 0, busts: 1, wagered: 200, profit: 0 });
+    });
+
+    it("두 플레이어 모두 내추럴이면 베팅금을 반환하고 블랙잭을 각자 집계한다", () => {
+        const { players } = setup(["A", "A", "K", "Q"], { bets: [100, 200] });
+        expect(players[one]).toMatchObject({ chips: 1000, pushes: 1, blackjacks: 1, wagered: 100 });
+        expect(players[two]).toMatchObject({ chips: 1000, pushes: 1, blackjacks: 1, wagered: 200 });
         expect(natural(cards("A", "J"))).toBe(true);
         expect(natural(cards("A", "6", "4"))).toBe(false);
-        expect(outcome({ cards: cards("A", "K"), split: true }, cards("A", "Q"))).toBe("LOSE");
-        expect(outcome({ cards: cards("A", "K") }, cards("A", "Q"))).toBe("PUSH");
-        expect(outcome({ cards: cards("K", "K", "3") }, cards("J", "J", "2"))).toBe("BUST");
     });
 
-    it.each([["WIN", "3:2", 200], ["BLACKJACK", "3:2", 250], ["BLACKJACK", "6:5", 220], ["PUSH", "3:2", 100], ["LOSE", "3:2", 0]])("정수 배당 %s %s", (result, rate, total) => expect(payout(result, 100, rate)).toBe(total));
+    it.each([["WIN", "3:2", 200], ["BLACKJACK", "3:2", 250], ["BLACKJACK", "6:5", 220], ["PUSH", "3:2", 100], ["LOSE", "3:2", 0], ["BUST", "3:2", 0]])(
+        "정수 배당 %s %s", (result, rate, total) => expect(payout(result, 100, rate)).toBe(total)
+    );
 
-    it("히트로 21 자동 종료, 스탠드로 다음 차례", () => {
-        const { state, round } = setup(["8", "10", "10", "3", "8", "7", "K"]);
-        expect(round.turn.id).toBe(IDS[0]);
-        act(state, IDS[0], "hit", 1);
-        expect(round.turn.id).toBe(IDS[1]);
-        expect(act(state, IDS[1], "stand", 2)).toHaveLength(2);
-        expect(round.hands[IDS[0]][0].result).toBe("WIN");
+    it("상대와 다른 베팅 금액 및 설정한 블랙잭 배당을 독립적으로 정산한다", () => {
+        const { state, players } = setup(["A", "9", "Q", "9"], { bets: [150, 60], settings: { payout: "6:5" } });
+        play(state, "stand");
+        expect(players[one]).toMatchObject({ chips: 1180, wagered: 150, profit: 180, wins: 1, blackjacks: 1 });
+        expect(players[two]).toMatchObject({ chips: 940, wagered: 60, profit: -60, losses: 1 });
     });
 
-    it("더블 다운은 추가 차감 후 한 장만 받음", () => {
-        const { state, round, players } = setup(["5", "10", "10", "6", "8", "7", "K"]);
-        act(state, IDS[0], "double", 1);
-        expect(players[IDS[0]].chips).toBe(800);
-        expect(round.hands[IDS[0]][0]).toMatchObject({ bet: 200, done: true });
-        expect(round.hands[IDS[0]][0].cards).toHaveLength(3);
+    it("첫 선행 플레이어를 난수로 선택하고 다음 라운드마다 교대한다", () => {
+        const { round, state } = setup(["9", "8", "9", "8"], { starter: 1 });
+        expect(round.starterId).toBe(two);
+        expect(round.turn).toEqual({ id: two, index: 0 });
+        play(state, "stand");
+        expect(round.turn).toEqual({ id: one, index: 0 });
+        const next = newRound(2, 10, round.starterId, () => 1);
+        expect(next.starterId).toBe(one);
+        expect(newRound(3, 20, next.starterId).starterId).toBe(two);
     });
 
-    it("스플릿 핸드를 별도로 진행하고 정산", () => {
-        const { state, round, players } = setup(["8", "10", "10", "8", "8", "7", "K", "5"]);
-        act(state, IDS[0], "split", 1);
-        expect(actionsFor(state, IDS[0])).toEqual(["hit", "stand", "double"]);
-        expect(round.turn.index).toBe(0);
-        act(state, IDS[0], "stand", 2);
-        expect(round.turn.index).toBe(1);
-        act(state, IDS[0], "stand", 3);
-        act(state, IDS[1], "stand", 4);
-        expect(round.hands[IDS[0]].map((hand) => hand.result)).toEqual(["WIN", "LOSE"]);
-        expect(players[IDS[0]]).toMatchObject({ chips: 1000, hands: 2, wins: 1, losses: 1 });
+    it("더블 다운은 해당 핸드에만 추가 차감하고 카드 한 장으로 종료한다", () => {
+        const { state, round, players } = setup(["5", "10", "6", "8", "A"], { bets: [100, 200] });
+        expect(play(state, "double")).toHaveLength(0);
+        expect(players[one].chips).toBe(800);
+        expect(round.hands[one][0]).toMatchObject({ bet: 200, done: true });
+        expect(round.hands[one][0].cards).toHaveLength(3);
+        expect(round.hands[two][0]).toMatchObject({ bet: 200, done: false });
+        expect(round.turn).toEqual({ id: two, index: 0 });
+        expect(publicEvents(round, two).find(({ type }) => type === "CARD_DRAWN")).toMatchObject({ card: { rank: "A" }, playerId: one });
     });
 
-    it("스플릿 에이스는 한 장만 받고 21도 일반 승리", () => {
-        const { state, round } = setup(["A", "10", "10", "A", "8", "7", "K", "Q"]);
-        act(state, IDS[0], "split", 1);
-        expect(round.turn.id).toBe(IDS[1]);
-        act(state, IDS[1], "stand", 2);
-        expect(round.hands[IDS[0]].map((hand) => [hand.cards.length, hand.done, hand.result])).toEqual([[2, true, "WIN"], [2, true, "WIN"]]);
+    it("스플릿 각 핸드를 상대의 가장 강한 유효 핸드와 비교한다", () => {
+        const { state, round, players } = setup(["10", "K", "10", "Q", "9", "A"], { bets: [100, 50] });
+        play(state, "split");
+        expect(actionsFor(state, one)).toEqual(["hit", "stand", "double"]);
+        expect(round.turn).toEqual({ id: one, index: 0 });
+        expect(play(state, "stand", "stand")).toHaveLength(2);
+        expect(results(round)).toEqual([["LOSE", "WIN"], ["LOSE"]]);
+        expect(players[one]).toMatchObject({ chips: 1000, hands: 2, wins: 1, losses: 1, blackjacks: 0, wagered: 200 });
+        expect(players[two]).toMatchObject({ chips: 950, hands: 1, losses: 1, wagered: 50 });
     });
 
-    it.each([["Hit", 3], ["Stand", 2]])("딜러 소프트 17 %s", (soft17, length) => {
-        const { state, round } = setup(["10", "10", "A", "8", "8", "6", "2"], { soft17 });
-        act(state, IDS[0], "stand", 1);
-        act(state, IDS[1], "stand", 2);
-        expect(round.dealer).toHaveLength(length);
+    it("상대가 전부 버스트하면 유효한 스플릿 핸드만 승리한다", () => {
+        const { state, round, players } = setup(["8", "9", "8", "7", "K", "3", "K", "K"]);
+        play(state, "split", "hit", "stand", "hit");
+        expect(results(round)).toEqual([["BUST", "WIN"], ["BUST"]]);
+        expect(players[one]).toMatchObject({ chips: 1000, hands: 2, wins: 1, losses: 1, busts: 1 });
+        expect(players[two]).toMatchObject({ chips: 900, losses: 1, busts: 1 });
     });
 
-    it("딜러 내추럴을 플레이어 차례 전에 정산", () => {
-        const { round, history } = setup(["A", "10", "A", "K", "8", "Q"]);
-        expect(round.phase).toBe("ROUND_RESULT");
-        expect(history.map(({ hands }) => hands[0].result)).toEqual(["PUSH", "LOSE"]);
+    it("스플릿 에이스는 한 장씩 받고 일반 21로 종료한다", () => {
+        const { state, round } = setup(["A", "10", "A", "8", "K", "Q"]);
+        play(state, "split");
+        expect(round.turn.id).toBe(two);
+        play(state, "stand");
+        expect(round.hands[one].map((hand) => [hand.cards.length, hand.done, hand.result])).toEqual([[2, true, "WIN"], [2, true, "WIN"]]);
     });
 
-    it("설정 및 베팅 범위 검증", () => {
-        expect(validSettings(DEFAULTS)).toBe(true);
+    it("완료된 라운드의 잔액은 수동 조정분을 제외한 최고 보유 칩을 갱신한다", () => {
+        const { state, players } = setup(["10", "8", "K", "J"]);
+        players[one].chips += 4000;
+        players[one].chipAdjustment = 4000;
+        play(state, "stand", "stand");
+        expect(players[one]).toMatchObject({ chips: 5100, peak: 1100, profit: 100 });
+    });
+
+    it("미정산 상태에서는 스플릿과 더블 다운의 추가 베팅도 모두 반환한다", () => {
+        const { state, players } = setup(["8", "10", "8", "7", "K", "3", "A"]);
+        play(state, "split", "double");
+        expect(players[one].chips).toBe(700);
+        refundBets(state);
+        expect(players[one].chips).toBe(1000);
+        expect(players[two].chips).toBe(1000);
+    });
+
+    it("이전 딜러 설정과 호환되며 새 설정에는 유효한 항목만 남긴다", () => {
+        const legacy = { ...DEFAULTS, soft17: "Hit" };
+        expect(validSettings(legacy)).toBe(true);
+        expect(normalizeSettings(legacy)).toEqual(DEFAULTS);
+        expect(normalizeSettings(legacy)).not.toHaveProperty("soft17");
         expect(validSettings({ ...DEFAULTS, decks: 3 })).toBe(false);
         expect(validSettings({ ...DEFAULTS, min: 17 })).toBe(false);
         expect(isAmount(50, 10, 50)).toBe(true);
         expect(isAmount(55, 10, 100)).toBe(false);
+    });
+});
+
+describe("플레이어별 카드 공개", () => {
+    it("상대의 초기 카드와 점수를 조회 및 행동 이벤트에서 숨기고 추가 카드는 공개한다", () => {
+        const { state, round } = setup(["A", "10", "5", "8", "3", "2"]);
+        const own = publicHands(round, one, one)[0];
+        const hidden = own.cards.map(({ id }) => ({ id, isHidden: true }));
+        expect(own).toMatchObject({ cards: [{ rank: "A" }, { rank: "5" }], score: 16, soft: true, natural: false });
+        expect(publicHands(round, one, two)[0]).toEqual({ cards: hidden, bet: 100, split: false, done: false });
+        play(state, "hit", "hit");
+        const reloaded = JSON.parse(JSON.stringify(round));
+        expect(publicHands(reloaded, one, two)[0]).toEqual({ cards: [...hidden, { id: round.hands[one][0].cards[2].id, rank: "3", suit: "♠" }, { id: round.hands[one][0].cards[3].id, rank: "2", suit: "♠" }], bet: 100, split: false, done: true });
+        const privateLog = publicEvents(reloaded, two).filter(({ playerId }) => playerId === one);
+        expect(privateLog.filter(({ type }) => type === "CARD_DEALT").map(({ card }) => card)).toEqual(hidden);
+        expect(privateLog.filter(({ type }) => type === "CARD_DRAWN").map(({ card }) => card.rank)).toEqual(["3", "2"]);
+        expect(privateLog.filter(({ type }) => type === "HAND_FINISHED")).toEqual([{ sequence: expect.any(Number), type: "HAND_FINISHED", at: 2, playerId: one, handIndex: 0 }]);
+        expect(privateLog.every((event) => !Object.hasOwn(event, "score") && !Object.hasOwn(event, "reason"))).toBe(true);
+        expect(publicEvents(reloaded, one).find(({ type }) => type === "HAND_FINISHED")).toMatchObject({ score: 21, reason: "twenty-one" });
+        expect(actionsFor(state, one)).toEqual([]);
+        expect(actionsFor(state, two)).toContain("stand");
+    });
+
+    it("스플릿으로 이동한 초기 카드는 계속 가리고 새 카드만 공개한다", () => {
+        const { state, round } = setup(["8", "10", "8", "7", "3", "K"]);
+        const originals = publicHands(round, one, two)[0].cards;
+        play(state, "split");
+        const handCards = publicHands(round, one, two).map(({ cards: hand }) => hand);
+        expect(handCards).toEqual([[originals[0], { id: expect.any(String), rank: "3", suit: "♠" }], [originals[1], { id: expect.any(String), rank: "K", suit: "♠" }]]);
+        const added = publicEvents(round, two).filter(({ type, card, playerId }) => type === "CARD_DEALT" && playerId === one && !card.isHidden);
+        expect(added.map(({ card, handIndex }) => [card.rank, handIndex])).toEqual([["3", 0], ["K", 1]]);
+        play(state, "stand", "stand", "stand");
+        const reveals = publicEvents(round, two).filter(({ type, playerId }) => type === "CARD_REVEALED" && playerId === one);
+        expect(reveals.map(({ card, handIndex }) => [card.id, card.rank, handIndex])).toEqual([[originals[0].id, "8", 0], [originals[1].id, "8", 1]]);
+        expect(publicEvents(round, two).at(-1).type).toBe("ROUND_SETTLED");
+        expect(publicHands(round, one, two).map((hand) => [hand.score, hand.cards[0].rank, hand.cards[0].isHidden])).toEqual([[11, "8", undefined], [18, "8", undefined]]);
+    });
+
+    it("자연 블랙잭으로 즉시 끝나도 초기 이벤트와 공개 이벤트는 순서대로 구분된다", () => {
+        const { round } = setup(["A", "A", "K", "Q"]);
+        const events = publicEvents(round, two).filter(({ playerId, type }) => playerId === one && type !== "BET_DEBIT");
+        expect(events[0].card).toEqual({ id: expect.any(String), isHidden: true });
+        expect(events[1].card).toEqual({ id: expect.any(String), isHidden: true });
+        expect(events[2]).toMatchObject({ type: "HAND_FINISHED" });
+        expect(events[2]).not.toHaveProperty("reason");
+        expect(events.slice(3).map(({ type, card }) => [type, card.rank])).toEqual([["CARD_REVEALED", "A"], ["CARD_REVEALED", "K"]]);
     });
 });
