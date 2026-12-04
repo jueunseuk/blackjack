@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { isChipAmount } from "../../shared/settings.js";
+import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet } from "../game/betting.js";
 import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
 import { publicEvents, recordEvent } from "../game/events.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
 const HEARTBEAT = 5_000;
+const SCHEMA = 3;
 
 export class RoomError extends Error {
     constructor(code, message, status = 409) {
@@ -22,11 +24,11 @@ const demand = (condition, code, message, status) => {
 
 const statistics = (chips) => ({
     peak: chips, lastPlayedAt: null, games: 0, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0,
-    blackjacks: 0, busts: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0
+    blackjacks: 0, busts: 0, foldWins: 0, foldLosses: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0
 });
 
 const initial = (chips, now) => ({
-    schema: 2, version: 0, revision: 0, historyCount: 0, historyGeneration: 0, host: null, ready: {}, seats: {}, settings: DEFAULTS,
+    schema: SCHEMA, version: 0, revision: 0, historyCount: 0, historyGeneration: 0, host: null, ready: {}, seats: {}, settings: DEFAULTS,
     players: Object.fromEntries(IDS.map((id) => [id, { chips, registeredAt: now, ...statistics(chips) }])), game: null, receipts: {}, lanes: {}, updatedAt: now
 });
 
@@ -46,8 +48,8 @@ const endGame = (state, now, reason, endedBy) => {
 
 const migrate = (state, now) => {
     const legacyGame = state.game && state.game.round.rulesVersion !== RULES_VERSION;
-    if (state.schema === 2 && !legacyGame) return false;
-    state.schema = 2;
+    if (state.schema === SCHEMA && !legacyGame) return false;
+    state.schema = SCHEMA;
     state.historyGeneration ??= 0;
     state.settings = normalizeSettings(state.settings);
     if (legacyGame) {
@@ -100,15 +102,17 @@ const view = (state, id, names, now) => {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
-            const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, busts, wagered, profit, refills, refillChips } = state.players[key];
-            return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, busts, wagered, profit, refills, refillChips };
+            const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips } = state.players[key];
+            return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, busts, foldWins, foldLosses, wagered, profit, refills, refillChips };
         }),
         game: game ? {
             id: game.id, settings: game.settings, paused: !!missing.length,
             reconnectUntil: missing.length ? Math.min(...missing.map((key) => disconnectAt(state.seats[key]) + RECONNECT)) : null,
             round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
+                offer: round.offer, initialBet: round.initialBet, individualBets: round.individualBets, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id),
                 hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id)])) },
+            betting: bettingLimits(state, id),
             actions: missing.length ? [] : actionsFor(state, id)
         } : null
     };
@@ -122,6 +126,12 @@ const viewSettings = (state, names, initialChips) => ({
 const lobbyOnly = (state) => demand(!state.game, "ACTIVE_GAME", "게임이 진행 중입니다.");
 const requireRound = (round, phase) => demand(round?.phase === phase, "INVALID_PHASE", "현재 단계에서 실행할 수 없습니다.");
 const isReset = (cmd) => cmd === "resetStatistics" || cmd === "resetAll";
+
+const requireBetAmount = (state, id, amount) => {
+    const { min, max } = bettingLimits(state, id);
+    demand(isAmount(amount, min, state.game.settings.max), "INVALID_BET", "베팅 범위와 10칩 단위를 확인해 주세요.", 400);
+    demand(amount <= max, "INSUFFICIENT_CHIPS", "두 사람이 감당할 수 있는 베팅 금액으로 조정해 주세요.");
+};
 
 const setChips = (state, chips) => {
     demand(chips && IDS.every((id) => isChipAmount(chips[id])), "INVALID_CHIPS", "두 플레이어의 보유 칩을 허용 범위의 정수로 입력해 주세요.", 400);
@@ -189,23 +199,23 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomSta
         endGame(state, now, "FINISHED");
     } else {
         demand(game && allConnected(state, now), "PAUSED", "두 플레이어가 연결되면 게임을 계속할 수 있습니다.");
-        if (cmd === "confirm" || cmd === "cancel") {
+        if (["propose", "accept", "cancel"].includes(cmd)) {
             requireRound(round, "BETTING");
+            demand(actionsFor(state, id).includes(cmd), "INVALID_ACTION", "현재 사용할 수 없는 베팅 행동입니다.");
             if (cmd === "cancel") {
-                if (round.bets[id] !== undefined) recordEvent(round, "BET_CANCELLED", now, { playerId: id, amount: round.bets[id] });
-                delete round.bets[id];
+                cancelInitialBet(round, id, now);
+            } else if (cmd === "propose") {
+                requireBetAmount(state, id, body.amount);
+                proposeInitialBet(round, id, body.amount, now);
             } else {
-                demand(round.bets[id] === undefined, "ALREADY_CONFIRMED", "이미 베팅했습니다.");
-                demand(isAmount(body.amount, game.settings.min, game.settings.max), "INVALID_BET", "베팅 범위와 10칩 단위를 확인해 주세요.", 400);
-                demand(body.amount <= player.chips, "INSUFFICIENT_CHIPS", "보유 칩이 부족합니다.");
-                round.bets[id] = body.amount;
-                recordEvent(round, "BET_CONFIRMED", now, { playerId: id, amount: body.amount });
-                if (IDS.every((key) => round.bets[key] !== undefined)) return deal(state, now, deckFactory?.(game.settings.decks, round.number));
+                acceptInitialBet(round, id, now);
+                return deal(state, now, deckFactory?.(game.settings.decks, round.number, game.settings.negativeCards));
             }
         } else if (cmd === "action") {
-            requireRound(round, "PLAYER_TURN");
+            demand(["PLAYER_TURN", "WAGER_TURN"].includes(round.phase), "INVALID_PHASE", "현재 단계에서 실행할 수 없습니다.");
             demand(actionsFor(state, id).includes(body.action), "INVALID_ACTION", "현재 사용할 수 없는 행동입니다.");
-            return act(state, id, body.action, now);
+            if (body.action === "bet" || body.action === "raise") requireBetAmount(state, id, body.amount);
+            return act(state, id, body.action, now, body.amount);
         } else if (cmd === "next") {
             requireRound(round, "ROUND_RESULT");
             demand(canAfford(state), "INSUFFICIENT_CHIPS", "대기실로 돌아가 칩을 충전해 주세요.");
@@ -223,7 +233,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const before = await repository.read();
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
-            if (state.schema !== 1 && state.schema !== 2) throw new Error("SCHEMA");
+            if (![1, 2, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
             const migrated = migrate(state, now);
             if (reconcile(state, now) || migrated) {
                 state.version++;
@@ -286,8 +296,8 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const receipt = ending ? `${id}:end:${body.gameId}:${body.requestId}` : `${id}:${body.requestId}`;
             const repeated = Object.hasOwn(state.receipts, receipt);
             if (!ending && repeated) return { id };
-            const parallel = ["ready", "confirm", "cancel", "next"].includes(cmd);
-            const lane = `${id}:${cmd === "cancel" ? "confirm" : cmd}`;
+            const parallel = cmd === "ready" || cmd === "next";
+            const lane = `${id}:${cmd}`;
             const last = Math.max(state.lanes[lane] ?? 0, state.lanes.barrier ?? 0, state.version - 128);
             const acceptsOlderVersion = ending ? body.expectedVersion >= 0 : parallel && body.expectedVersion >= last;
             demand(body.expectedVersion === state.version || (acceptsOlderVersion && body.expectedVersion < state.version), "STALE_STATE", "게임 상태가 바뀌었습니다. 다시 시도해 주세요.");

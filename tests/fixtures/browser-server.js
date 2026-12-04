@@ -6,20 +6,21 @@ import { createHandler } from "../../server/controllers/http.js";
 import { memoryRepository } from "./memory.js";
 
 const decks = [
-    ["8", "10", "8", "10", "6", "3", "5", "K"],
+    ["8", "10", "8", "10", "6", "3", "5", "K", "4"],
     ["A", "10", "K", "7", "K"],
     ["8", "10", "8", "7", "K", "5"]
 ];
+const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 
 let offset;
-const createFixture = () => {
+const createFixture = (roundDecks = decks) => {
     offset = 0;
     return createHandler({
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01" },
         repository: memoryRepository(),
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
-        deckFactory: (_decks, round) => (decks[round - 1] ?? decks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
+        deckFactory: (_decks, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };
 let handler = createFixture();
@@ -32,7 +33,7 @@ const server = await createServer({
             vite.middlewares.use((req, res, next) => {
                 const url = new URL(req.url, "http://127.0.0.1");
                 if (req.method === "POST" && url.pathname === "/__browser/reset") {
-                    handler = createFixture();
+                    handler = createFixture(url.searchParams.get("scenario") === "wagers" ? wagerDecks : decks);
                     res.statusCode = 204;
                     return res.end();
                 }

@@ -9,9 +9,15 @@ import { Button, Muted, Notice, Panel, Stack } from "@/styles/theme";
 
 const metrics = [
     ["chips", "보유 칩"], ["peak", "최고 보유 칩"], ["games", "참여 게임"], ["rounds", "참여 라운드"], ["hands", "완료 핸드"], ["wins", "승리"], ["losses", "패배"],
-    ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["busts", "버스트"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
+    ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["busts", "버스트"],
+    ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
     ["refills", "충전 횟수"], ["refillChips", "누적 충전량"]
 ];
+const winRate = ({ wins, losses, pushes }) => {
+    const total = wins + losses + pushes;
+    return total ? (wins / total * 100).toFixed(1) : 0;
+};
+const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅" };
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -19,7 +25,7 @@ export const StatisticsPage = () => {
     return <Stack>
         <h1>게임 전적</h1>
         <Panel><Comparisons><caption>누적 기록</caption><thead><tr><th scope="col">항목</th>{room.players.map((player) => <th scope="col" key={player.id}>{player.name}</th>)}</tr></thead>
-            <tbody>{metrics.map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{room.players.map((player) => <td key={player.id}>{key === "rate" ? `${player.hands ? (player.wins / player.hands * 100).toFixed(1) : 0}%` : formatChips(player[key] ?? 0)}</td>)}</tr>)}</tbody>
+            <tbody>{metrics.map(([key, label]) => <tr key={key}><th scope="row">{label}</th>{room.players.map((player) => <td key={player.id}>{key === "rate" ? `${winRate(player)}%` : formatChips(player[key] ?? 0)}</td>)}</tr>)}</tbody>
         </Comparisons></Panel>
         <History key={room.historyGeneration ?? 0} players={room.players} generation={room.historyGeneration ?? 0} historyCount={room.historyCount} />
         <div><Button as={Link} to={room.game ? "/game" : "/lobby"}>테이블로 돌아가기</Button></div>
@@ -53,7 +59,8 @@ const History = ({ players, generation, historyCount }) => {
         {result && !result.rows.length && <Muted>완료한 라운드가 없습니다.</Muted>}
         {result?.rows.map((row) => <Record key={`${row.roundId}:${row.playerId}`}>
             <strong>{players.find((player) => player.id === row.playerId)?.name}</strong>
-            <Muted>{row.rulesVersion === 2 ? "2인 대결 규칙" : "이전 규칙 · 딜러 대결"} · <time dateTime={new Date(row.time).toISOString()}>{new Date(row.time).toLocaleString("ko-KR")}</time></Muted>
+            <Muted>{ruleLabels[row.rulesVersion] ?? "게임 기록"} · <time dateTime={new Date(row.time).toISOString()}>{new Date(row.time).toLocaleString("ko-KR")}</time></Muted>
+            {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{hand.split && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
         </Record>)}
         {page > 0 && <Button onClick={() => handlePage(Math.max(0, page - 20))}>이전 기록 페이지</Button>}

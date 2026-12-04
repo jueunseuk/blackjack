@@ -22,9 +22,10 @@ const join = async (page, id, password = "browser-fixture") => {
     await action(page, "테이블 입장").click();
 };
 
-const bet = async (page) => {
-    await action(page, "+100").click();
-    await action(page, "베팅 확정").click();
+const bet = async (proposer, responder) => {
+    await action(proposer, "+100").click();
+    await action(proposer, "베팅 제안").click();
+    await action(responder, "수락 · 100칩").click();
 };
 
 const timeshift = async (page, milliseconds) => {
@@ -158,8 +159,7 @@ test("공통 로고는 홈으로 이동하고 게임 종료와 재접속은 별�
         await b.goto("/join");
         await join(b, "PLAYER_TWO");
         await start();
-        await bet(a);
-        await bet(b);
+        await bet(a, b);
         await expect(cards(a)).toHaveCount(2);
         const active = (await heartbeat(a)).game;
 
@@ -232,6 +232,105 @@ test("공통 로고는 홈으로 이동하고 게임 종료와 재접속은 별�
     }
 });
 
+test("두 화면에서 초기 금액 협의, 21점 초과 복구, 벳·레이즈·콜·폴드가 이어진다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(60_000);
+    expect((await request.post("/__browser/reset?scenario=wagers")).ok()).toBe(true);
+    const one = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 }, reducedMotion: "no-preference" });
+    const two = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
+    const a = await one.newPage();
+    const b = await two.newPage();
+    const choose = (page, amount) => page.getByLabel("목표 베팅 금액").fill(String(amount));
+    const offer = async (page, amount, label) => {
+        await choose(page, amount);
+        await action(page, label).click();
+    };
+
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/\/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await expect(a.getByLabel("마이너스 카드 사용")).toHaveValue("true");
+        await a.getByLabel("마이너스 카드 사용").selectOption("false");
+        await action(a, "설정 저장").click();
+        await expect(b.getByLabel("마이너스 카드 사용")).toHaveValue("false");
+        await a.getByLabel("마이너스 카드 사용").selectOption("true");
+        await action(a, "설정 저장").click();
+        await expect(b.getByLabel("마이너스 카드 사용")).toHaveValue("true");
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await expect(b).toHaveURL(/\/game$/);
+        await offer(a, 100, "베팅 제안");
+        await expect(b.getByText("BETTING TURN · 베팅 응답 차례", { exact: true })).toBeVisible();
+        await expect(cards(b)).toHaveCount(0);
+        expect((await heartbeat(b)).players.map(({ chips }) => chips)).toEqual([1000, 1000]);
+        await action(b, "취소").click();
+        await offer(a, 100, "베팅 제안");
+        await offer(b, 120, "금액 올리기");
+        await action(a, "수락 · 120칩").click();
+        await expect(a.getByText("YOUR TURN · 내 차례", { exact: true })).toBeVisible();
+        await expect(b.getByText("OPPONENT'S TURN · 상대방 차례", { exact: true })).toBeVisible();
+        await expect(seat(a)).toContainText("TURN");
+        expect((await heartbeat(a)).players.map(({ chips }) => chips)).toEqual([880, 880]);
+
+        await action(a, "히트").click();
+        await expect(seat(a)).toContainText("OVER 21");
+        await expect(seat(a)).toContainText("마이너스 카드를 획득하면 점수를 낮출 수 있습니다.");
+        await expect(seat(b, "상대 자리")).not.toContainText("OVER 21");
+        for (const total of [22, 19, 21]) {
+            await action(a, "히트").click();
+            await expect(seat(a)).toContainText(`${total}점`);
+        }
+        await expect(seat(a)).toContainText("PERFECT 21");
+        await expect(action(a, "히트")).toBeEnabled();
+        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["5", "-1", "-3", "2"]);
+
+        await action(a, "Bet · 추가 베팅").click();
+        await offer(a, 170, "추가 베팅 제안");
+        await expect(step(b)).toContainText("추가 베팅");
+        await expect(a.getByText("상대방의 베팅 응답 대기 중", { exact: true })).toBeVisible();
+        await expect(b.getByText(/콜 차액 50칩 · 최대 레이즈 500칩/)).toBeVisible();
+        await expect(action(a, "히트")).toHaveCount(0);
+        await action(b, "Raise · 레이즈").click();
+        await offer(b, 220, "레이즈 확정");
+        await a.reload();
+        await expect(a.getByText("BETTING TURN · 베팅 응답 차례", { exact: true })).toBeVisible();
+        await expect(cards(a)).toHaveCount(6);
+        await action(a, "Call · 콜 50칩").click();
+        await expect(a.getByText("YOUR TURN · 내 차례", { exact: true })).toBeVisible();
+        await expect(a.getByRole("region", { name: "베팅 현황" })).toContainText("공통 220칩");
+        await fits(a, 320, 740);
+        await fits(b, 1280);
+
+        await action(a, "스탠드").click();
+        await action(b, "Bet · 추가 베팅").click();
+        await offer(b, 270, "추가 베팅 제안");
+        await expect(a.getByText("BETTING TURN · 베팅 응답 차례", { exact: true })).toBeVisible();
+        await action(a, "Fold · 기권").click();
+        const fold = a.getByRole("dialog", { name: "이번 라운드를 포기하시겠어요?" });
+        await expect(fold).toContainText("확정된 베팅 칩을 잃게 됩니다.");
+        await action(fold, "취소").click();
+        await expect(fold).toBeHidden();
+        await action(a, "Fold · 기권").click();
+        await action(fold, "폴드").click();
+        await expect(step(a)).toContainText("카드 공개");
+        await expect(seat(a)).toContainText("폴드 패배");
+        await expect(seat(b)).toContainText("폴드 승리");
+        await expect(covered(b)).toHaveCount(0);
+        const { game, players } = await heartbeat(b);
+        expect(game.round.phase).toBe("ROUND_RESULT");
+        expect(players.map(({ chips, foldWins, foldLosses }) => [chips, foldWins, foldLosses])).toEqual([[780, 0, 1], [1220, 1, 0]]);
+        await expect(await openLog(b)).toContainText("미수락 베팅 50칩");
+        await nextRound(a, b, 2);
+        await expect(b.getByText("초기 베팅 제안 차례", { exact: true })).toBeVisible();
+    } finally {
+        await one.close();
+        await two.close();
+    }
+});
+
 test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운드의 정산을 확인한다", async ({ browser, baseURL, request }) => {
     test.setTimeout(80_000);
     expect((await request.post("/__browser/reset")).ok()).toBe(true);
@@ -257,7 +356,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await action(a, "게임 시작").click();
         await expect(b).toHaveURL(/\/game$/);
         await expect(step(a)).toContainText("베팅");
-        await expect(a.getByText(/베팅할 칩을 선택/)).toBeVisible();
+        await expect(a.getByText("초기 베팅 제안 차례", { exact: true })).toBeVisible();
         await fits(a, 360, 740);
         await fits(b, 768);
 
@@ -276,8 +375,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
 
         await startRecording(a);
         await startRecording(b);
-        await bet(a);
-        await bet(b);
+        await bet(a, b);
         await expect(action(a, "스플릿")).toBeEnabled();
         await expect(action(b, "히트")).toBeDisabled();
         await expect(step(a)).toContainText("플레이어 행동");
@@ -397,8 +495,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         expect(repeated.every(({ stage, cards }) => stage === "결과확인" && cards[1].every((card) => card === "10 ♠"))).toBe(true);
 
         await nextRound(a, b, 2);
-        await bet(b);
-        await bet(a);
+        await bet(b, a);
         await expect(step(a)).toContainText("카드 배분");
         await a.reload();
         await expect(step(a)).toContainText("플레이어 행동");
@@ -406,8 +503,8 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(covered(a)).toHaveCount(2);
         await expect(seat(a, "상대 자리")).toContainText("점수 비공개");
         await verifyNetworkPrivacy(b, "PLAYER_ONE", [], true);
-        await expect(seat(b, "상대 자리")).toContainText("행동 완료");
-        await expect(seat(b, "상대 자리")).not.toContainText("블랙잭");
+        await expect(seat(a)).toContainText("BLACKJACK");
+        await expect(seat(b, "상대 자리")).not.toContainText("BLACKJACK");
         await expect(await openLog(a)).toContainText("베팅");
         await expect(a.getByRole("list", { name: "현재 라운드 활동" })).not.toContainText("더블 다운");
         await expect(action(a, "히트")).toBeDisabled();
@@ -425,6 +522,9 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(covered(a)).toHaveCount(2);
         await expect(action(b, "히트")).toBeEnabled();
         await action(b, "히트").click();
+        await expect(seat(b)).toContainText("OVER 21");
+        await action(b, "스탠드").click();
+        await action(a, "스탠드").click();
         await expect(step(b)).toContainText("결과 확인");
         await expect(step(a)).toContainText("카드 공개");
         await two.setOffline(true);
@@ -447,8 +547,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(step(b)).toContainText("결과 확인");
 
         await nextRound(a, b, 3);
-        await bet(b);
-        await bet(a);
+        await bet(a, b);
         await expect(step(a)).toContainText("카드 배분");
         await setPageHidden(a, true);
         await expect(action(a, "스플릿")).toBeEnabled();

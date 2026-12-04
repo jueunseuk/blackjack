@@ -4,9 +4,11 @@ import { motion } from "@/styles/theme";
 
 export const PlayingCard = ({ card, movement }) => {
     const hidden = card.isHidden === true;
-    return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $movement={movement} $hidden={hidden} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
+    const negative = !hidden && card.rank.startsWith("-");
+    return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}`} $movement={movement} $hidden={hidden} $negative={negative} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true">{card.rank}<br />{card.suit}</Corner>}
         <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>
+        {negative && <OppositeCorner aria-hidden="true">{card.rank}</OppositeCorner>}
     </Card>;
 };
 
@@ -25,9 +27,10 @@ const Card = styled.span`
     border-radius: 6px; display: grid; place-items: center;
     color: ${({ $red, $hidden }) => $hidden ? "#76c3a9" : $red ? "#be3548" : "#17191e"};
     background: ${({ $hidden }) => $hidden ? "repeating-linear-gradient(135deg, #1b3834 0 3px, #214540 3px 5px)" : "#f5f5f5"};
-    border: 1px solid ${({ $hidden }) => $hidden ? "#458479" : "#d7d7d7"};
+    border: 1px solid ${({ $hidden, $negative }) => $hidden ? "#458479" : $negative ? "#7798b4" : "#d7d7d7"};
     box-shadow: 0 2px 4px #0003;
     ${({ $movement }) => movementStyles[$movement]}
 `;
 const Corner = styled.span`position: absolute; left: 10%; top: 8%; font: 700 .76rem/.9 system-ui;`;
+const OppositeCorner = styled.span`position: absolute; right: 10%; bottom: 8%; color: #285476; font: 700 .76rem/.9 system-ui;`;
 const Mark = styled.span`font-size: clamp(1.35rem, 4vw, 2.25rem); line-height: 1;`;

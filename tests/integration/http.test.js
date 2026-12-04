@@ -9,7 +9,7 @@ const withApi = async (exercise) => {
     let now = 1000;
     const repository = memoryRepository();
     const env = { ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5), INITIAL_CHIPS: "1200" };
-    const deckFactory = () => ["5", "8", "A", "K", "3", "7"].map((rank) => ({ id: `raw-${rank}`, rank, suit: "♠" })).reverse();
+    const deckFactory = () => ["5", "8", "-2", "K", "-3", "7"].map((rank) => ({ id: `raw-${rank}`, rank, suit: "♠" })).reverse();
     const server = createServer(createHandler({ env, repository, clock: () => now, deckFactory, randomStarter: () => 0 }));
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
@@ -22,21 +22,25 @@ const withApi = async (exercise) => {
     const join = (playerId) => request("auth/join", null, "POST", { playerId, password: env.ROOM_PASSWORD });
     const commandBody = (snapshot, values = {}) => ({ requestId: randomUUID(), expectedVersion: snapshot.version, roundId: snapshot.game?.round.id ?? snapshot.roundId ?? null, ...values });
     const command = (path, cookie, snapshot, values, method = "POST") => request(path, cookie, method, commandBody(snapshot, values));
+    const start = async () => {
+        const a = await join("PLAYER_ONE");
+        const b = await join("PLAYER_TWO");
+        const ready = await command("room/ready", a.cookie, b.data, { ready: true });
+        const both = await command("room/ready", b.cookie, ready.data, { ready: true });
+        const started = await command("room/start", a.cookie, both.data);
+        return { a, b, started };
+    };
     try {
-        await exercise({ repository, request, join, command, commandBody, advance: (ms) => { now += ms; } });
+        await exercise({ repository, request, join, start, command, commandBody, advance: (ms) => { now += ms; } });
     } finally {
         await new Promise((resolve) => server.close(resolve));
     }
 };
 
-it("게임 종료 API가 인증, Origin, 게임·라운드 ID를 검증하고 응답 유실 뒤 같은 결과를 반환", () => withApi(async ({ repository, request, join, command, commandBody }) => {
-    const a = await join("PLAYER_ONE");
-    const b = await join("PLAYER_TWO");
-    const ready = await command("room/ready", a.cookie, b.data, { ready: true });
-    const both = await command("room/ready", b.cookie, ready.data, { ready: true });
-    const started = (await command("room/start", a.cookie, both.data)).data;
-    const first = await command("game/bet/confirm", a.cookie, started, { amount: 100 });
-    const dealt = (await command("game/bet/confirm", b.cookie, first.data, { amount: 200 })).data;
+it("게임 종료 API가 인증, Origin, 게임·라운드 ID를 검증하고 응답 유실 뒤 같은 결과를 반환", () => withApi(async ({ repository, request, start, command, commandBody }) => {
+    const { a, b, started } = await start();
+    const first = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
+    const dealt = (await command("game/bet/accept", b.cookie, first.data)).data;
     const body = commandBody(dealt, { gameId: dealt.game.id });
     const end = (changes = {}, cookie = a.cookie, source) => request("game/end", cookie, "POST", { ...body, ...changes }, source);
 
@@ -150,17 +154,13 @@ it("쓰기 실패는 부분 반영되지 않고 저장 후 응답 유실은 같�
     expect(retry.data.players.map(({ chips }) => chips)).toEqual([1200, 1200]);
 }));
 
-it("게임 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 카드를 전달하지 않음", () => withApi(async ({ request, join, command }) => {
-    const a = await join("PLAYER_ONE");
-    const b = await join("PLAYER_TWO");
-    const ready = await command("room/ready", a.cookie, b.data, { ready: true });
-    const both = await command("room/ready", b.cookie, ready.data, { ready: true });
-    const started = await command("room/start", a.cookie, both.data);
-    const first = await command("game/bet/confirm", a.cookie, started.data, { amount: 100 });
-    const second = await command("game/bet/confirm", b.cookie, first.data, { amount: 50 });
+it("게임과 베팅 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 마이너스 카드를 전달하지 않음", () => withApi(async ({ request, join, start, command }) => {
+    const { a, b, started } = await start();
+    const first = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
+    const second = await command("game/bet/accept", b.cookie, first.data);
     const own = await request("game/state", a.cookie);
     const ownCards = own.data.game.round.hands.PLAYER_ONE[0].cards;
-    expect(ownCards.map(({ rank }) => rank)).toEqual(["5", "A"]);
+    expect(ownCards.map(({ rank }) => rank)).toEqual(["5", "-2"]);
     const verifyHidden = ({ data }) => {
         const hand = data.game.round.hands.PLAYER_ONE[0];
         const hidden = ownCards.map(({ id }) => ({ id, isHidden: true }));
@@ -172,7 +172,7 @@ it("게임 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 카�
         expect(data.game).not.toHaveProperty("dealer");
         expect(data.game.round).not.toHaveProperty("dealer");
         expect(data.game.round).not.toHaveProperty("deck");
-        expect(JSON.stringify(data)).not.toContain('"rank":"A"');
+        expect(JSON.stringify(data)).not.toContain('"rank":"-2"');
         return hand;
     };
     verifyHidden(second);
@@ -186,12 +186,43 @@ it("게임 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 카�
     expect(Object.keys(invalid.error).sort()).toEqual(["code", "message"]);
     expect(invalid.error.code).toBe("INVALID_ACTION");
     const afterHit = await command("game/action", a.cookie, own.data, { action: "hit" });
-    expect(verifyHidden(await request("game/state", b.cookie)).cards[2]).toMatchObject({ rank: "3" });
-    await command("game/leave", b.cookie, afterHit.data);
+    expect(verifyHidden(await request("game/state", b.cookie)).cards[2]).toMatchObject({ rank: "-3" });
+    const offered = await command("game/action", a.cookie, afterHit.data, { action: "bet", amount: 130 });
+    const received = await request("game/state", b.cookie);
+    expect(verifyHidden(received).bet).toBe(100);
+    expect(received.data.game.round.offer).toMatchObject({ amount: 130, responderId: "PLAYER_TWO" });
+    await command("game/leave", b.cookie, offered.data);
     const reconnect = await join("PLAYER_TWO");
     verifyHidden(reconnect);
-    const afterStand = await command("game/action", a.cookie, reconnect.data, { action: "stand" });
+    const called = await command("game/action", reconnect.cookie, reconnect.data, { action: "call" });
+    expect(verifyHidden(called).bet).toBe(130);
+    const afterStand = await command("game/action", a.cookie, called.data, { action: "stand" });
     const result = await command("game/action", reconnect.cookie, afterStand.data, { action: "stand" });
     expect(result.data.game.round.hands.PLAYER_ONE[0].cards.slice(0, 2)).toEqual(ownCards);
     expect((await request("statistics/history", reconnect.cookie)).data.rows).toHaveLength(2);
+}));
+
+it("콜 저장 실패는 차감을 남기지 않고 저장 후 응답 유실도 같은 요청으로 복구", () => withApi(async ({ repository, request, start, command, commandBody }) => {
+    const { a, b, started } = await start();
+    const proposed = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
+    const dealt = await command("game/bet/accept", b.cookie, proposed.data);
+    const offered = await command("game/action", a.cookie, dealt.data, { action: "bet", amount: 150 });
+    const body = commandBody(offered.data, { action: "call" });
+    const sendCall = () => request("game/action", b.cookie, "POST", body);
+    const commit = repository.commit;
+    repository.commit = async () => { throw new Error("write rejected"); };
+    expect((await sendCall()).status).toBe(503);
+    const unmodified = (await request("game/state", b.cookie)).data;
+    expect(unmodified.players.map(({ chips }) => chips)).toEqual([1050, 1100]);
+    expect(unmodified.game.round.phase).toBe("WAGER_TURN");
+    repository.commit = async (...args) => {
+        await commit(...args);
+        throw new Error("response lost");
+    };
+    expect((await sendCall()).status).toBe(503);
+    repository.commit = commit;
+    const retry = (await sendCall()).data;
+    expect(retry.players.map(({ chips }) => chips)).toEqual([1050, 1050]);
+    expect(retry.game.round.events.filter(({ type }) => type === "WAGER_CALLED")).toHaveLength(1);
+    expect(retry.game.round.phase).toBe("PLAYER_TURN");
 }));

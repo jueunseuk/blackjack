@@ -9,7 +9,7 @@ const WEEK = 7 * 24 * 60 * 60;
 const isUuid = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
-    "POST game/bet/confirm": "confirm", "POST game/bet/cancel": "cancel", "POST game/action": "action",
+    "POST game/bet/propose": "propose", "POST game/bet/accept": "accept", "POST game/bet/cancel": "cancel", "POST game/action": "action",
     "POST game/next": "next", "POST game/lobby": "lobby", "POST game/end": "end",
     "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave",
     "PATCH settings/chips": "setChips", "POST settings/reset/statistics": "resetStatistics", "POST settings/reset/all": "resetAll"

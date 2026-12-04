@@ -3,7 +3,7 @@ import { Info } from "lucide-react";
 import styled from "styled-components";
 
 import { actionDetails } from "@/components/game/actionDetails";
-import { ACTIONS } from "@/constants/app";
+import { ACTIONS, CARD_ACTIONS } from "@/constants/app";
 import { breakpoint, Button, motion } from "@/styles/theme";
 
 const Action = ({ action, enabled, onAction, onHelp }) => {
@@ -22,7 +22,7 @@ const Action = ({ action, enabled, onAction, onHelp }) => {
 };
 
 export const GameActions = ({ actions, onAction, onHelp }) => <Grid role="group" aria-label="플레이어 행동">
-    {Object.keys(ACTIONS).map((action) => <Action key={action} action={action} enabled={actions.includes(action)} onAction={onAction} onHelp={onHelp} />)}
+    {CARD_ACTIONS.map((action) => <Action key={action} action={action} enabled={actions.includes(action)} onAction={onAction} onHelp={onHelp} />)}
 </Grid>;
 
 const Grid = styled.div`

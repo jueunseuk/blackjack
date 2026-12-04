@@ -117,8 +117,8 @@ test("게임 중 수정 잠금, 암호 재검증, 기록 동기화와 전체 초
         await expect(button(a, "기록 초기화")).toBeDisabled();
         await expect(button(a, "전체 초기화")).toBeDisabled();
 
-        await command(a, "game/bet/confirm", { amount: 100 });
-        let game = (await command(b, "game/bet/confirm", { amount: 200 })).game;
+        await command(a, "game/bet/propose", { amount: 100 });
+        let game = (await command(b, "game/bet/accept")).game;
         while (game.round.phase === "PLAYER_TURN") {
             const page = game.round.turn.id === "PLAYER_ONE" ? a : b;
             game = (await command(page, "game/action", { action: "stand" })).game;

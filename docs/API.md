@@ -8,8 +8,9 @@
 | POST | room/heartbeat | 빈 객체, 접속 갱신 |
 | PATCH | room/settings | `settings` |
 | POST | room/ready, room/start | 준비에 `ready` 사용 |
-| POST | game/bet/confirm, game/bet/cancel | 확정에 `amount` 사용 |
-| POST | game/action | `action`은 `hit`, `stand`, `double`, `split` 중 하나 |
+| POST | game/bet/propose | `amount`는 초기 제안 또는 상향 제안의 목표 금액 |
+| POST | game/bet/accept, game/bet/cancel | 현재 초기 제안 수락 또는 협의 취소 |
+| POST | game/action | `action`은 `hit`, `stand`, `double`, `split`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
 | POST | game/leave | 현재 프로필의 연결 종료. 미정산 게임은 재접속 유예 적용 |
 | POST | game/end | `gameId`와 공통 명령 필드. 두 플레이어의 현재 게임 즉시 종료 |
@@ -25,11 +26,15 @@
 
 ## 플레이어별 게임 응답
 
-게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 현재 `turn`, 핸드와 최근 진행 이벤트 최대 128개가 포함됩니다. 이벤트는 라운드별 증가하는 `sequence`, `type`, 서버 시각 `at`을 제공합니다. 게임을 조회할 때 마지막 `revision`과 두 접속 상태의 비트 문자열 `presence`를 보내면 변경이 없는 응답은 `unchanged`가 됩니다.
+게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 베팅 협의 상태에서는 `offer`에 `playerId`, `responderId`, `amount`를 제공합니다. `bets`에는 선수별 차감된 누적 공통 베팅, `initialBet`에는 수락한 최초 금액, `individualBets`에는 개별 베팅 시작 여부를 담습니다. `game.betting`은 다음 목표 금액의 허용 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
+
+이벤트는 라운드별 증가하는 `sequence`, `type`, 서버 시각 `at`을 제공합니다. 초기 합의는 `INITIAL_BET_AGREED`, 공통 추가 베팅은 `WAGER_OFFERED`, `WAGER_RAISED`, `WAGER_CALLED`로 표시합니다. 폴드 시 미수락 차액이 있으면 `WAGER_REFUNDED`가 먼저 기록되고, `ROUND_FOLDED`가 카드 공개와 최종 정산에 앞섭니다. 게임을 조회할 때 마지막 `revision`과 두 접속 상태의 비트 문자열 `presence`를 보내면 변경이 없는 응답은 `unchanged`가 됩니다.
 
 상대 최초 카드의 응답에는 무작위 `id`와 `isHidden: true`만 들어갑니다. 상대 점수, 소프트 핸드, 내추럴 여부와 구체적 종료 사유는 진행 중 제공하지 않습니다. `game.actions`는 요청한 플레이어의 행동만 반환합니다. 정산 요청에서 라운드가 `ROUND_RESULT`로 바뀌면 `CARD_REVEALED` 이벤트가 최초 카드별 공개 정보를 전달하고 `ROUND_SETTLED`가 뒤따릅니다. 이전 `CARD_DEALT` 이벤트의 상대 뒷면은 유지됩니다.
 
-기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 전적에는 정산 완료된 라운드만 들어가며, 각 결과의 `rulesVersion`으로 신규 2인 규칙과 기존 딜러 규칙을 구분합니다.
+기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 버전 3의 정산 기록은 `initialBet`, `additionalBet`, `totalBet`과 폴드 결과 `foldResult`를 포함합니다. 전적에는 정산 완료된 라운드가 들어가며 `rulesVersion`으로 기존 버전과 구분합니다.
+
+게임 규칙 설정의 `negativeCards`는 Boolean이며 기본값은 `true`입니다. 초기 수락과 콜의 차감액은 서버가 현재 제안에서 계산합니다. 모든 베팅 명령은 현재 상태 버전과 라운드 ID가 일치해야 하며 같은 요청 ID로 재전송할 수 있습니다.
 
 ## 게임 즉시 종료
 
