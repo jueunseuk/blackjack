@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { isChipAmount } from "../../shared/settings.js";
 import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet } from "../game/betting.js";
-import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
+import { act, actionsFor, COMMON_BET_RULES_VERSION, deal, DEFAULTS, IDS, isAmount, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
 import { publicEvents, recordEvent } from "../game/events.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
 const HEARTBEAT = 5_000;
-const SCHEMA = 3;
+const SCHEMA = 4;
 
 export class RoomError extends Error {
     constructor(code, message, status = 409) {
@@ -24,7 +24,7 @@ const demand = (condition, code, message, status) => {
 
 const statistics = (chips) => ({
     peak: chips, lastPlayedAt: null, games: 0, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0,
-    blackjacks: 0, busts: 0, foldWins: 0, foldLosses: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0
+    blackjacks: 0, perfectHands: 0, busts: 0, foldWins: 0, foldLosses: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0
 });
 
 const initial = (chips, now) => ({
@@ -47,7 +47,7 @@ const endGame = (state, now, reason, endedBy) => {
 };
 
 const migrate = (state, now) => {
-    const legacyGame = state.game && state.game.round.rulesVersion !== RULES_VERSION;
+    const legacyGame = state.game && ![COMMON_BET_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
     if (state.schema === SCHEMA && !legacyGame) return false;
     state.schema = SCHEMA;
     state.historyGeneration ??= 0;
@@ -57,7 +57,7 @@ const migrate = (state, now) => {
             ? "이전 규칙의 라운드를 취소하고 미정산 베팅을 반환했습니다."
             : "이전 규칙의 게임을 종료했습니다. 대기실에서 새 게임을 시작할 수 있습니다.";
         endGame(state, now, "RULES_UPGRADED");
-    }
+    } else if (state.game) state.game.settings = normalizeSettings(state.game.settings);
     return true;
 };
 
@@ -102,8 +102,8 @@ const view = (state, id, names, now) => {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
-            const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips } = state.players[key];
-            return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, busts, foldWins, foldLosses, wagered, profit, refills, refillChips };
+            const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, perfectHands = 0, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips } = state.players[key];
+            return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, perfectHands, busts, foldWins, foldLosses, wagered, profit, refills, refillChips };
         }),
         game: game ? {
             id: game.id, settings: game.settings, paused: !!missing.length,
@@ -111,7 +111,7 @@ const view = (state, id, names, now) => {
             round: { id: round.id, number: round.number, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
                 offer: round.offer, initialBet: round.initialBet, individualBets: round.individualBets, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id),
-                hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id)])) },
+                hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id, game.settings.targetScore)])) },
             betting: bettingLimits(state, id),
             actions: missing.length ? [] : actionsFor(state, id)
         } : null
@@ -178,7 +178,7 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomSta
         demand(state.host === id, "FORBIDDEN", "방장만 시작할 수 있습니다.", 403);
         demand(canStart(state, now), "CANNOT_START", "두 플레이어의 접속 상태, 준비와 칩을 확인해 주세요.");
         delete state.notice;
-        state.game = { id: randomUUID(), settings: { ...state.settings }, startedAt: now, round: newRound(1, now, undefined, randomStarter) };
+        state.game = { id: randomUUID(), settings: normalizeSettings(state.settings), startedAt: now, round: newRound(1, now, undefined, randomStarter) };
     } else if (cmd === "refill") {
         lobbyOnly(state);
         demand(player.chips < state.settings.min, "REFILL_UNAVAILABLE", "최소 베팅 금액 미만일 때 충전할 수 있습니다.");
@@ -209,7 +209,7 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomSta
                 proposeInitialBet(round, id, body.amount, now);
             } else {
                 acceptInitialBet(round, id, now);
-                return deal(state, now, deckFactory?.(game.settings.decks, round.number, game.settings.negativeCards));
+                return deal(state, now, deckFactory?.(game.settings, round.number));
             }
         } else if (cmd === "action") {
             demand(["PLAYER_TURN", "WAGER_TURN"].includes(round.phase), "INVALID_PHASE", "현재 단계에서 실행할 수 없습니다.");
@@ -221,7 +221,7 @@ const execute = (state, id, cmd, body, now, initialChips, deckFactory, randomSta
             demand(canAfford(state), "INSUFFICIENT_CHIPS", "대기실로 돌아가 칩을 충전해 주세요.");
             if (!round.agreed[id]) recordEvent(round, "NEXT_AGREED", now, { playerId: id });
             round.agreed[id] = true;
-            if (IDS.every((key) => round.agreed[key])) game.round = newRound(round.number + 1, now, round.starterId);
+            if (IDS.every((key) => round.agreed[key])) game.round = newRound(round.number + 1, now, round);
         }
     }
     return [];
@@ -233,7 +233,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const before = await repository.read();
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
-            if (![1, 2, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
+            if (![1, 2, 3, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
             const migrated = migrate(state, now);
             if (reconcile(state, now) || migrated) {
                 state.version++;
@@ -327,7 +327,11 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                 const indexes = Array.from({ length }, (_, index) => historyCount - offset - index - 1);
                 const rows = await repository.history(indexes, historyGeneration);
                 if (rows === null) continue;
-                return { historyGeneration, rows: rows.map((row) => ({ ...row, rulesVersion: row.rulesVersion ?? LEGACY_RULES_VERSION })), next: offset + length < historyCount ? offset + length : null };
+                const records = rows.map((row) => ({
+                    ...row, rulesVersion: row.rulesVersion ?? LEGACY_RULES_VERSION, targetScore: row.targetScore ?? DEFAULTS.targetScore,
+                    negativeCardCounts: { ...DEFAULTS.negativeCardCounts, ...row.negativeCardCounts }
+                }));
+                return { historyGeneration, rows: records, next: offset + length < historyCount ? offset + length : null };
             }
             throw new RoomError("RETRY", "요청이 많습니다. 잠시 후 다시 시도해 주세요.", 503);
         }

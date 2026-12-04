@@ -3,13 +3,13 @@ import { Link } from "react-router-dom";
 import styled from "styled-components";
 
 import { api, errorText } from "@/apis/client";
-import { RESULTS, formatChips } from "@/constants/app";
+import { BLACKJACK_TARGET, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { Button, Muted, Notice, Panel, Stack } from "@/styles/theme";
 
 const metrics = [
     ["chips", "보유 칩"], ["peak", "최고 보유 칩"], ["games", "참여 게임"], ["rounds", "참여 라운드"], ["hands", "완료 핸드"], ["wins", "승리"], ["losses", "패배"],
-    ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["busts", "버스트"],
+    ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["perfectHands", "퍼펙트 핸드"], ["busts", "버스트"],
     ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
     ["refills", "충전 횟수"], ["refillChips", "누적 충전량"]
 ];
@@ -17,7 +17,7 @@ const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
     return total ? (wins / total * 100).toFixed(1) : 0;
 };
-const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅" };
+const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표" };
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -60,6 +60,11 @@ const History = ({ players, generation, historyCount }) => {
         {result?.rows.map((row) => <Record key={`${row.roundId}:${row.playerId}`}>
             <strong>{players.find((player) => player.id === row.playerId)?.name}</strong>
             <Muted>{ruleLabels[row.rulesVersion] ?? "게임 기록"} · <time dateTime={new Date(row.time).toISOString()}>{new Date(row.time).toLocaleString("ko-KR")}</time></Muted>
+            <Muted>목표 점수 {row.targetScore ?? BLACKJACK_TARGET}점
+                {row.decks && ` · ${row.decks}덱`}
+                {row.negativeCards === false && " · 마이너스 카드 미사용"}
+                {row.negativeCards === true && row.negativeCardCounts && ` · 덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${row.negativeCardCounts[rank]}장`).join(" · ")}`}
+            </Muted>
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{hand.split && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
         </Record>)}

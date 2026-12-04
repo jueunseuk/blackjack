@@ -7,7 +7,7 @@ import { memoryRepository } from "../fixtures/memory.js";
 
 const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8", "3"]) => {
     let time = 1000;
-    const deckFactory = () => ranks.map((rank) => ({ id: `private-${rank}`, rank, suit: "♠" })).reverse();
+    const deckFactory = ranks ? () => ranks.map((rank) => ({ id: `private-${rank}`, rank, suit: "♠" })).reverse() : undefined;
     const repository = memoryRepository();
     const room = createRoom({
         repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => 0,
@@ -511,6 +511,8 @@ it.each([1, 2].flatMap((schema) => ["BETTING", "PLAYER_TURN", "ROUND_RESULT"].ma
     if (schema === 1) delete state.historyGeneration;
     state.settings = { ...DEFAULTS, decks: 2, soft17: "Hit" };
     delete state.settings.negativeCards;
+    delete state.settings.negativeCardCounts;
+    delete state.settings.targetScore;
     state.historyCount = 1;
     state.players[a.id].rounds = 17;
     state.players[a.id].profit = 150;
@@ -530,8 +532,110 @@ it.each([1, 2].flatMap((schema) => ["BETTING", "PLAYER_TURN", "ROUND_RESULT"].ma
     expect(current.settings).toEqual({ ...DEFAULTS, decks: 2 });
     expect(current.players[0]).toMatchObject({ rounds: 17, profit: 150, foldWins: 0, foldLosses: 0 });
     expect(current.players.map(({ chips }) => chips)).toEqual(phase === "PLAYER_TURN" ? [1000, 1000] : [850, 900]);
-    expect((await room.history(b, 0)).rows).toEqual([{ ...legacy, rulesVersion: schema }]);
-    expect(JSON.parse(await repository.read())).toMatchObject({ schema: 3, historyGeneration: 0 });
+    expect((await room.history(b, 0)).rows).toEqual([{
+        ...legacy, rulesVersion: schema, targetScore: 21, negativeCardCounts: DEFAULTS.negativeCardCounts
+    }]);
+    expect(JSON.parse(await repository.read())).toMatchObject({ schema: 4, historyGeneration: 0 });
+});
+
+it.each([true, false])("스키마 3의 활성 게임에서 마이너스 사용=%s, 기존 덱과 진행 상태를 보존한다", async (negativeCards) => {
+    const nextRank = negativeCards ? "-3" : "2";
+    const { room, a, b, command, start, bet, finish, repository } = setup(1000, ["A", "8", "K", "9", nextRank, "7"]);
+    const playing = await bet(await start());
+    const offered = await command(a, "action", playing, { action: "bet", amount: 150 });
+    const raw = await repository.read();
+    const old = JSON.parse(raw);
+    old.schema = 3;
+    old.game.round.rulesVersion = 3;
+    for (const settings of [old.settings, old.game.settings]) {
+        settings.negativeCards = negativeCards;
+        delete settings.negativeCardCounts;
+        delete settings.targetScore;
+    }
+    old.game.round.deck = old.game.round.deck.map(({ rank, suit }) => ({ rank, suit }));
+    const historicalRecord = { roundId: "earlier", rulesVersion: 3, hands: [], balance: 1000 };
+    old.historyCount = 1;
+    await repository.commit(raw, JSON.stringify(old), [{ index: 0, record: historicalRecord }]);
+
+    const resumed = await room.read(a);
+    expect(resumed.game).toMatchObject({
+        id: offered.game.id, settings: { targetScore: 21, negativeCards, negativeCardCounts: DEFAULTS.negativeCardCounts },
+        round: { ...offered.game.round, rulesVersion: 3 }
+    });
+    expect(resumed.players.map(({ chips }) => chips)).toEqual([850, 900]);
+    expect(JSON.parse(await repository.read())).toMatchObject({ schema: 4, game: { round: { deck: old.game.round.deck } } });
+    const called = await command(b, "action", resumed, { action: "call" });
+    const hit = await command(a, "action", called, { action: "hit" });
+    expect(hit.game.round.hands[a.id][0].cards.at(-1)).toMatchObject({ rank: nextRank, id: expect.stringMatching(/^[a-f0-9-]{36}$/) });
+    const settled = await finish(hit);
+    const history = (await room.history(b, 0)).rows;
+    expect(history[0]).toMatchObject({ rulesVersion: 3, targetScore: 21, negativeCards, negativeCardCounts: DEFAULTS.negativeCardCounts });
+    expect(history[2]).toEqual({ ...historicalRecord, targetScore: 21, negativeCardCounts: DEFAULTS.negativeCardCounts });
+    const next = await command(b, "next", await command(a, "next", settled));
+    expect(next.game).toMatchObject({ settings: resumed.game.settings, round: { number: 2, rulesVersion: 3 } });
+});
+
+it("서버는 방장의 설정을 검증하고 OFF를 거쳐 복원한 카드 수로 실제 덱을 만든다", async () => {
+    const { room, a, b, command, prepare, bet, repository } = setup(1000, null);
+    const ready = await prepare();
+    const settings = { ...DEFAULTS, decks: 2, targetScore: 25, negativeCardCounts: { "-1": 6, "-2": 3, "-3": 0 }, payout: "6:5" };
+    const invalidSettings = [
+        ...[14, 31, -25, 20.5, "25", null, undefined].map((targetScore) => ({ ...settings, targetScore })),
+        ...[-1, 7, 3.5, "4", null].map((count) => ({ ...settings, negativeCardCounts: { ...settings.negativeCardCounts, "-1": count } })),
+        { ...settings, negativeCards: false, negativeCardCounts: { ...settings.negativeCardCounts, "-4": 1 } },
+        { ...settings, negativeCardCounts: { "-1": 6, "-2": 3 } },
+        { ...settings, negativeCardCounts: null },
+        { ...settings, decks: 3 }
+    ];
+    for (const invalid of invalidSettings) {
+        await expect(command(a, "settings", ready, { settings: invalid })).rejects.toMatchObject({ code: "INVALID_SETTINGS" });
+    }
+    await expect(command(b, "settings", ready, { settings })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const disabled = await command(a, "settings", ready, { settings: { ...settings, negativeCards: false } });
+    expect(disabled.players.every(({ ready }) => !ready)).toBe(true);
+    expect((await room.read(b)).settings).toEqual({ ...settings, negativeCards: false });
+    const enabled = await command(a, "settings", disabled, { settings: { ...disabled.settings, negativeCards: true } });
+    expect(enabled.settings).toEqual(settings);
+    const started = await command(a, "start", await prepare());
+    const active = await bet(started);
+    expect(active.game).toMatchObject({ settings, round: { deckRemaining: 118, rulesVersion: 4 } });
+    await expect(command(a, "settings", active, { settings: DEFAULTS })).rejects.toMatchObject({ code: "ACTIVE_GAME" });
+    const { game: { round } } = JSON.parse(await repository.read());
+    const deck = [...round.deck, ...IDS.flatMap((id) => round.hands[id][0].cards)];
+    expect(deck).toHaveLength(122);
+    expect(new Set(deck.map(({ id }) => id)).size).toBe(122);
+    expect(deck.filter(({ rank }) => rank === "-1")).toHaveLength(12);
+    expect(deck.filter(({ rank }) => rank === "-2")).toHaveLength(6);
+    expect(deck.filter(({ rank }) => rank === "-3")).toHaveLength(0);
+});
+
+it("정산 기록의 목표 점수와 카드 구성은 이후 대기실 설정 변경에 영향을 받지 않는다", async () => {
+    const { room, a, b, command, prepare, bet } = setup(1000, ["A", "8", "K", "9", "4"]);
+    const settings = { ...DEFAULTS, decks: 1, targetScore: 25, negativeCards: false, negativeCardCounts: { "-1": 2, "-2": 5, "-3": 1 } };
+    await command(a, "settings", await prepare(), { settings });
+    const dealt = await bet(await command(a, "start", await prepare()));
+    const hit = await command(a, "action", dealt, { action: "hit" });
+    expect(hit.game.round.hands[a.id][0]).toMatchObject({ natural: false, score: 25, bust: false, done: false });
+    const stood = await command(a, "action", hit, { action: "stand" });
+    const settled = await command(b, "action", stood, { action: "stand" });
+    const lobby = await command(a, "lobby", settled);
+    await command(a, "settings", lobby, { settings: DEFAULTS });
+    const { rows } = await room.history(b, 0);
+    for (const row of rows) expect(row).toMatchObject({
+        targetScore: 25, decks: 1, negativeCards: false, negativeCardCounts: settings.negativeCardCounts
+    });
+    expect(rows.find(({ playerId }) => playerId === a.id).hands[0]).toMatchObject({ score: 25, result: "WIN", paid: 200 });
+});
+
+it("저장된 규칙의 목표 점수가 유효하지 않으면 준비 후에도 게임을 시작할 수 없다", async () => {
+    const { room, command, a, prepare, repository } = setup();
+    const ready = await prepare();
+    const raw = await repository.read();
+    const state = JSON.parse(raw);
+    state.settings.targetScore = 31;
+    await repository.commit(raw, JSON.stringify(state), []);
+    expect((await room.read(a)).canStart).toBe(false);
+    await expect(command(a, "start", ready)).rejects.toMatchObject({ code: "CANNOT_START" });
 });
 
 it("중복 접속 거부, 방장 권한, 설정 저장과 준비 초기화", async () => {

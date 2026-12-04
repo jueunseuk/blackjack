@@ -21,6 +21,7 @@ export const GamePage = () => {
     const { room, status, busy, command } = useRoom();
     const { game } = room;
     const { round } = game;
+    const { targetScore } = game.settings;
     const me = room.players.find((player) => player.id === room.id);
     const other = room.players.find((player) => player.id !== room.id);
     const { frame, isPlaying, skipMotion } = useRoundPresentation(room, status);
@@ -37,7 +38,7 @@ export const GamePage = () => {
         || !["CARD_DRAWN", "CARD_REVEALED", "ROUND_SETTLED"].includes(event.type)));
     const guidance = guidanceFor(frame, game, me, other, status, !canContinue);
     const lastAction = shownEvents.findLast((event) => event.playerId && (event.type.startsWith("HAND_") || ["CARD_DRAWN", "WAGER_CALLED"].includes(event.type)));
-    const feedback = frame.stage === "player" ? actionFeedback(lastAction, me, other) : "";
+    const feedback = frame.stage === "player" ? actionFeedback(lastAction, me, other, targetScore) : "";
     const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index] : null;
     const disabledReason = game.paused ? "게임이 일시 정지되었어요." : status !== "online" ? "서버 연결을 확인하고 있어요."
         : busy ? "이전 요청을 처리하고 있어요." : isPlaying ? "카드 배분 또는 진행 전환을 표시하고 있어요."
@@ -100,10 +101,10 @@ export const GamePage = () => {
             <p>{folding ? "폴드하면 현재 라운드에서 패배하고 확정된 베팅 칩을 잃게 됩니다."
                 : "현재 게임이 즉시 종료되며, 다시 이어서 진행할 수 없습니다. 진행 중인 라운드의 베팅 칩은 반환되고, 이전에 완료된 게임 기록은 유지됩니다."}</p>
         </ConfirmModal>}
-        <GameProgress stage={frame.stage} turn={turnStatusFor(frame, game, me.id, status)} />
+        <GameProgress stage={frame.stage} turn={turnStatusFor(frame, game, me.id, status)} targetScore={targetScore} />
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused || status !== "online"} guidance={guidance}
-            starterId={round.starterId} negativeCards={game.settings.negativeCards} />
+            starterId={round.starterId} settings={game.settings} />
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
             offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}
         {["player", "wager", "reveal"].includes(frame.stage) && <Controls>
@@ -116,7 +117,7 @@ export const GamePage = () => {
             <Row><Button $primary disabled={disabled || !canContinue || round.agreed[me.id]} onClick={() => command("game/next")}>{round.agreed[me.id] ? "상대 동의 대기" : "다음 라운드"}</Button>
                 <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button></Row>
         </Stack></Controls>}
-        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other)} />
+        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore)} />
         <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={(event) => handleOpenConfirmation(event, "end")}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>
     </GameLayout>;
 };

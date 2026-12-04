@@ -32,9 +32,11 @@
 
 상대 최초 카드의 응답에는 무작위 `id`와 `isHidden: true`만 들어갑니다. 상대 점수, 소프트 핸드, 내추럴 여부와 구체적 종료 사유는 진행 중 제공하지 않습니다. `game.actions`는 요청한 플레이어의 행동만 반환합니다. 정산 요청에서 라운드가 `ROUND_RESULT`로 바뀌면 `CARD_REVEALED` 이벤트가 최초 카드별 공개 정보를 전달하고 `ROUND_SETTLED`가 뒤따릅니다. 이전 `CARD_DEALT` 이벤트의 상대 뒷면은 유지됩니다.
 
-기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 버전 3의 정산 기록은 `initialBet`, `additionalBet`, `totalBet`과 폴드 결과 `foldResult`를 포함합니다. 전적에는 정산 완료된 라운드가 들어가며 `rulesVersion`으로 기존 버전과 구분합니다.
+기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 정산 기록은 `rulesVersion`으로 구분합니다. 새로 정산한 기록은 `initialBet`, `additionalBet`, `totalBet`, `foldResult`와 당시 `targetScore`, `decks`, `negativeCards`, `negativeCardCounts`를 포함합니다. 이전 기록에서 목표와 카드 개수가 누락된 경우 21점과 각 4장을 반환합니다.
 
-게임 규칙 설정의 `negativeCards`는 Boolean이며 기본값은 `true`입니다. 초기 수락과 콜의 차감액은 서버가 현재 제안에서 계산합니다. 모든 베팅 명령은 현재 상태 버전과 라운드 ID가 일치해야 하며 같은 요청 ID로 재전송할 수 있습니다.
+`room/settings`의 `settings.targetScore`는 15~30 사이 정수이며 기본값은 21입니다. `negativeCardCounts`에는 `"-1"`, `"-2"`, `"-3"`의 0~6 사이 정수가 각각 필요합니다. 기본값은 모두 4입니다. `negativeCards`는 Boolean이며 기본값은 `true`입니다. 미사용 상태로 저장할 때도 종류별 개수를 보관합니다. 서버는 게임을 시작할 때 설정을 확정합니다. 시작 후에는 `game.settings`의 목표로 점수와 결과를 계산합니다.
+
+공개가 허용된 핸드의 `natural`은 최초 두 장으로 목표를 달성한 상태입니다. 목표가 21점이면 내추럴 블랙잭에 해당합니다. 정산 결과는 특별 배당으로 이긴 경우 `BLACKJACK` 또는 `PERFECT_HAND`입니다. 초기 수락과 콜의 차감액은 서버가 현재 제안에서 계산합니다. 모든 베팅 명령은 현재 상태 버전과 라운드 ID가 일치해야 하며 같은 요청 ID로 재전송할 수 있습니다.
 
 ## 게임 즉시 종료
 

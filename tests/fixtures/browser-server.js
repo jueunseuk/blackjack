@@ -11,6 +11,9 @@ const decks = [
     ["8", "10", "8", "7", "K", "5"]
 ];
 const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
+const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
+const perfectDecks = [["A", "K", "A", "Q", "3"]];
+const scenarios = { wagers: wagerDecks, target: targetDecks, perfect: perfectDecks };
 
 let offset;
 const createFixture = (roundDecks = decks) => {
@@ -20,7 +23,7 @@ const createFixture = (roundDecks = decks) => {
         repository: memoryRepository(),
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
-        deckFactory: (_decks, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
+        deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };
 let handler = createFixture();
@@ -33,7 +36,8 @@ const server = await createServer({
             vite.middlewares.use((req, res, next) => {
                 const url = new URL(req.url, "http://127.0.0.1");
                 if (req.method === "POST" && url.pathname === "/__browser/reset") {
-                    handler = createFixture(url.searchParams.get("scenario") === "wagers" ? wagerDecks : decks);
+                    const scenario = url.searchParams.get("scenario");
+                    handler = createFixture(Object.hasOwn(scenarios, scenario) ? scenarios[scenario] : decks);
                     res.statusCode = 204;
                     return res.end();
                 }
