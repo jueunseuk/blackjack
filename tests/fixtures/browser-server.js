@@ -13,16 +13,29 @@ const decks = [
 const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
-const scenarios = { wagers: wagerDecks, target: targetDecks, perfect: perfectDecks };
+const scenarios = {
+    wagers: { roundDecks: wagerDecks },
+    target: { roundDecks: targetDecks, target: 25 },
+    perfect: { roundDecks: perfectDecks, target: 22 },
+    strategy: {
+        roundDecks: [["K", "8", "7", "6", "5", "3", "-1"], ["7", "A", "7", "7", "2"]],
+        rules: [10, 0, 2, 3, 13, 0, 1], abilities: [2, 4, 0, 6, 5, 3]
+    },
+    swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] }
+};
 
 let offset;
-const createFixture = (roundDecks = decks) => {
+const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [] } = {}) => {
     offset = 0;
+    let roll = 0;
+    let inventory = 0;
     return createHandler({
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01" },
         repository: memoryRepository(),
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
+        randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
+        randomAbility: () => abilities[inventory++] ?? 6,
         deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };
@@ -37,7 +50,7 @@ const server = await createServer({
                 const url = new URL(req.url, "http://127.0.0.1");
                 if (req.method === "POST" && url.pathname === "/__browser/reset") {
                     const scenario = url.searchParams.get("scenario");
-                    handler = createFixture(Object.hasOwn(scenarios, scenario) ? scenarios[scenario] : decks);
+                    handler = createFixture(Object.hasOwn(scenarios, scenario) ? scenarios[scenario] : undefined);
                     res.statusCode = 204;
                     return res.end();
                 }

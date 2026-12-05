@@ -1,3 +1,5 @@
+import { baseCardPoints, cardPoints } from "./roundRules.js";
+
 const MAX_ROUND_EVENTS = 128;
 
 export const recordEvent = (round, type, at, fields = {}) => {
@@ -6,7 +8,12 @@ export const recordEvent = (round, type, at, fields = {}) => {
     if (round.events.length > MAX_ROUND_EVENTS) round.events.shift();
 };
 
-export const publicCard = ({ id, rank, suit, initial }, visible) => initial && !visible ? { id, isHidden: true } : { id, rank, suit };
+export const publicCard = (card, visible, event) => {
+    const { id, rank, suit, initial, reversed, copy } = card;
+    if (initial && !visible) return { id, isHidden: true };
+    const points = cardPoints(card, event);
+    return { id, rank, suit, ...(points !== baseCardPoints(card) && { points }), ...(reversed && { reversed }), ...(copy && { copy }) };
+};
 
 const eventFields = {
     ROUND_STARTED: [],
@@ -25,6 +32,8 @@ const eventFields = {
     HAND_STOOD: ["playerId", "handIndex"],
     HAND_SPLIT: ["playerId", "handIndex", "amount", "balance"],
     HAND_DOUBLED: ["playerId", "handIndex", "amount", "balance"],
+    ABILITY_USED: ["playerId", "handIndex", "ability"],
+    CHOICE_SELECTED: ["playerId", "handIndex", "ability"],
     ROUND_FOLDED: ["playerId"],
     CARD_REVEALED: ["playerId", "handIndex"],
     ROUND_SETTLED: [],
@@ -37,7 +46,18 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
     const view = { sequence, type, at };
     for (const field of eventFields[type]) view[field] = event[field];
     const own = playerId === actorId;
-    if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED"].includes(type)) view.card = publicCard(card, own || type === "CARD_REVEALED");
+    if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
+        if (event.sourceId) view.sourceId = event.sourceId;
+        view.changes = event.changes.map((change) => {
+            const visible = change.playerId === actorId;
+            return {
+                playerId: change.playerId, handIndex: change.handIndex,
+                cards: change.cards.map((item) => publicCard(item, visible, round.event)),
+                ...(visible && { score: change.score, bust: change.bust, natural: change.natural })
+            };
+        });
+    }
+    if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED"].includes(type)) view.card = publicCard(card, own || type === "CARD_REVEALED", round.event);
     if (own && ["CARD_DEALT", "CARD_DRAWN", "HAND_FINISHED", "HAND_STOOD"].includes(type)) view.score = score;
     if (own && (type === "HAND_FINISHED" || type === "HAND_STOOD")) view.reason = reason;
     if (own && (type === "CARD_DEALT" || type === "CARD_DRAWN") && natural !== undefined) view.natural = natural;

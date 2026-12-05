@@ -1,72 +1,37 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import { BLACKJACK_TARGET, GAME_DEFAULTS as DEFAULTS, MAX_NATURAL_TARGET, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
+import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { bettingLimits, handBets, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
+import { drawCard, makeDeck, newCard } from "./cards.js";
 import { publicCard, recordEvent } from "./events.js";
+import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, score } from "./roundRules.js";
 
-export { DEFAULTS, IDS, isAmount, NEGATIVE_RANKS };
-export const SUITS = ["♠", "♥", "♦", "♣"];
-export const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+export { DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, score };
+export { SUITS, RANKS } from "./cards.js";
 export const LEGACY_RULES_VERSION = 1;
 export const COMMON_BET_RULES_VERSION = 3;
-export const RULES_VERSION = 4;
+export const FIXED_TARGET_RULES_VERSION = 4;
+export const RULES_VERSION = 5;
 const inRange = (value, { min, max }) => Number.isInteger(value) && value >= min && value <= max;
-const validNegativeCounts = (counts) => counts && typeof counts === "object" && Object.keys(counts).length === NEGATIVE_RANKS.length &&
+const validNegativeCounts = (counts) => !!counts && typeof counts === "object" && Object.keys(counts).length === NEGATIVE_RANKS.length &&
     NEGATIVE_RANKS.every((rank) => Object.hasOwn(counts, rank) && inRange(counts[rank], NEGATIVE_CARD_RANGE));
 export const validSettings = (settings) => settings && [1, 2, 4, 6, 8].includes(settings.decks) &&
     isAmount(settings.min, 10, 100) && isAmount(settings.max, 100, 1000) && settings.min <= settings.max &&
-    inRange(settings.targetScore, TARGET_SCORE_RANGE) && validNegativeCounts(settings.negativeCardCounts) &&
-    ["3:2", "6:5"].includes(settings.payout) && ["negativeCards", "double", "split"].every((key) => typeof settings[key] === "boolean");
+    !Object.hasOwn(settings, "targetScore") && validNegativeCounts(settings.negativeCardCounts) &&
+    Number.isInteger(settings.eventChance) && Object.hasOwn(EVENT_PROBABILITIES, settings.eventChance) &&
+    inRange(settings.abilityCount, ABILITY_COUNT_RANGE) &&
+    ["3:2", "6:5"].includes(settings.payout) && ["negativeCards", "double", "split", "abilities"].every((key) => typeof settings[key] === "boolean");
 export const normalizeSettings = (settings) => {
     const normalized = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, settings[key] ?? value]));
     return { ...normalized, negativeCardCounts: { ...DEFAULTS.negativeCardCounts, ...normalized.negativeCardCounts } };
 };
 
-const newCard = ({ rank, suit }) => ({ id: randomUUID(), rank, suit });
-const buildPack = (deckIndex, negativeCards, negativeCardCounts) => {
-    const standard = SUITS.flatMap((suit) => RANKS.map((rank) => newCard({ rank, suit })));
-    if (!negativeCards) return standard;
-    const negatives = NEGATIVE_RANKS.flatMap((rank, rankIndex) => {
-        const count = negativeCardCounts[rank];
-        const firstSuit = rankIndex + deckIndex * count;
-        return Array.from({ length: count }, (_, index) => newCard({
-            rank, suit: SUITS[(firstSuit + index) % SUITS.length]
-        }));
-    });
-    return [...standard, ...negatives];
-};
-
-export const makeDeck = ({ decks, negativeCards, negativeCardCounts } = DEFAULTS, random = randomInt) => {
-    const cards = Array.from({ length: decks }, (_, index) => buildPack(index, negativeCards, negativeCardCounts)).flat();
-    for (let index = cards.length - 1; index > 0; index--) {
-        const other = random(index + 1);
-        [cards[index], cards[other]] = [cards[other], cards[index]];
-    }
-    return cards;
-};
-
-const cardPoints = ({ rank }) => rank === "A" ? 1 : ["J", "Q", "K"].includes(rank) ? 10 : Number(rank);
-
-export const score = (cards, targetScore = BLACKJACK_TARGET) => {
-    const base = cards.reduce((sum, card) => sum + cardPoints(card), 0);
-    const aces = cards.filter(({ rank }) => rank === "A").length;
-    const highAces = Math.max(0, Math.min(aces, Math.floor((targetScore - base) / 10)));
-    return { total: base + highAces * 10, soft: highAces > 0 };
-};
-
-export const natural = (cards, targetScore = BLACKJACK_TARGET) => {
-    if (cards.length !== 2 || targetScore > MAX_NATURAL_TARGET) return false;
-    if (targetScore === BLACKJACK_TARGET) return cards.some(({ rank }) => rank === "A") && cards.some((card) => cardPoints(card) === 10);
-    return score(cards, targetScore).total === targetScore;
-};
-const handNatural = (hand, targetScore) => !hand.split && natural(hand.cards, targetScore);
-
 const NATURAL_STRENGTH = Infinity;
 const BUST_STRENGTH = -Infinity;
-const handStrength = (hand, targetScore) => {
-    const total = score(hand.cards, targetScore).total;
+const handStrength = (hand, targetScore, event) => {
+    const total = score(hand.cards, targetScore, event).total;
     if (total > targetScore) return BUST_STRENGTH;
-    return handNatural(hand, targetScore) ? NATURAL_STRENGTH : total;
+    return handNatural(hand, targetScore, event) ? NATURAL_STRENGTH : total;
 };
 
 const outcome = (strength, opponentBest, allBust, naturalResult) => {
@@ -82,42 +47,43 @@ export const payout = (result, bet, rule) => {
     return bet * ({ WIN: 20, BLACKJACK: special, PERFECT_HAND: special, PUSH: 10 }[result] ?? 0) / 10;
 };
 
-export const newRound = (number, now, previousRound, randomStarter = randomInt) => {
+export const newRound = (number, now, previousRound, randomStarter = randomInt, { settings = DEFAULTS, inventories, random } = {}) => {
     const starterId = previousRound ? opponentOf(previousRound.starterId) : IDS[randomStarter(IDS.length)];
+    const rulesVersion = previousRound?.rulesVersion ?? RULES_VERSION;
     const round = {
-        id: randomUUID(), number, rulesVersion: previousRound?.rulesVersion ?? RULES_VERSION, starterId, phase: "BETTING", turn: null, offer: null,
+        id: randomUUID(), number, rulesVersion, starterId, phase: "BETTING", turn: null, offer: null,
         initialBet: null, bets: {}, individualBets: false, hands: {}, agreed: {}, createdAt: now
     };
+    if (rulesVersion === RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random), {
+        abilityUsed: {}, discard: [], choice: null, goldenBlessing: false
+    });
     recordEvent(round, "ROUND_STARTED", now);
     return round;
 };
 
-const draw = (round, initial = false) => {
-    const card = round.deck.pop();
-    if (!card) throw new RangeError("DECK_EMPTY");
-    const { id = randomUUID(), rank, suit } = card;
-    return { id, rank, suit, initial };
-};
-
 const handFor = (cards, bet, split = false) => ({ cards, bet, split, done: false });
 
-export const publicHands = (round, ownerId, actorId, targetScore = BLACKJACK_TARGET) => {
+export const publicHands = (round, ownerId, actorId, targetScore = round.targetScore ?? BLACKJACK_TARGET) => {
     const settled = round.phase === "ROUND_RESULT";
     const visible = ownerId === actorId || settled;
+    const { event } = round;
     return (round.hands[ownerId] ?? []).map((hand) => {
         const { cards, bet, split, done } = hand;
-        const view = { cards: cards.map((card) => publicCard(card, visible)), bet, split, done };
+        const view = { cards: cards.map((card) => publicCard(card, visible, event)), bet, split, done };
         if (visible) {
-            const { total, soft } = score(cards, targetScore);
-            Object.assign(view, { score: total, soft, natural: handNatural(hand, targetScore), bust: hand.bust ?? false });
+            const { total, soft } = score(cards, targetScore, event);
+            Object.assign(view, { score: total, soft, natural: handNatural(hand, targetScore, event), bust: hand.bust ?? false });
         }
-        if (settled) Object.assign(view, { result: hand.result, paid: hand.paid });
+        if (settled) {
+            Object.assign(view, { result: hand.result, paid: hand.paid });
+            if (hand.luckyBonus) view.luckyBonus = hand.luckyBonus;
+        }
         return view;
     });
 };
 
 const finishHand = (round, playerId, handIndex, hand, now, action, targetScore) => {
-    const total = score(hand.cards, targetScore).total;
+    const total = score(hand.cards, targetScore, round.event).total;
     hand.done = true;
     hand.bust = total > targetScore;
     recordEvent(round, action === "stand" ? "HAND_STOOD" : "HAND_FINISHED", now, {
@@ -128,11 +94,15 @@ const finishHand = (round, playerId, handIndex, hand, now, action, targetScore) 
 const settle = (state, now, foldedBy = null) => {
     const { game, players } = state;
     const { round, settings } = game;
-    const { targetScore, decks, negativeCards, negativeCardCounts } = settings;
+    const { decks, negativeCards, negativeCardCounts } = settings;
+    const { event } = round;
+    const targetScore = roundTarget(game);
     const naturalResult = targetScore === BLACKJACK_TARGET ? "BLACKJACK" : "PERFECT_HAND";
-    const strengths = foldedBy ? [] : IDS.map((id) => round.hands[id].map((hand) => handStrength(hand, targetScore)));
+    const strengths = foldedBy ? [] : IDS.map((id) => round.hands[id].map((hand) => handStrength(hand, targetScore, event)));
     const best = strengths.map((values) => Math.max(...values));
     const allBust = best.every((strength) => strength === BUST_STRENGTH);
+    const winner = foldedBy ? opponentOf(foldedBy) : best[0] === best[1] ? null : IDS[Number(best[1] > best[0])];
+    if (round.rulesVersion === RULES_VERSION && winner) round.goldReward = { playerId: winner, amount: round.goldenBlessing ? 2 : 1 };
     const forfeited = foldedBy ? handBets(round, foldedBy) : 0;
     round.phase = "ROUND_RESULT";
     round.settledAt = now;
@@ -149,8 +119,11 @@ const settle = (state, now, foldedBy = null) => {
     }
     const results = IDS.map((id, index) => {
         const player = players[id];
+        const goldEarned = round.goldReward?.playerId === id ? round.goldReward.amount : 0;
         player.rounds++;
         player.lastPlayedAt = now;
+        if (event) player.eventRounds = (player.eventRounds ?? 0) + 1;
+        if (goldEarned) player.goldEarned = (player.goldEarned ?? 0) + goldEarned;
         const foldResult = foldedBy ? foldedBy === id ? "FOLD_LOSS" : "FOLD_WIN" : null;
         for (const [handIndex, hand] of round.hands[id].entries()) {
             hand.done = true;
@@ -160,8 +133,14 @@ const settle = (state, now, foldedBy = null) => {
             } else {
                 const strength = strengths[index][handIndex];
                 hand.result = outcome(strength, best[1 - index], allBust, naturalResult);
-                hand.paid = payout(hand.result, hand.bet, settings.payout);
-                player.wins += Number(["WIN", naturalResult].includes(hand.result));
+                const won = hand.result === "WIN" || hand.result === naturalResult;
+                const bonus = won ? luckyBonus(hand, event) : 0;
+                if (bonus) {
+                    hand.luckyBonus = bonus;
+                    player.luckyChips = (player.luckyChips ?? 0) + bonus;
+                }
+                hand.paid = payout(hand.result, hand.bet, settings.payout) + bonus;
+                player.wins += Number(won);
                 player.losses += Number(["LOSE", "BUST"].includes(hand.result));
                 player.pushes += Number(hand.result === "PUSH");
                 if (strength === NATURAL_STRENGTH) {
@@ -186,7 +165,9 @@ const settle = (state, now, foldedBy = null) => {
         return {
             playerId: id, gameId: game.id, roundId: round.id, rulesVersion: round.rulesVersion, time: now,
             hands: publicHands(round, id, id, targetScore), balance: player.chips, targetScore, decks, negativeCards, negativeCardCounts,
-            initialBet: round.initialBet, additionalBet: matchedCommonBet(round) - round.initialBet, totalBet: handBets(round, id), foldResult
+            initialBet: round.initialBet, additionalBet: matchedCommonBet(round) - round.initialBet, totalBet: handBets(round, id), foldResult,
+            ...(event && { event }), ...(round.abilityUsed?.[id] && { ability: round.abilityUsed[id] }),
+            ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned })
         };
     });
     recordEvent(round, "ROUND_SETTLED", now);
@@ -209,7 +190,8 @@ const advance = (state, now) => {
 
 export const deal = (state, now, deck) => {
     const { round, settings } = state.game;
-    const { targetScore } = settings;
+    const { event } = round;
+    const targetScore = roundTarget(state.game);
     round.deck = deck ? deck.map(newCard) : makeDeck(settings);
     const cards = Object.fromEntries(IDS.map((id) => [id, []]));
     for (const id of IDS) {
@@ -219,10 +201,10 @@ export const deal = (state, now, deck) => {
     }
     for (let index = 0; index < 2; index++) {
         for (const id of IDS) {
-            const card = draw(round, true);
+            const card = drawCard(round, true);
             cards[id].push(card);
             recordEvent(round, "CARD_DEALT", now, {
-                playerId: id, handIndex: 0, card, score: score(cards[id], targetScore).total, natural: natural(cards[id], targetScore)
+                playerId: id, handIndex: 0, card, score: score(cards[id], targetScore, event).total, natural: natural(cards[id], targetScore, event)
             });
         }
     }
@@ -241,6 +223,7 @@ export const refundBets = (state) => {
 
 export const actionsFor = (state, id) => {
     const { round, settings } = state.game;
+    if (round.choice) return [];
     const limits = bettingLimits(state, id);
     const canIncrease = limits.min <= limits.max;
     if (round.phase === "BETTING") {
@@ -257,17 +240,19 @@ export const actionsFor = (state, id) => {
     }
     if (round.phase !== "PLAYER_TURN" || round.turn?.id !== id) return [];
     const hand = round.hands[id][round.turn.index];
-    const canAdd = hand.cards.length === 2 && state.players[id].chips >= hand.bet;
+    const canAdd = hand.cards.length === 2 && !hand.extraDrawn && state.players[id].chips >= hand.bet;
+    const canDraw = round.deck.length >= 1 && hasCardRoom(round, hand);
     const actions = ["stand", "fold"];
-    if (round.deck.length >= 1) actions.push("hit");
-    if (canAdd && settings.double && round.deck.length >= 1) actions.push("double");
+    if (canDraw) actions.push("hit");
+    if (canAdd && settings.double && canDraw) actions.push("double");
     if (canAdd && settings.split && round.deck.length >= 2 && !hand.split && hand.cards[0].rank === hand.cards[1].rank) actions.push("split");
     if (!round.individualBets && canIncrease) actions.push("bet");
     return actions;
 };
 
 export const act = (state, id, action, now, target) => {
-    const { round, settings: { targetScore } } = state.game;
+    const { round } = state.game;
+    const targetScore = roundTarget(state.game);
     if (action === "fold") {
         refundOpenOffer(state, now);
         recordEvent(round, "ROUND_FOLDED", now, { playerId: id });
@@ -284,9 +269,9 @@ export const act = (state, id, action, now, target) => {
         state.players[id].chips -= hand.bet;
         recordEvent(round, "HAND_SPLIT", now, { playerId: id, handIndex: index, amount: hand.bet, balance: state.players[id].chips });
         round.hands[id] = hand.cards.map((card, handIndex) => {
-            const added = draw(round);
+            const added = drawCard(round);
             const nextHand = handFor([card, added], hand.bet, true);
-            recordEvent(round, "CARD_DEALT", now, { playerId: id, handIndex, card: added, score: score(nextHand.cards, targetScore).total });
+            recordEvent(round, "CARD_DEALT", now, { playerId: id, handIndex, card: added, score: score(nextHand.cards, targetScore, round.event).total });
             return nextHand;
         });
     } else if (action === "stand") {
@@ -299,9 +284,10 @@ export const act = (state, id, action, now, target) => {
             hand.bet *= 2;
             recordEvent(round, "HAND_DOUBLED", now, { playerId: id, handIndex: index, amount, balance: state.players[id].chips });
         }
-        const card = draw(round);
+        const card = drawCard(round);
         hand.cards.push(card);
-        recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: score(hand.cards, targetScore).total, natural: false });
+        hand.extraDrawn = true;
+        recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: score(hand.cards, targetScore, round.event).total, natural: false });
         if (action === "double") finishHand(round, id, index, hand, now, action, targetScore);
     }
     return advance(state, now);

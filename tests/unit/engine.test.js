@@ -6,12 +6,14 @@ import { deckComposition } from "../../shared/settings.js";
 
 const [one, two] = IDS;
 const cards = (...ranks) => ranks.map((rank, index) => ({ id: `${rank}-${index}`, rank, suit: "♠" }));
-const setup = (ranks, { bet = 100, settings = {}, starter = 0 } = {}) => {
-    const round = newRound(1, 0, undefined, () => starter);
+const setup = (ranks, { bet = 100, settings = {}, starter = 0, event = null } = {}) => {
+    const { targetScore = 21, ...gameSettings } = settings;
+    const round = newRound(1, 0, undefined, () => starter, { settings: { ...DEFAULTS, eventChance: 0 }, random: () => targetScore - 15 });
+    round.event = event;
     round.initialBet = bet;
     round.bets = Object.fromEntries(IDS.map((id) => [id, bet]));
     const players = Object.fromEntries(IDS.map((id) => [id, { chips: 1000, peak: 1000, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, busts: 0, wagered: 0, profit: 0 }]));
-    const state = { players, game: { id: "test", round, settings: { ...DEFAULTS, ...settings } } };
+    const state = { players, game: { id: "test", round, settings: { ...DEFAULTS, ...gameSettings } } };
     expect(deal(state, 0, cards(...ranks).reverse())).toEqual([]);
     return { state, round, players };
 };
@@ -274,7 +276,7 @@ describe("블랙잭 엔진", () => {
     });
 });
 
-describe("사용자 지정 목표 점수", () => {
+describe("라운드 목표 점수", () => {
     it.each([
         [["A", "K"], [21, 21, 21]], [["A", "A"], [12, 22, 22]], [["A", "K", "4"], [15, 25, 25]],
         [["A", "K", "8"], [19, 19, 29]], [["A", "K", "8", "-3"], [16, 16, 26]]
@@ -286,15 +288,15 @@ describe("사용자 지정 목표 점수", () => {
         15: ["K", "5"], 16: ["Q", "6"], 17: ["A", "6"], 18: ["K", "8"], 19: ["A", "8"], 20: ["K", "Q"], 21: ["A", "K"], 22: ["A", "A"]
     };
 
-    it.each(Array.from({ length: 16 }, (_, index) => index + 15))("목표 %i점에서 점수 비교와 실제 배당을 확인한다", (targetScore) => {
+    it.each(Array.from({ length: 21 }, (_, index) => index + 15))("목표 %i점에서 점수 비교와 실제 배당을 확인한다", (targetScore) => {
         const pair = naturalPairs[targetScore];
         const [first, second] = pair ?? ["K", "Q"];
-        const ranks = [first, "2", second, "3", ...(!pair ? [String(targetScore - 20)] : [])];
-        const settings = { ...DEFAULTS, targetScore, payout: "6:5" };
-        expect(validSettings(settings)).toBe(true);
+        const extra = pair ? [] : targetScore <= 30 ? [String(targetScore - 20)] : ["K", targetScore === 31 ? "A" : String(targetScore - 30)];
+        const ranks = [first, "2", second, "3", ...extra];
+        const settings = { targetScore, payout: "6:5" };
         const { state, round, players } = setup(ranks, { settings });
         expect(publicHands(round, one, one, targetScore)[0].natural).toBe(Boolean(pair));
-        const actions = pair ? ["stand", "stand"] : ["hit", "stand", "stand"];
+        const actions = [...extra.map(() => "hit"), "stand", "stand"];
         const resolved = play(state, ...actions);
         const result = pair ? targetScore === 21 ? "BLACKJACK" : "PERFECT_HAND" : "WIN";
         expect(resolved[0]).toMatchObject({ targetScore, hands: [{ score: targetScore, result, paid: pair ? 220 : 200 }] });
@@ -370,6 +372,59 @@ describe("사용자 지정 목표 점수", () => {
         );
         const folded = setup(["K", "8", "Q", "7"], { settings });
         expect(play(folded.state, "stand", "fold")[0].hands[0]).toMatchObject({ natural: true, result: "FOLD_WIN", paid: 200 });
+    });
+});
+
+describe("이벤트 정산", () => {
+    it("황금 카드로 목표 25점을 처음 두 장으로 달성하면 특별 배당을 적용한다", () => {
+        const { state, round } = setup(["A", "K", "7", "9"], { settings: { targetScore: 25 }, event: { type: "goldenCard" } });
+        expect(publicHands(round, one, two)[0].cards.every((card) => card.isHidden && !Object.hasOwn(card, "points"))).toBe(true);
+        expect(play(state, "stand", "stand")[0]).toMatchObject({
+            targetScore: 25, event: { type: "goldenCard" }, hands: [{ natural: true, result: "PERFECT_HAND", paid: 250, score: 25 }]
+        });
+    });
+
+    it("행운의 숫자는 특별 배당과 합산하고 패자는 받지 않는다", () => {
+        const event = { type: "luckyNumber", luckyNumber: 10 };
+        const { state } = setup(["A", "10", "10", "9"], { event });
+        const [win, lose] = play(state, "stand", "stand");
+        expect(win.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 300, luckyBonus: 50 });
+        expect(lose.hands[0]).toMatchObject({ result: "LOSE", paid: 0 });
+        expect(lose.hands[0]).not.toHaveProperty("luckyBonus");
+    });
+
+    it.each(["stand", "fold"])("행운 카드가 있어도 무승부 또는 폴드(%s)에는 추가 배당이 없다", (action) => {
+        const { state } = setup(["K", "Q", "10", "10"], { event: { type: "luckyNumber", luckyNumber: 10 } });
+        const ledger = play(state, "stand", action);
+        expect(ledger.every((row) => !Object.hasOwn(row.hands[0], "luckyBonus"))).toBe(true);
+        expect(ledger.map((row) => row.hands[0].paid)).toEqual(action === "stand" ? [100, 100] : [200, 0]);
+    });
+
+    it("행운 보상은 더블 다운의 실제 베팅액과 새 카드에 적용한다", () => {
+        const { state } = setup(["K", "8", "6", "7", "5"], { event: { type: "luckyNumber", luckyNumber: 5 } });
+        const [winner] = play(state, "double", "stand");
+        expect(winner.hands[0]).toMatchObject({ result: "WIN", bet: 200, luckyBonus: 100, paid: 500 });
+    });
+
+    it("행운 보상은 벳·레이즈·콜로 맞춘 금액에서 각 스플릿 핸드 승리에만 지급한다", () => {
+        const { round, state } = setup(["7", "6", "7", "9", "9", "3"], { event: { type: "luckyNumber", luckyNumber: 7 } });
+        act(state, one, "bet", 1, 150);
+        act(state, two, "raise", 2, 200);
+        act(state, one, "call", 3);
+        const [winner] = play(state, "split", "stand", "stand", "stand");
+        expect(winner.hands).toMatchObject([{ result: "WIN", bet: 200, luckyBonus: 100, paid: 500 }, { result: "LOSE", bet: 200, paid: 0 }]);
+        expect(winner.hands[1]).not.toHaveProperty("luckyBonus");
+        expect(round.goldReward).toEqual({ playerId: one, amount: 1 });
+    });
+
+    it("제한된 선택은 스플릿 핸드마다 5장을 허용하고 카드를 더 받을 수 없어도 차례를 유지한다", () => {
+        const { state, round } = setup(["8", "5", "8", "6", "7", "2", "-1", "2", "3", "4"], { event: { type: "limitedChoice" } });
+        play(state, "split", "hit", "hit", "hit");
+        expect(actionsFor(state, one)).not.toContain("hit");
+        expect(round.turn).toEqual({ id: one, index: 0 });
+        expect(round.hands[one].map((hand) => hand.cards.length)).toEqual([5, 2]);
+        play(state, "stand", "hit");
+        expect(round.hands[one][1].cards).toHaveLength(3);
     });
 });
 

@@ -2,7 +2,7 @@
 
 | 메서드 | /api 이하 경로 | 요청 본문 또는 쿼리 |
 | --- | --- | --- |
-| GET | auth/profiles | 공개 프로필 선택 목록 |
+| GET | auth/profiles | 공개 프로필 ID, 이름과 읽을 수 있는 골드 잔액 |
 | POST | auth/join | `playerId`, `password` |
 | GET | auth/session, room, game/state, statistics | 인증된 화면 상태 |
 | POST | room/heartbeat | 빈 객체, 접속 갱신 |
@@ -11,6 +11,8 @@
 | POST | game/bet/propose | `amount`는 초기 제안 또는 상향 제안의 목표 금액 |
 | POST | game/bet/accept, game/bet/cancel | 현재 초기 제안 수락 또는 협의 취소 |
 | POST | game/action | `action`은 `hit`, `stand`, `double`, `split`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
+| POST | game/ability/use | `gameId`, `abilityId`. 복제는 `cardId`, 교환은 `cardId`와 `otherCardId` 필요 |
+| POST | game/ability/choose | `gameId`, 후보 중 하나의 `cardId` |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
 | POST | game/leave | 현재 프로필의 연결 종료. 미정산 게임은 재접속 유예 적용 |
 | POST | game/end | `gameId`와 공통 명령 필드. 두 플레이어의 현재 게임 즉시 종료 |
@@ -32,9 +34,13 @@
 
 상대 최초 카드의 응답에는 무작위 `id`와 `isHidden: true`만 들어갑니다. 상대 점수, 소프트 핸드, 내추럴 여부와 구체적 종료 사유는 진행 중 제공하지 않습니다. `game.actions`는 요청한 플레이어의 행동만 반환합니다. 정산 요청에서 라운드가 `ROUND_RESULT`로 바뀌면 `CARD_REVEALED` 이벤트가 최초 카드별 공개 정보를 전달하고 `ROUND_SETTLED`가 뒤따릅니다. 이전 `CARD_DEALT` 이벤트의 상대 뒷면은 유지됩니다.
 
-기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 정산 기록은 `rulesVersion`으로 구분합니다. 새로 정산한 기록은 `initialBet`, `additionalBet`, `totalBet`, `foldResult`와 당시 `targetScore`, `decks`, `negativeCards`, `negativeCardCounts`를 포함합니다. 이전 기록에서 목표와 카드 개수가 누락된 경우 21점과 각 4장을 반환합니다.
+라운드 응답은 `targetScore`와 `event`를 초기 베팅 전에 제공합니다. 이벤트 미발생은 `null`입니다. 행운의 숫자는 `{type:"luckyNumber",luckyNumber}`로 전달합니다. 효과가 있는 공개 카드에는 유효 점수 `points`, 반전 `reversed` 및 복제 `copy` 여부를 필요한 경우 표시합니다.
 
-`room/settings`의 `settings.targetScore`는 15~30 사이 정수이며 기본값은 21입니다. `negativeCardCounts`에는 `"-1"`, `"-2"`, `"-3"`의 0~6 사이 정수가 각각 필요합니다. 기본값은 모두 4입니다. `negativeCards`는 Boolean이며 기본값은 `true`입니다. 미사용 상태로 저장할 때도 종류별 개수를 보관합니다. 서버는 게임을 시작할 때 설정을 확정합니다. 시작 후에는 `game.settings`의 목표로 점수와 결과를 계산합니다.
+`game.abilities`에는 내 `items`, 양쪽 `remaining` 수량, 이번 라운드 `used`, `goldenBlessing`, `choice`를 전달합니다. `items`에는 현재 사용할 수 없는 `reason` 또는 선택 가능한 `cardIds`, `otherCardIds`가 포함될 수 있습니다. Choice 대기 중 상대는 `playerId`만 받고, 소유자는 `options`도 받습니다. `ABILITY_USED`와 `CHOICE_SELECTED`의 변경 핸드는 상대 초기 카드 및 점수 정보를 가립니다.
+
+기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 정산 기록에는 기존 베팅, 핸드와 목표 점수 및 덱 구성에 더해 적용된 `event`, 사용한 `ability`, 핸드별 `luckyBonus`와 `goldEarned`가 기록될 수 있습니다. 골드가 지급되면 라운드 응답에 `goldReward`가 표시됩니다. 이전 기록에서 목표와 개수가 누락된 경우 각각 21점과 종류별 4장을 반환합니다.
+
+`room/settings`에서 `eventChance`는 0·10·30·50·100 중 하나이며 기본 30입니다. `abilities`는 기본 `true`, `abilityCount`는 1~10 정수이며 기본 3입니다. `negativeCardCounts`에는 `"-1"`, `"-2"`, `"-3"`의 0~6 정수가 필요합니다. 기본값은 각 4이며 `negativeCards` 기본값은 `true`입니다. `targetScore`는 서버가 라운드마다 정하는 읽기 전용 값입니다.
 
 공개가 허용된 핸드의 `natural`은 최초 두 장으로 목표를 달성한 상태입니다. 목표가 21점이면 내추럴 블랙잭에 해당합니다. 정산 결과는 특별 배당으로 이긴 경우 `BLACKJACK` 또는 `PERFECT_HAND`입니다. 초기 수락과 콜의 차감액은 서버가 현재 제안에서 계산합니다. 모든 베팅 명령은 현재 상태 버전과 라운드 ID가 일치해야 하며 같은 요청 ID로 재전송할 수 있습니다.
 
@@ -46,6 +52,6 @@
 
 ## 서비스 설정
 
-`GET /api/settings`는 `{version, revision, initialChips, canModify, roundId, players}`를 반환합니다. 각 플레이어에는 `id`, `name`, `chips`가 있습니다. 인증된 두 프로필 모두 사용할 수 있고, 변경 명령은 일반 방 스냅샷을 반환합니다.
+`GET /api/settings`는 `{version, revision, initialChips, canModify, roundId, players}`를 반환합니다. 각 플레이어에는 `id`, `name`, `chips`, 읽기 전용 `gold`가 있습니다. 인증된 두 프로필 모두 사용할 수 있고, 변경 명령은 일반 방 스냅샷을 반환합니다. 전적의 `goldEarned`는 현재 기록 세대에 쌓은 골드 수치입니다.
 
-직접 입력은 0 이상 1,000,000,000 이하의 정수입니다. 진행 중인 게임이 있으면 결과 화면과 연결 중단을 포함해 모든 서비스 설정 변경을 막습니다. 확인 시점의 버전과 현재 버전이 다르면 `STALE_STATE`를 반환합니다. 기록 초기화와 전체 초기화는 암호 재검증이 필요하며 같은 요청 ID로 재시도한 처리 완료 명령은 다시 적용되지 않습니다. 기록만 초기화하면 잔액을 유지하며, 전체 초기화는 잔액을 `INITIAL_CHIPS`로 복원합니다.
+칩 직접 입력은 0 이상 1,000,000,000 이하의 정수입니다. 진행 중인 게임이 있으면 모든 서비스 설정 변경을 막습니다. 확인 시점의 버전과 현재 버전이 다르면 `STALE_STATE`를 반환합니다. 기록 초기화와 전체 초기화는 암호 재검증이 필요하며 같은 요청 ID로 재시도한 명령은 다시 적용하지 않습니다. 전체 초기화에서는 칩만 `INITIAL_CHIPS`로 복원합니다. 골드 잔액은 서버의 라운드 보상 처리로만 변경합니다.

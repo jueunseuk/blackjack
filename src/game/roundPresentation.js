@@ -3,6 +3,7 @@ import { motion } from "@/styles/theme";
 const stageFromPhase = { BETTING: "betting", PLAYER_TURN: "player", WAGER_TURN: "wager", ROUND_RESULT: "result" };
 const handState = (cards, bet, split = false) => ({ cards, bet, split, score: null });
 const balancesFor = (room) => Object.fromEntries(room.players.map(({ id, chips }) => [id, chips]));
+const goldFor = (room) => Object.fromEntries(room.players.map(({ id, gold }) => [id, gold ?? 0]));
 export const eventsFor = (round) => round.events ?? [];
 
 export const snapshotPresentation = (room) => {
@@ -11,7 +12,7 @@ export const snapshotPresentation = (room) => {
         id: round.id, sequence: eventsFor(round).at(-1)?.sequence ?? 0, stage: stageFromPhase[round.phase],
         hands: round.hands, bets: round.bets, agreed: round.agreed, turn: round.turn, offer: round.offer,
         initialBet: round.initialBet, individualBets: round.individualBets, foldedBy: round.foldedBy,
-        balances: balancesFor(room), hold: null, move: null, showPayout: round.phase === "ROUND_RESULT"
+        balances: balancesFor(room), gold: goldFor(room), hold: null, move: null, showPayout: round.phase === "ROUND_RESULT"
     };
 };
 
@@ -47,6 +48,20 @@ const handsWithScores = (round) => Object.fromEntries(Object.entries(round.hands
     hands.map(({ cards, bet, split, done, score, natural, bust }) => ({ cards, bet, split, done, score, natural, bust }))
 ]));
 
+const applyAbility = (frame, event, now) => {
+    if (!event.changes.length) return event.ability === "goldenBlessing" ? waitFor(frame, event, motion.ui, now) : frame;
+    const changedIds = [];
+    const next = event.changes.reduce((current, { playerId, handIndex, cards, ...fields }) => updateHand(current, playerId, handIndex, (hand) => {
+        for (const card of cards) {
+            const before = hand.cards.find(({ id }) => id === card.id);
+            if (!before || before.points !== card.points || before.reversed !== card.reversed) changedIds.push(card.id);
+        }
+        return { ...hand, ...fields, cards };
+    }), frame);
+    const moved = waitFor(next, event, motion.card, now, `ability-${event.ability}`);
+    return { ...moved, move: { ...moved.move, changedIds, sourceId: event.sourceId } };
+};
+
 export const startFrame = (previous, event, room, now) => {
     const frame = { ...previous, sequence: event.sequence, move: null };
     const { type, playerId: id, handIndex: index, card, amount } = event;
@@ -66,6 +81,9 @@ export const startFrame = (previous, event, room, now) => {
             return waitFor({ ...applyWager(frame, event), stage: "player", offer: null }, event, motion.ui, now);
         case "WAGER_REFUNDED":
             return applyWager(frame, event);
+        case "ABILITY_USED":
+        case "CHOICE_SELECTED":
+            return applyAbility(frame, event, now);
         case "CARD_DEALT":
         case "CARD_DRAWN": {
             const next = updateHand(frame, id, index, (hand) => ({ ...hand, cards: [...hand.cards, card] }));
@@ -119,7 +137,7 @@ export const finishFrame = (frame, room, now) => {
         case "ROUND_SETTLED": {
             if (frame.move.kind === "final-scores") return waitFor({ ...next, hands: room.game.round.hands }, event, motion.result, now, "outcomes");
             if (frame.move.kind === "outcomes") return waitFor({ ...next, showPayout: true }, event, motion.ui, now, "payouts");
-            if (frame.move.kind === "payouts") return waitFor({ ...next, balances: balancesFor(room) }, event, motion.chips, now, "balances");
+            if (frame.move.kind === "payouts") return waitFor({ ...next, balances: balancesFor(room), gold: goldFor(room) }, event, motion.chips, now, "balances");
             return next;
         }
         default:

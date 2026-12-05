@@ -338,7 +338,7 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
     const desktop = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
     const a = await mobile.newPage();
     const b = await desktop.newPage();
-    const goal = (page) => page.getByLabel("목표 점수 (Target Score)");
+    const chance = (page) => page.getByLabel("이벤트 발생 확률");
     const preview = a.getByRole("region", { name: "카드 구성 미리보기" });
     const minus = a.getByLabel("마이너스 카드 사용");
 
@@ -349,19 +349,17 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
         await join(b, "PLAYER_TWO");
         await expect(b).toHaveURL(/\/lobby$/);
         await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
-        await expect(goal(a)).toHaveValue("21");
-        await expect(goal(b)).toBeDisabled();
-        await goal(a).fill("31");
-        await expect(action(a, "설정 저장")).toBeDisabled();
-        await goal(a).fill("20");
+        await expect(a.getByLabel("목표 점수 (Target Score)")).toHaveCount(0);
+        await expect(a.getByText(/15~35점 사이에서 무작위/)).toBeVisible();
+        await expect(chance(a)).toHaveValue("30");
+        await expect(chance(b)).toBeDisabled();
+        await chance(a).selectOption("0");
+        await a.getByLabel("초기 지급 개수").selectOption("10");
+        await a.getByLabel("특수 능력 사용").selectOption("false");
+        await expect(a.getByLabel("초기 지급 개수")).toHaveCount(0);
+        await a.getByLabel("특수 능력 사용").selectOption("true");
+        await expect(a.getByLabel("초기 지급 개수")).toHaveValue("10");
         await a.getByLabel("특별 배당").selectOption("6:5");
-        await goal(a).fill("25");
-        await expect(a.getByLabel("특별 배당")).toBeDisabled();
-        await expect(a.getByText(/목표 점수가 23점 이상이면/)).toBeVisible();
-        await goal(a).fill("22");
-        await expect(a.getByLabel("특별 배당")).toBeEnabled();
-        await expect(a.getByLabel("특별 배당")).toHaveValue("6:5");
-        await goal(a).fill("25");
         await a.getByLabel("카드 덱 수").selectOption("2");
 
         for (let index = 0; index < 4; index++) await action(a, "-2 카드 감소").click();
@@ -384,17 +382,19 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
         await action(b, "준비").click();
         await expect(a.getByText("접속 중 · 준비 완료", { exact: true })).toBeVisible();
         await action(a, "설정 저장").click();
-        await expect(goal(b)).toHaveValue("25");
+        await expect(chance(b)).toHaveValue("0");
+        await expect(b.getByLabel("초기 지급 개수")).toHaveValue("10");
         await expect(b.getByLabel("-3 카드 수")).toHaveText("6장");
         await expect(action(b, "준비")).toBeEnabled();
         await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
         await action(a, "게임 시작").click();
-        await bet(a, b);
         await expect(a.getByText("목표 점수 25점", { exact: true })).toBeVisible();
+        await expect(b.getByText("목표 점수 25점", { exact: true })).toBeVisible();
+        await bet(a, b);
         await action(a, "현재 게임 설정").click();
         const rules = a.getByRole("dialog", { name: "현재 게임 설정" });
         await expect(rules).toContainText("덱당 65장");
-        await expect(rules).toContainText("저장된 배당 6:5");
+        await expect(rules).toContainText("6:5");
         await action(rules, "닫기").click();
         await action(a, "히트").click();
         await expect(seat(a)).toContainText("OVER 25");
@@ -413,12 +413,13 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
         await expect(seat(a)).toContainText("200칩 지급");
         await action(a, "대기실로 돌아가기").click();
         await action(a, "기본값 불러오기").click();
-        await expect(goal(a)).toHaveValue("21");
+        await expect(chance(a)).toHaveValue("30");
+        await expect(a.getByLabel("초기 지급 개수")).toHaveValue("3");
         await expect(minus).toHaveValue("true");
         await expect(a.getByLabel("-3 카드 수")).toHaveText("4장");
         await expect(a.getByLabel("특별 배당")).toHaveValue("3:2");
         await action(a, "설정 저장").click();
-        await expect(goal(b)).toHaveValue("21");
+        await expect(chance(b)).toHaveValue("30");
         await a.getByRole("link", { name: "전적", exact: true }).click();
         await expect(a.getByText(/목표 점수 25점.*-1 카드 4장.*-2 카드 3장.*-3 카드 6장/)).toHaveCount(2);
     } finally {
@@ -441,15 +442,15 @@ test("목표 22점의 퍼펙트 핸드를 공개 후 정산하고 마이너스 �
         await join(b, "PLAYER_TWO");
         await expect(b).toHaveURL(/\/lobby$/);
         await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
-        await a.getByLabel("목표 점수 (Target Score)").fill("22");
         for (const rank of ["-1", "-2", "-3"]) {
             for (let index = 0; index < 4; index++) await action(a, `${rank} 카드 감소`).click();
         }
         await expect(a.getByRole("region", { name: "카드 구성 미리보기" }).getByText("312장", { exact: true })).toHaveCount(2);
         await action(a, "설정 저장").click();
-        await expect(b.getByLabel("목표 점수 (Target Score)")).toHaveValue("22");
+        await expect(b.getByLabel("-3 카드 수")).toHaveText("0장");
         await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
         await action(a, "게임 시작").click();
+        await expect(b.getByText("목표 점수 22점", { exact: true })).toBeVisible();
         await bet(a, b);
         await expect(seat(a)).toContainText("PERFECT HAND");
         await expect(seat(b, "상대 자리")).not.toContainText("PERFECT HAND");
@@ -464,6 +465,126 @@ test("목표 22점의 퍼펙트 핸드를 공개 후 정산하고 마이너스 �
     } finally {
         await one.close();
         await two.close();
+    }
+});
+
+test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라운드 규칙을 두 브라우저에서 확인한다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(65_000);
+    expect((await request.post("/__browser/reset?scenario=strategy")).ok()).toBe(true);
+    const mobile = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, hasTouch: true });
+    const desktop = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
+    const a = await mobile.newPage();
+    const b = await desktop.newPage();
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/\/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await a.getByLabel("이벤트 발생 확률").selectOption("100");
+        await action(a, "설정 저장").click();
+        await expect(b.getByLabel("이벤트 발생 확률")).toHaveValue("100");
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await expect(action(b, "행운의 숫자 5 도움말")).toBeVisible();
+        await expect(a.getByText("목표 점수 25점", { exact: true })).toBeVisible();
+        await action(a, "행운의 숫자 5 도움말").tap();
+        const eventHelp = a.getByRole("dialog", { name: "행운의 숫자 5 도움말" });
+        await expect(eventHelp).toContainText("확정 베팅액의 50%");
+        await a.keyboard.press("Escape");
+        await expect(eventHelp).not.toBeVisible();
+        await bet(a, b);
+
+        await expect(action(a, "황금의 축복")).toHaveCount(0);
+        await action(a, "선택 도움말").tap();
+        const abilityHelp = a.getByRole("dialog", { name: "선택 도움말" });
+        await expect(abilityHelp).toContainText("후보를 확인할 때 능력이 소모");
+        await action(abilityHelp, "닫기").click();
+        await action(a, "선택").click();
+        await action(a, "후보 카드 보기").click();
+        const candidates = a.getByRole("group", { name: /두 카드 중/ });
+        await expect(candidates.getByRole("img")).toHaveCount(2);
+        await expect(b.getByRole("group", { name: /두 카드 중/ })).toHaveCount(0);
+        await expect(action(a, "히트")).toBeDisabled();
+        const own = (await heartbeat(a)).game.abilities.choice;
+        const hidden = (await heartbeat(b)).game.abilities.choice;
+        expect(hidden).toEqual({ playerId: "PLAYER_ONE" });
+        await a.reload();
+        await expect(candidates.getByRole("img")).toHaveCount(2);
+        const resumed = (await heartbeat(a)).game.abilities.choice;
+        expect(resumed).toEqual(own);
+        await candidates.getByRole("button", { name: /1번 5/ }).click();
+        await expect(seat(a)).toContainText("22점");
+        await expect(seat(b, "상대 자리").getByRole("img", { name: "5 ♠", exact: true })).toHaveCount(1);
+        expect(JSON.stringify(await heartbeat(b))).not.toContain(own.options[1].id);
+        await fits(a, 360, 780);
+
+        await action(a, "스탠드").click();
+        await action(b, "황금의 축복").click();
+        await action(b, "능력 사용").click();
+        await expect(a.getByText("황금의 축복 · 골드 2배", { exact: true })).toBeVisible();
+        await action(b, "스탠드").click();
+        await expect(seat(a)).toContainText("행운의 숫자 +50칩");
+        await expect(seat(a)).toContainText("골드 코인 +2개");
+        await expect(seat(b, "상대 자리")).toContainText("250칩 지급");
+        await a.reload();
+        await expect(seat(a)).toContainText("골드 코인 +2개");
+        await expect(seat(a)).toContainText("골드 코인 2개");
+        await nextRound(a, b, 2);
+        await expect(b.getByText("목표 점수 28점", { exact: true })).toBeVisible();
+        await expect(action(a, "황금 카드 도움말")).toBeVisible();
+        await expect(a.getByText("황금의 축복 · 골드 2배", { exact: true })).toHaveCount(0);
+    } finally {
+        await mobile.close();
+        await desktop.close();
+    }
+});
+
+test("교환은 테이블의 실제 공개 카드만 선택하고 먼저 스탠드한 핸드를 다시 계산한다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(55_000);
+    expect((await request.post("/__browser/reset?scenario=swap")).ok()).toBe(true);
+    const desktop = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 } });
+    const mobile = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 }, hasTouch: true });
+    const a = await desktop.newPage();
+    const b = await mobile.newPage();
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/\/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await bet(a, b);
+        await action(a, "히트").click();
+        await action(a, "스탠드").click();
+        await expect(seat(a)).toContainText("BUST");
+        await action(b, "히트").click();
+        await b.getByRole("button", { name: /교환.*×3/ }).tap();
+        await expect(action(b, "능력 사용")).toBeDisabled();
+        await expect(action(b, "비공개 카드 선택 불가")).toHaveCount(2);
+        await expect(action(b, "비공개 카드 선택 불가").first()).toBeDisabled();
+        await seat(b).getByRole("button", { name: "-1 ♠ 카드 선택" }).tap();
+        await seat(b, "상대 자리").getByRole("button", { name: "4 ♠ 카드 선택" }).tap();
+        await expect(action(b, "능력 사용")).toBeEnabled();
+        await action(b, "선택 취소").tap();
+        await expect(action(b, "비공개 카드 선택 불가")).toHaveCount(0);
+        await b.getByRole("button", { name: /교환.*×3/ }).tap();
+        await seat(b).getByRole("button", { name: "-1 ♠ 카드 선택" }).tap();
+        await seat(b, "상대 자리").getByRole("button", { name: "4 ♠ 카드 선택" }).tap();
+        await action(b, "능력 사용").tap();
+        await expect(seat(a)).toContainText("19점");
+        await expect(seat(a)).not.toContainText("BUST");
+        await expect(seat(b, "상대 자리")).toContainText("점수 비공개");
+        await expect(seat(b)).toContainText("20점");
+        await fits(b, 320, 740);
+        await action(b, "스탠드").click();
+        await expect(seat(b)).toContainText("골드 코인 +1개");
+    } finally {
+        await desktop.close();
+        await mobile.close();
     }
 });
 

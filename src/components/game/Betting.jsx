@@ -1,6 +1,8 @@
 import { useState } from "react";
 import styled, { keyframes } from "styled-components";
 
+import { actionDetails } from "@/components/game/actionDetails";
+import { HelpButton } from "@/components/game/HelpButton";
 import { BET_STEP, formatChips } from "@/constants/app";
 import { Button, Input, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
 
@@ -42,7 +44,7 @@ export const Betting = ({ settings, me, other, starterId, offer, limits, actions
     </BetStack></BetPanel>;
 };
 
-export const Wagering = ({ frame, me, other, limits, actions, disabled, onAction, onFold }) => {
+export const Wagering = ({ frame, me, other, limits, actions, disabled, onAction, onFold, onHelp }) => {
     const [choosing, setChoosing] = useState(false);
     const { stage, turn, offer } = frame;
     const responding = stage === "wager" && offer?.responderId === me.id;
@@ -64,9 +66,13 @@ export const Wagering = ({ frame, me, other, limits, actions, disabled, onAction
         </Offer>}
         {(responding || stage === "player") && <>
             <Row>
-                {responding && <Button $primary disabled={disabled || !actions.includes("call")} onClick={() => onAction("call")}>Call · 콜 {formatChips(callAmount)}칩</Button>}
-                {!choosing && <Button disabled={disabled || !canIncrease} onClick={() => setChoosing(true)}>{increaseLabel}</Button>}
-                <Button $danger aria-haspopup="dialog" disabled={disabled || !actions.includes("fold")} onClick={onFold}>Fold · 기권</Button>
+                {responding && <ActionRow><Button $primary disabled={disabled || !actions.includes("call")} onClick={() => onAction("call")}>Call · 콜 {formatChips(callAmount)}칩</Button>
+                    <HelpButton label="콜 도움말" description={actionDetails.call.description} onClick={() => onHelp({ action: "call", reason: !actions.includes("call") && "콜에 필요한 칩이 부족합니다." })} /></ActionRow>}
+                {!choosing && <ActionRow><Button disabled={disabled || !canIncrease} onClick={() => setChoosing(true)}>{increaseLabel}</Button>
+                    <HelpButton label={responding ? "레이즈 도움말" : "추가 베팅 도움말"} description={actionDetails[choosingAction].description}
+                        onClick={() => onHelp({ action: choosingAction, reason: !canIncrease && limitReason })} /></ActionRow>}
+                <ActionRow><Button $danger aria-haspopup="dialog" disabled={disabled || !actions.includes("fold")} onClick={onFold}>Fold · 기권</Button>
+                    <HelpButton label="폴드 도움말" description={actionDetails.fold.description} onClick={() => onHelp({ action: "fold" })} /></ActionRow>
             </Row>
             {!disabled && !canIncrease && <Muted as="small">{limitReason}</Muted>}
             {choosing && canIncrease && <BetAmount min={limits.min} max={limits.max} start={limits.min} committed={frame.bets[me.id]}
@@ -85,6 +91,7 @@ const BetStack = styled(Stack)`gap: 9px;`;
 const BetHead = styled(Row)`justify-content: space-between;`;
 const AmountField = styled.label`display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; input { width: min(10rem, 100%); }`;
 const ChipButton = styled(Button)`padding-inline: 10px;`;
+const ActionRow = styled.span`display: inline-flex; gap: 3px; max-width: 100%;`;
 const Offer = styled.div`
     display: grid; gap: 2px; padding: 7px 10px; border-radius: 6px; background: ${({ theme }) => theme.raised};
     border-left: 3px solid ${({ $incoming, theme }) => $incoming ? theme.primary : theme.border};
