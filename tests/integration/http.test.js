@@ -5,8 +5,12 @@ import { expect, it } from "vitest";
 import { createHandler } from "../../server/controllers/http.js";
 import { DEFAULTS } from "../../server/game/engine.js";
 import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { ANIMALS, DEFAULT_CARD_STYLES, STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { CHIP_ACCRUAL_INTERVAL } from "../../shared/economy.js";
 import { memoryRepository } from "../fixtures/memory.js";
+
+const animalOrder = (productId, extra = {}) => ({ productId, unitPrice: 15, requestId: randomUUID(), ...extra });
+const styleOrder = (styles, expectedStyleVersion = 0) => ({ styles, expectedStyleVersion, requestId: randomUUID() });
 
 const withApi = async (exercise, { repository = memoryRepository(), ...overrides } = {}) => {
     let now = 1000;
@@ -45,6 +49,176 @@ const withApi = async (exercise, { repository = memoryRepository(), ...overrides
     }
 };
 
+it("공개 동물 카탈로그는 여섯 종을 순서대로 제공하고 기존 프로필은 기본 스타일로 읽는다", () => withApi(async ({ request, join }) => {
+    const { data } = await request("shop/cosmetics");
+    expect(data.products.map(({ id }) => id)).toEqual(Object.keys(ANIMALS));
+    expect(new Set(data.products.map(({ id }) => id)).size).toBe(6);
+    const a = await join("PLAYER_ONE");
+    expect(a.data.cosmetics).toEqual({ ownedAnimals: [], equippedCardStyles: DEFAULT_CARD_STYLES, styleVersion: 0 });
+    expect((await request("shop/inventory", a.cookie)).data.cosmetics).toEqual(a.data.cosmetics);
+}));
+
+it.each(Object.keys(ANIMALS))("%s 개별 구매는 골드 15개를 한 번 차감하고 기존 장착·능력을 보존한다", (animal) => withApi(async ({ request, join }) => {
+    const a = await join("PLAYER_ONE");
+    const order = animalOrder(animal);
+    const buy = (value) => request("shop/animal", a.cookie, "POST", value);
+    const first = await buy(order);
+    expect(first.data.wallet).toMatchObject({ gold: 25, specialAbilities: { precision: 1 },
+        cosmetics: { ownedAnimals: [animal], equippedCardStyles: DEFAULT_CARD_STYLES, styleVersion: 0 } });
+    expect((await buy(order)).data).toEqual(first.data);
+    expect((await buy(animalOrder(animal))).error.code).toBe("ANIMAL_OWNED");
+}, { repository: memoryRepository({ PLAYER_ONE: 40 }, { PLAYER_ONE: { specialAbilities: { precision: 1 } } }) }));
+
+it("같은 동물의 두 탭 구매, 스페셜 구매와 교환이 겹쳐도 골드와 소유권이 일치한다", () => withApi(async ({ request, join }) => {
+    const a = await join("PLAYER_ONE");
+    const b = await join("PLAYER_TWO");
+    const first = animalOrder("RABBIT");
+    const purchase = (order) => request("shop/animal", a.cookie, "POST", order);
+    const responses = await Promise.all([
+        purchase(first), purchase(first), purchase(animalOrder("RABBIT")), purchase(animalOrder("OTTER")),
+        request("shop/purchase", a.cookie, "POST", { productId: "insurance", quantity: 1, unitPrice: 1, requestId: randomUUID() }),
+        request("shop/exchange", a.cookie, "POST", { quantity: 2, requestId: randomUUID() })
+    ]);
+    expect(responses.filter(({ success }) => success)).toHaveLength(5);
+    expect(responses.find(({ success }) => !success).error.code).toBe("ANIMAL_OWNED");
+    const wallet = (await request("shop/inventory", a.cookie)).data;
+    expect(wallet).toMatchObject({ gold: 7, chips: 1400, specialAbilities: { insurance: 1 } });
+    expect(wallet.cosmetics.ownedAnimals.toSorted()).toEqual(["OTTER", "RABBIT"]);
+    expect((await request("shop/inventory", b.cookie)).data.cosmetics.ownedAnimals).toEqual([]);
+}, { repository: memoryRepository({ PLAYER_ONE: 40 }) }));
+
+it("비인가 구매 및 저장, 가격 조작, 상대 소유권과 잘못된 슬롯은 거부한다", () => withApi(async ({ request, join }) => {
+    const a = await join("PLAYER_ONE");
+    const b = await join("PLAYER_TWO");
+    const order = animalOrder("RABBIT");
+    expect((await request("shop/animal", null, "POST", order)).status).toBe(401);
+    expect((await request("shop/animal", a.cookie, "POST", order, "http://invalid.example")).status).toBe(403);
+    expect((await request("shop/animal", a.cookie, "POST", { ...order, playerId: "PLAYER_TWO" })).status).toBe(400);
+    expect((await request("shop/animal", a.cookie, "POST", { ...order, unitPrice: 1 })).error.code).toBe("PRICE_CHANGED");
+    expect((await request("shop/animal", a.cookie, "POST", animalOrder("toString"))).status).toBe(404);
+    expect((await request("shop/animal", b.cookie, "POST", order)).error.code).toBe("INSUFFICIENT_GOLD");
+    const equip = (who, styles) => request("shop/equip", who.cookie, "POST", styleOrder(styles));
+    const rabbit = { ...DEFAULT_CARD_STYLES, HEART: "RABBIT" };
+    expect((await equip(a, rabbit)).error.code).toBe("ANIMAL_NOT_OWNED");
+    expect((await request("shop/animal", a.cookie, "POST", order)).status).toBe(200);
+    expect((await equip(b, rabbit)).error.code).toBe("ANIMAL_NOT_OWNED");
+    for (const styles of [{ ...rabbit, DIAMOND: "UNKNOWN" }, { ...rabbit, OTHER: "RABBIT" }, { HEART: "RABBIT" }, []]) {
+        expect((await equip(a, styles)).error.code).toBe("INVALID_CARD_STYLES");
+    }
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 5, cosmetics: { ownedAnimals: ["RABBIT"], equippedCardStyles: DEFAULT_CARD_STYLES } });
+}, { repository: memoryRepository({ PLAYER_ONE: 20 }) }));
+
+it("장착은 다섯 문양을 한 번에 저장하고 다른 탭의 오래된 편집을 보호한다", () => withApi(async ({ request, join }) => {
+    const a = await join("PLAYER_ONE");
+    for (const animal of ["RABBIT", "KITTEN"]) expect((await request("shop/animal", a.cookie, "POST", animalOrder(animal))).status).toBe(200);
+    const rabbit = Object.fromEntries(STYLE_SLOTS.map((slot) => [slot, "RABBIT"]));
+    const mixed = { ...rabbit, HEART: "KITTEN", SPADE: "DEFAULT", NEGATIVE: "KITTEN" };
+    const order = styleOrder(rabbit);
+    const save = (value) => request("shop/equip", a.cookie, "POST", value);
+    expect((await save(order)).data.wallet.cosmetics.equippedCardStyles).toEqual(rabbit);
+    expect((await save({ ...order, styles: Object.fromEntries(Object.entries(rabbit).reverse()) })).status).toBe(200);
+    expect((await save({ ...order, styles: mixed })).error.code).toBe("TRANSACTION_CONFLICT");
+    const outcomes = await Promise.all([save(styleOrder(mixed, 1)), save(styleOrder(DEFAULT_CARD_STYLES, 1))]);
+    expect(outcomes.filter(({ success }) => success)).toHaveLength(1);
+    expect(outcomes.find(({ success }) => !success).error.code).toBe("STALE_CARD_STYLES");
+    const restored = await save(styleOrder(DEFAULT_CARD_STYLES, 2));
+    expect(restored.data.wallet).toMatchObject({ gold: 20, cosmetics: { ownedAnimals: ["RABBIT", "KITTEN"],
+        equippedCardStyles: DEFAULT_CARD_STYLES, styleVersion: 3 } });
+}, { repository: memoryRepository({ PLAYER_ONE: 50 }) }));
+
+it("응답 유실과 전체 초기화 뒤에도 거래 영수증, 장착과 소유권을 유지한다", () => withApi(async ({ request, join, command, repository }) => {
+    const a = await join("PLAYER_ONE");
+    const persist = repository.commit;
+    const order = animalOrder("KITTEN");
+    repository.commit = async (...args) => {
+        const committed = await persist(...args);
+        if (committed && args[4]?.transaction?.receipt.kind === "animal") throw new Error("response lost");
+        return committed;
+    };
+    expect((await request("shop/animal", a.cookie, "POST", order)).status).toBe(503);
+    repository.commit = persist;
+    const styles = { ...DEFAULT_CARD_STYLES, HEART: "KITTEN" };
+    const equip = await request("shop/equip", a.cookie, "POST", styleOrder(styles));
+    expect(equip.status).toBe(200);
+    const [reset] = await Promise.all([
+        command("settings/reset/all", a.cookie, a.data, { password: "test-room" }),
+        request("shop/animal", a.cookie, "POST", animalOrder("CHICK"))
+    ]);
+    expect(reset.status).toBe(200);
+    const recovered = await request("shop/animal", a.cookie, "POST", order);
+    expect(recovered.data.receipt.gold).toBe(25);
+    expect(recovered.data.wallet).toMatchObject({ gold: 10, specialAbilities: { nullify: 2 }, cosmetics: { ownedAnimals: ["KITTEN", "CHICK"], equippedCardStyles: styles } });
+    const current = (await request("room", a.cookie)).data;
+    await command("room/leave", a.cookie, current);
+    expect((await join("PLAYER_ONE")).data.cosmetics.equippedCardStyles).toEqual(styles);
+}, { repository: memoryRepository({ PLAYER_ONE: 40 }, { PLAYER_ONE: { specialAbilities: { nullify: 2 } } }) }));
+
+it("라운드 생성 때 장착을 확정하고 변경·재조회·정산에도 비공개 카드와 카드 규칙을 보존한다", () => withApi(async ({ request, start, command, advance }) => {
+    const { a, b, started } = await start();
+    const first = { ...DEFAULT_CARD_STYLES, SPADE: "RABBIT" };
+    const changed = { ...DEFAULT_CARD_STYLES, HEART: "KITTEN" };
+    expect(started.data.game.round.cardStyles.PLAYER_ONE).toEqual(first);
+    const offer = (await command("game/bet/propose", a.cookie, started.data, { amount: 100 })).data;
+    const dealt = (await command("game/bet/accept", b.cookie, offer)).data;
+    const concealed = dealt.game.round.hands.PLAYER_ONE[0];
+    expect(concealed.cards).toHaveLength(2);
+    for (const card of concealed.cards) expect(card).toEqual({ id: expect.any(String), isHidden: true });
+    for (const field of ["score", "bust", "natural", "soft"]) expect(concealed).not.toHaveProperty(field);
+    const own = (await request("game/state", a.cookie)).data;
+    expect(own.game.round.hands.PLAYER_ONE[0]).toMatchObject({ score: 20, cards: [{ rank: "K", suit: "♠" }, { rank: "Q", suit: "♠" }] });
+    expect((await request("shop/equip", a.cookie, "POST", styleOrder(changed))).status).toBe(200);
+    advance(31_000);
+    await request("room/heartbeat", a.cookie, "POST", {});
+    const rejoined = await request("room/heartbeat", b.cookie, "POST", {});
+    expect(rejoined.data.game.round.cardStyles.PLAYER_ONE).toEqual(first);
+    expect(rejoined.data.game.round.hands.PLAYER_ONE[0].cards).toEqual(concealed.cards);
+    const stood = (await command("game/action", a.cookie, rejoined.data, { action: "stand" })).data;
+    const settled = (await command("game/action", b.cookie, stood, { action: "stand" })).data;
+    expect(settled.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1300, 1], [1100, 0]]);
+    expect(settled.game.round.hands.PLAYER_ONE[0].cards.map(({ id }) => id)).toEqual(concealed.cards.map(({ id }) => id));
+    const history = (await request("statistics/history", a.cookie)).data;
+    expect(history.rows.find(({ playerId }) => playerId === a.data.id)).toMatchObject({ cardStyles: first, hands: [{ score: 20, result: "WIN", paid: 200 }] });
+    const agreed = (await command("game/next", a.cookie, settled)).data;
+    const next = (await command("game/next", b.cookie, agreed)).data;
+    expect(next.game.round.cardStyles.PLAYER_ONE).toEqual(changed);
+}, {
+    repository: memoryRepository({}, { PLAYER_ONE: { specialAbilities: {}, cosmetics: {
+        ownedAnimals: ["RABBIT", "KITTEN"], equippedCardStyles: { SPADE: "RABBIT" }
+    } } }),
+    deckFactory: () => ["K", "8", "Q", "9"].map((rank) => ({ rank, suit: "♠" })).reverse()
+}));
+
+it("승리 골드와 동물 구매가 경합해도 각각 한 번 반영된다", () => withApi(async ({ request, start, command, commandBody }) => {
+    const { a, b, started } = await start();
+    const proposed = (await command("game/bet/propose", a.cookie, started.data, { amount: 100 })).data;
+    const dealt = (await command("game/bet/accept", b.cookie, proposed)).data;
+    const stood = (await command("game/action", a.cookie, dealt, { action: "stand" })).data;
+    const order = animalOrder("HAMSTER");
+    const stand = commandBody(stood, { action: "stand" });
+    const results = await Promise.all([
+        request("shop/animal", a.cookie, "POST", order),
+        request("game/action", b.cookie, "POST", stand),
+        request("game/action", b.cookie, "POST", stand)
+    ]);
+    expect(results.every(({ success }) => success)).toBe(true);
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 1, chips: 1300, cosmetics: { ownedAnimals: ["HAMSTER"] } });
+    expect((await request("statistics/history", b.cookie)).data.rows).toHaveLength(2);
+}, {
+    repository: memoryRepository({ PLAYER_ONE: 15 }),
+    deckFactory: () => ["K", "8", "Q", "9"].map((rank) => ({ rank, suit: "♠" })).reverse()
+}));
+
+it("장착 저장 자체가 실패하면 골드와 기존 스타일을 보존하고 같은 요청을 재시도할 수 있다", () => withApi(async ({ repository, request, join }) => {
+    const a = await join("PLAYER_ONE");
+    await request("shop/animal", a.cookie, "POST", animalOrder("PUPPY"));
+    const commit = repository.commit;
+    repository.commit = async () => { throw new Error("unavailable"); };
+    const order = styleOrder({ ...DEFAULT_CARD_STYLES, HEART: "PUPPY", NEGATIVE: "PUPPY" });
+    expect((await request("shop/equip", a.cookie, "POST", order)).status).toBe(503);
+    repository.commit = commit;
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 5, cosmetics: { equippedCardStyles: DEFAULT_CARD_STYLES, styleVersion: 0 } });
+    expect((await request("shop/equip", a.cookie, "POST", order)).data.wallet).toMatchObject({ gold: 5, cosmetics: { equippedCardStyles: order.styles } });
+}, { repository: memoryRepository({ PLAYER_ONE: 20 }) }));
 
 it("안전 발동 예약은 상태 판정을 일찍 공개하지 않고 동시 최종 정산 및 구매 중에도 한 개만 반환한다", () => withApi(async ({ request, start, command, commandBody }) => {
     const { a, b, started } = await start();

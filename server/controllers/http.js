@@ -4,12 +4,16 @@ import { isChipAmount } from "../../shared/settings.js";
 import { IDS } from "../game/engine.js";
 import { redisRepository } from "../repositories/redis.js";
 import { createRoom } from "../services/room.js";
+import { cosmeticCatalog } from "../services/cosmetics.js";
 import { RoomError } from "../services/roomAuth.js";
 import { createShop, shopCatalog } from "../services/shop.js";
 
 const WEEK = 7 * 24 * 60 * 60;
 const isUuid = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
-const SHOP = { "GET shop/inventory": "inventory", "POST shop/purchase": "purchase", "POST shop/exchange": "exchange", "POST shop/rescue": "rescue" };
+const SHOP = {
+    "GET shop/inventory": "inventory", "POST shop/purchase": "purchase", "POST shop/exchange": "exchange", "POST shop/rescue": "rescue",
+    "POST shop/animal": "animal", "POST shop/equip": "equip"
+};
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
     "POST game/bet/propose": "propose", "POST game/bet/accept": "accept", "POST game/bet/cancel": "cancel", "POST game/action": "action",
@@ -78,6 +82,7 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
             const path = (url.pathname === "/api/index" ? url.searchParams.get("endpoint") || "" : url.pathname.slice(5)).replace(/^\/+|\/+$/g, "");
             const route = `${req.method} ${path}`;
             if (route === "GET shop/catalog") return send(200, { success: true, data: { products: shopCatalog() } });
+            if (route === "GET shop/cosmetics") return send(200, { success: true, data: { products: cosmeticCatalog() } });
             if (route === "GET auth/profiles") {
                 if (!storage && env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) storage = redisRepository(env);
                 const gold = await storage?.readGold().catch(() => null);

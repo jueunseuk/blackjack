@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { SPECIAL_ABILITIES } from "../../../shared/abilities.js";
+import { ANIMALS, animalCollection, CARD_STYLE_SLOTS } from "../../../shared/cosmetics.js";
 import { CHIP_ACCRUAL_INTERVAL, CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, CHIPS_PER_INTERVAL, CHIPS_PER_GOLD, EXCHANGE_TIERS, exchangeQuote, GOLD_EXCHANGE_PRESETS } from "../../../shared/economy.js";
 import { formatChips, GOLD_HELP } from "@/constants/app";
 import { GuideNote, GuideTable, Section } from "@/guide/GuideContent";
@@ -46,7 +47,12 @@ export const Shop = () => <>
         <p>{EXCHANGE_TIERS.filter(({ percent }) => percent > 0).map(({ min, percent }) => `${min}개 이상 +${percent}%`).join(" · ")}</p>
         <p>{rescueHelp}</p>
     </Section>
-    <GuideNote>내 보관함에서 구매한 스페셜 능력을 확인할 수 있으며, 꾸미기는 준비 중입니다. 거래 도중 연결이 끊기면 상점에서 같은 요청의 영수증을 다시 확인할 수 있습니다.</GuideNote>
+    <Section title={animalCollection.name}>
+        <p>꾸미기 상점에서 마음에 드는 동물을 {Object.values(ANIMALS)[0].price}골드에 개별 구매합니다. 동물 한 종을 영구 소장하면 {Object.keys(CARD_STYLE_SLOTS).length}가지 문양을 모두 해금합니다.</p>
+        <p>상품 미리보기에서 카드와 표정을 확인하고, 내 보관함에서 문양마다 무료로 장착합니다. 카드 디자인은 게임 결과나 배당에 영향을 주지 않습니다.</p>
+        <div><Button as={Link} to="/shop/cosmetics">아기 동물 둘러보기</Button></div>
+    </Section>
+    <GuideNote>거래 도중 연결이 끊기면 상점에서 같은 요청의 영수증을 다시 확인할 수 있습니다.</GuideNote>
     <div><Button as={Link} to="/shop" $primary>상점 열기</Button></div>
 </>;
 
@@ -54,6 +60,10 @@ export const Inventory = () => <>
     <p>내 보관함에는 프로필로 구매한 스페셜 능력과 수량이 표시됩니다. 능력은 게임 중 내 카드 조작 차례에 사용합니다.</p>
     <GuideNote>사용하지 않은 수량은 다음 라운드와 게임으로 이어집니다. 로그아웃, 기록 초기화와 전체 초기화 뒤에도 보유 수량과 골드는 유지됩니다.</GuideNote>
     <p>사용을 확정하면 보관함에서 한 개가 차감됩니다. 정상 정산에서 무효화나 강탈이 발동하지 않으면 해당 능력 한 개가 돌아옵니다.</p>
+    <Section title="문양별 카드 장착">
+        <p>꾸미기 탭에서 {Object.values(CARD_STYLE_SLOTS).map(({ label }) => label).join("·")}에 각각 스타일을 지정할 수 있습니다. 같은 동물을 여러 문양에 장착하거나 기본 스타일로 되돌릴 수 있습니다.</p>
+        <p>저장한 디자인은 다음 라운드부터 적용되며 상대방에게는 공개 카드에 표시됩니다. 전체 초기화 뒤에도 소장한 동물과 장착 설정을 보존합니다.</p>
+    </Section>
     <div><Button as={Link} to="/shop/inventory">내 보관함 열기</Button></div>
 </>;
 

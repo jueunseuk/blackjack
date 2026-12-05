@@ -2,6 +2,7 @@ import { useState } from "react";
 import styled, { css, keyframes } from "styled-components";
 
 import { ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { cardStyleSlot } from "../../../shared/cosmetics.js";
 import { score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { signedChips } from "@/components/game/ChipAmount";
@@ -58,7 +59,7 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                     ? "나머지 카드는 상대에게 공개로 지급됩니다." : "나머지 카드는 버려집니다."}</p>
                 <Cards role="group" aria-labelledby="choose-card-title">{choice.options.map((card, index) => <Candidate key={card.id}
                     type="button" disabled={disabled} aria-label={`${index + 1}번 ${describeCard(card)} 선택`} $animate={!instant} onClick={() => onChoose(card.id)}>
-                    <PlayingCard card={card} />
+                    <PlayingCard card={card} animal={round.cardStyles?.[me.id]?.[cardStyleSlot(card)]} />
                 </Candidate>)}</Cards>
             </> : <Muted role="status">{other.name}님이 카드 한 장을 고르고 있습니다.</Muted>}
         </Stack> : <>

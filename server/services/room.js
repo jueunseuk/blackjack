@@ -8,6 +8,7 @@ import { publicCard, publicEvents, publicSafeEffects, recordEvent } from "../gam
 import { usesLegacyHands } from "../game/legacyHands.js";
 import { roundTarget, SINGLE_HAND_RULES_VERSION, STRATEGY_RULES_VERSION } from "../game/roundRules.js";
 import { accrueChips, economyView } from "./economy.js";
+import { cosmeticsFor } from "./cosmetics.js";
 import { authenticate, demand, RoomError } from "./roomAuth.js";
 
 export const OFFLINE = 30_000;
@@ -83,6 +84,7 @@ const reconcile = (state, now) => {
 };
 
 const effectCards = (cards, event) => Object.fromEntries(Object.entries(cards).map(([owner, card]) => [owner, publicCard(card, false, event)]));
+const roundCardStyles = (inventories) => Object.fromEntries(IDS.map((id) => [id, cosmeticsFor(inventories[id]).equippedCardStyles]));
 
 const view = (state, id, names, now, gold, inventories) => {
     const { game } = state;
@@ -94,7 +96,7 @@ const view = (state, id, names, now, gold, inventories) => {
         : state.notice;
     return {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
-        specialAbilities: inventories[id].specialAbilities, economy: economyView(state, id),
+        specialAbilities: inventories[id].specialAbilities, cosmetics: cosmeticsFor(inventories[id]), economy: economyView(state, id),
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
             const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, perfectHands = 0, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips,
@@ -108,6 +110,7 @@ const view = (state, id, names, now, gold, inventories) => {
             round: { id: round.id, number: round.number, createdAt: round.createdAt, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
                 offer: round.offer, initialBet: round.initialBet, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id), targetScore, event: round.event ?? null,
+                ...(round.cardStyles && { cardStyles: round.cardStyles }),
                 ...(usesLegacyHands(round) && { individualBets: !!round.individualBets }),
                 ...(round.goldReward && { goldReward: round.goldReward }),
                 ...(round.erased && { erased: effectCards(round.erased, round.event) }),
@@ -182,6 +185,7 @@ const execute = (state, id, cmd, body, now, { deckFactory, randomStarter, random
             const round = newRound(1, now, undefined, randomStarter, { settings, inventories: normalItems, random: randomRound, specialAvailable });
             return { id: randomUUID(), settings, startedAt: now, inventories: normalItems, round };
         }, specialAvailable);
+        state.game.round.cardStyles = roundCardStyles(inventories);
     } else if (isReset(cmd)) {
         resetStatistics(state, cmd === "resetAll");
     } else if (cmd === "end") {
@@ -227,6 +231,7 @@ const execute = (state, id, cmd, body, now, { deckFactory, randomStarter, random
                 game.round = prepare(() => newRound(round.number + 1, now, round, randomStarter, {
                     settings: game.settings, inventories: game.inventories, random: randomRound, specialAvailable
                 }), specialAvailable);
+                game.round.cardStyles = roundCardStyles(inventories);
             }
         }
     }
@@ -261,7 +266,10 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             if (outcome?.history?.length && state.game.round.number === 1) {
                 for (const id of IDS) state.players[id].games = (state.players[id].games ?? 0) + 1;
             }
-            const entries = (outcome?.history ?? []).map((record) => ({ generation: state.historyGeneration, index: state.historyCount++, record }));
+            const entries = (outcome?.history ?? []).map((record) => {
+                const cardStyles = state.game.round.cardStyles?.[record.playerId];
+                return { generation: state.historyGeneration, index: state.historyCount++, record: cardStyles ? { ...record, cardStyles } : record };
+            });
             const reward = entries.length && state.game.round.goldReward ? { ...state.game.round.goldReward, roundId: state.game.round.id } : null;
             if (JSON.stringify(state) !== before) {
                 state.revision = (state.revision ?? 0) + 1;

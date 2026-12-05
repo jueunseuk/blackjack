@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import styled from "styled-components";
 
 import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { cardStyleSlot, DEFAULT_CARD_STYLE } from "../../shared/cosmetics.js";
 import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
+import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { BLACKJACK_TARGET, eventTitle, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { safeEffectText } from "@/game/roundMessages";
@@ -76,6 +78,11 @@ const History = ({ players, generation, historyCount }) => {
             </Muted>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
+            {row.cardStyles && Object.values(row.cardStyles).some((style) => style !== DEFAULT_CARD_STYLE) && <HistoricalCards>
+                <summary>당시 카드 디자인</summary>
+                {row.hands.map((hand, index) => <Cards key={index}>{hand.cards.map((card, cardIndex) =>
+                    <PlayingCard key={card.id ?? cardIndex} card={card} animal={row.cardStyles[cardStyleSlot(card)]} />)}</Cards>)}
+            </HistoricalCards>}
             {row.hands.map((hand, index) => Boolean(hand.luckyBonus) && <Muted as="small" key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
             {row.hands.map((hand, index) => (hand.precision || hand.insuranceRefund) && <Muted as="small" key={`effects-${index}`}>
                 {hand.precision ? `정밀 보정 ${signedChips(hand.precision)}점` : `패배 보험 +${formatChips(hand.insuranceRefund)}칩`}
@@ -97,3 +104,8 @@ const Comparisons = styled.table`
     [data-gold] { color: ${({ theme }) => theme.warning}; }
 `;
 const Record = styled.article`border-bottom: 1px solid ${({ theme }) => theme.border}; padding-bottom: 12px;`;
+const HistoricalCards = styled.details`
+    --card-width: 42px;
+    > summary { cursor: pointer; color: ${({ theme }) => theme.primary}; }
+    > div { justify-content: start; margin-block: 6px; }
+`;
