@@ -1,6 +1,6 @@
-import { RULES_VERSION } from "./roundRules.js";
+import { SINGLE_HAND_RULES_VERSION } from "./roundRules.js";
 
-export const usesLegacyHands = (round) => round.rulesVersion !== RULES_VERSION;
+export const usesLegacyHands = (round) => (round.rulesVersion ?? 0) < SINGLE_HAND_RULES_VERSION;
 
 export const legacyConfirmedBet = (round, id) => (round.hands[id] ?? []).reduce((sum, hand) => sum + hand.bet, 0);
 export const legacyCommonBetClosed = (round) => usesLegacyHands(round) && round.individualBets === true;

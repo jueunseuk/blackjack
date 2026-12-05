@@ -3,7 +3,8 @@ import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { CHIP_RESCUE_MIN, CHIPS_PER_INTERVAL } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
 import { ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
 import { breakpoint, Button, motion } from "@/styles/theme";
@@ -33,9 +34,12 @@ const glossary = (settings, round) => {
         ["2인 대결", "두 플레이어가 직접 승부하고 딜러는 카드 배분과 게임 진행을 담당합니다. 첫 라운드의 선행 플레이어를 무작위로 정하고 다음 라운드마다 교대합니다."],
         ["목표 점수 (Target Score)", targetHelp(round, settings)],
         ...(event ? [[eventTitle(event), eventHelp(event)]] : []),
-        ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."],
+        ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."
+            + (round.rulesVersion >= ABILITY_REWORK_VERSION ? " RANDOM 표시는 대상이나 뽑을 카드가 서버에서 결정된다는 뜻입니다." : "")],
         ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 특수 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
+        ...(round.rulesVersion >= ABILITY_REWORK_VERSION ? [["안전 발동", "무효화와 강탈은 대상으로 예약한 뒤 정상 정산에서 판정합니다. 조건을 충족하지 못하면 보관함으로 돌려줍니다. 폴드나 취소 시 소모는 유지됩니다."]] : []),
         ["골드 코인", GOLD_HELP],
+        ["칩 충전", `무료 칩은 접속과 무관하게 한 시간에 ${CHIPS_PER_INTERVAL}칩 적립됩니다. 골드를 교환할 수 있고, 라운드 정산 뒤 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 파산 구제를 신청할 수 있습니다.`],
         ["비공개 카드", "처음 받은 두 장과 전체 점수는 본인만 볼 수 있어요. 히트로 받은 카드는 두 사람에게 보여요. 정산할 때 처음 두 장과 최종 점수를 공개합니다."],
         ["초기 베팅", `두 사람은 ${formatChips(settings.min)}~${formatChips(settings.max)}칩 사이의 같은 금액에 합의합니다. 상대 제안을 수락하거나 더 높은 금액을 제안하세요. 수락하면 양쪽 잔액에서 차감하고 카드를 나눕니다.`],
         ["마이너스 카드", `-1, -2, -3 카드는 각각 덱당 ${NEGATIVE_CARD_RANGE.min}~${NEGATIVE_CARD_RANGE.max}장으로 설정할 수 있어요. 이번 게임의 한 덱은 마이너스 카드 ${negative}장을 포함해 총 ${total}장이에요. 목표를 넘은 상태에서도 히트를 선택할 수 있습니다.`],
@@ -61,7 +65,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     const [lastDetail, setLastDetail] = useState("all");
     const visibleDetail = detail ?? lastDetail;
     const { action, ability, rule, reason } = visibleDetail;
-    const card = ability && ABILITY_CATALOG[ability];
+    const card = ability && abilityDefinition(ability, round.rulesVersion);
     const ruleDetails = {
         target: ["목표 점수", targetHelp(round, settings)],
         event: round.event ? [eventTitle(round.event), eventHelp(round.event)] : ["랜덤 이벤트", "이번 라운드에 적용된 이벤트가 없습니다."],
@@ -105,7 +109,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
             {explanation ? <>
                 {explanation[2] && <p><strong>{explanation[2]}</strong></p>}
                 <p>{explanation[1]}</p>
-                {card && <><p>{card.condition}</p><p>카드의 × 숫자는 보유 수량입니다. 희귀도는 카드 분류를 나타냅니다.</p></>}
+                {card && <><p>{card.condition}</p>{card.safe && <p>발동 여부는 정산 결과에 표시됩니다. 폴드와 게임 취소 시에는 예약 수량이 소모됩니다.</p>}</>}
                 {reason && <Reason><strong>사용할 수 없는 이유</strong><p>{reason}</p></Reason>}
                 <div><Button as={Link} to={`/guide/${article}`}>게임 가이드에서 보기</Button></div>
             </> : <Definitions $settings={visibleDetail === "settings"}>

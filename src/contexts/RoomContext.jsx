@@ -20,13 +20,9 @@ export const RoomProvider = ({ children }) => {
     const accept = useCallback((data) => {
         const previous = current.current;
         if (data?.unchanged || (data && previous && (data.revision < previous.revision || (data.revision === previous.revision && data.observedAt < previous.observedAt)))) return;
-        current.current = data;
-        if (data && previous && data.version === previous.version && data.id === previous.id
-            && data.game?.reconnectUntil === previous.game?.reconnectUntil
-            && JSON.stringify(data.specialAbilities) === JSON.stringify(previous.specialAbilities)
-            && data.players.every((player, index) => player.connected === previous.players[index].connected
-                && player.name === previous.players[index].name && player.gold === previous.players[index].gold)) return;
-        setRoom(data);
+        const snapshot = data ? { ...data, observedTick: performance.now() } : null;
+        current.current = snapshot;
+        setRoom(snapshot);
     }, []);
 
     useEffect(() => {
@@ -140,7 +136,7 @@ export const RoomProvider = ({ children }) => {
         setStatus(path.endsWith("/leave") ? "guest" : "online");
     }, onError);
 
-    const syncRoom = async () => {
+    const syncRoom = useCallback(async () => {
         const generation = epoch.current;
         try {
             const data = await api("room");
@@ -148,7 +144,7 @@ export const RoomProvider = ({ children }) => {
         } catch {
             if (generation === epoch.current) wake.current?.();
         }
-    };
+    }, [accept]);
 
     return <RoomContext.Provider value={{ room, status, error, busy, join, command, syncRoom, setError }}>{children}</RoomContext.Provider>;
 };

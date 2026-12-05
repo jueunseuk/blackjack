@@ -70,16 +70,18 @@ export const redisRepository = (env) => {
             return { before, gold: balances(fields), inventories: inventories(fields.slice(IDS.length, IDS.length * 2)), receipt };
         },
         readGold: async () => balances(await readFields(...balanceFields)),
-        commit: async (before, after, entries, reward, assets) => {
+        commit: async (before, after, entries, reward, { inventories: updates = [], transaction } = {}) => {
             const fields = ["state", after, ...entries.flatMap(({ generation, index, record }) => [historyField(generation, index), JSON.stringify(record)])];
-            let purchaseReceipt = "";
-            if (assets) fields.push(inventoryField(assets.id), JSON.stringify(assets.inventory));
-            if (assets?.receipt) {
-                const { id, gold, receipt } = assets;
-                purchaseReceipt = receiptField({ id, requestId: receipt.requestId });
-                fields.push(balanceField(id), String(gold), purchaseReceipt, JSON.stringify(receipt), `shop:purchase:${id}:${receipt.requestId}`, JSON.stringify({ productId: receipt.productId, quantity: receipt.quantity, total: receipt.total, time: receipt.time }));
+            let transactionReceipt = "";
+            for (const { id, inventory } of updates) fields.push(inventoryField(id), JSON.stringify(inventory));
+            if (transaction) {
+                const { id, gold, receipt } = transaction;
+                transactionReceipt = receiptField({ id, requestId: receipt.requestId });
+                if (gold !== undefined) fields.push(balanceField(id), String(gold));
+                const { kind = "purchase", productId, quantity, total, chips, time } = receipt;
+                fields.push(transactionReceipt, JSON.stringify(receipt), `shop:${kind}:${id}:${receipt.requestId}`, JSON.stringify({ productId, quantity, total, chips, time }));
             }
-            const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, purchaseReceipt, ...fields];
+            const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, transactionReceipt, ...fields];
             const status = Number(await redis.eval(COMMIT, [key], args));
             if (status < 0) throw new Error("GOLD_SETTLEMENT_CONFLICT");
             return status === 1;

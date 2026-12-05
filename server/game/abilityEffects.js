@@ -18,7 +18,7 @@ const replaceLast = (round, hand, card) => {
 const eraseTargets = (opponents) => opponents.flatMap((target) => target.hand.cards.length > 2
     ? target.hand.cards.filter((card) => !card.initial).map((card) => ({ target, card })) : []);
 
-export const normalEffects = {
+export const legacyNormalEffects = {
     undo: {
         availability: ({ own: { hand } }) => {
             if (!lastPublic(hand)) return { reason: missingLast };
@@ -109,10 +109,75 @@ export const normalEffects = {
             const targets = eraseTargets(opponents);
             const selected = prepare(() => targets[random(targets.length)].card.id);
             const { target, card } = targets.find((candidate) => candidate.card.id === selected);
-            target.hand.cards.splice(target.hand.cards.indexOf(card), 1);
-            if (!card.copy) round.discard.push(card);
+            discardCard(round, target.hand, card);
             (round.erased ??= {})[own.id] = card;
-            return { affected: [target], removedCard: card, targetIds: targets.map((entry) => entry.card.id) };
+            return { affected: [target], removedCard: card, targetIds: targets.map((entry) => entry.card.id), selectedIds: [card.id] };
         }
     }
+};
+
+export const publicCards = (hand) => hand.cards.filter((card) => !card.initial);
+const realPublicCards = (hand) => publicCards(hand).filter((card) => !card.copy);
+export const discardCard = (round, hand, card) => {
+    hand.cards.splice(hand.cards.indexOf(card), 1);
+    if (!card.copy) round.discard.push(card);
+};
+export const appendCard = (hand, card) => {
+    hand.cards.push(card);
+    hand.extraDrawn = true;
+};
+
+const pickTargets = (pools, apply, reason) => ({
+    availability: (context) => {
+        const candidates = pools(context);
+        return candidates.every((group) => group.length)
+            ? { targetIds: candidates.flat().map(({ id }) => id) } : { reason };
+    },
+    apply: (context, _body, { random, prepare }) => {
+        const candidates = pools(context);
+        const selectedIds = prepare(() => candidates.map((group) => group[random(group.length)].id));
+        const targets = selectedIds.map((id, index) => candidates[index].find((card) => card.id === id));
+        return { ...apply(context, targets), targetIds: candidates.flat().map(({ id }) => id), selectedIds };
+    }
+});
+
+const receivingCards = ({ round, opponents }) => hasCardRoom(round, opponents[0].hand);
+
+export const normalEffects = {
+    ...legacyNormalEffects,
+    undo: pickTargets(({ own: { hand } }) => [hand.cards.length > 2 ? publicCards(hand) : []], ({ round, own }, [card]) => {
+        discardCard(round, own.hand, card);
+        return { affected: [own], removedCard: card };
+    }, "내 공개 카드를 제거한 뒤 두 장 이상 남아야 합니다."),
+    choice: {
+        ...legacyNormalEffects.choice,
+        availability: (context) => receivingCards(context) ? legacyNormalEffects.choice.availability(context)
+            : { reason: "상대 핸드에 카드를 추가할 수 없습니다." }
+    },
+    reverse: pickTargets(({ own }) => [publicCards(own.hand).filter(({ rank, nullified }) => rank !== "A" && !nullified)], ({ own }, [card]) => {
+        own.hand.cards[own.hand.cards.indexOf(card)] = { ...card, reversed: !card.reversed };
+        return { affected: [own] };
+    }, "부호를 반전할 수 있는 공개 카드가 없습니다."),
+    swap: pickTargets(({ own, opponents }) => [realPublicCards(own.hand), realPublicCards(opponents[0].hand)], (context, [give, take]) =>
+        legacyNormalEffects.swap.apply(context, { cardId: give.id, otherCardId: take.id }), "양쪽에 교환할 수 있는 실제 공개 카드가 필요합니다."),
+    copy: pickTargets(({ round, own }) => [hasCardRoom(round, own.hand) ? realPublicCards(own.hand) : []], (context, [original]) =>
+        legacyNormalEffects.copy.apply(context, { cardId: original.id }), "실제 공개 카드와 카드를 추가할 자리가 필요합니다."),
+    forcedDraw: {
+        availability: (context) => {
+            if (!context.round.deck.length) return { reason: "덱에 새 카드가 남아 있지 않습니다." };
+            return receivingCards(context) ? {} : { reason: "상대 핸드에 카드를 추가할 수 없습니다." };
+        },
+        apply: ({ round, opponents: [other] }) => {
+            appendCard(other.hand, drawCard(round));
+            return { affected: [other] };
+        }
+    },
+    donate: pickTargets((context) => {
+        const { hand } = context.own;
+        return [hand.cards.length > 2 && receivingCards(context) ? realPublicCards(hand) : []];
+    }, ({ own, opponents: [other] }, [card]) => {
+        own.hand.cards.splice(own.hand.cards.indexOf(card), 1);
+        appendCard(other.hand, card);
+        return { affected: [own, other] };
+    }, "내 실제 공개 카드를 넘긴 뒤 두 장 이상 남아야 하며 상대 핸드에 자리가 필요합니다.")
 };

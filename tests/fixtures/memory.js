@@ -14,10 +14,10 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
         readSnapshot: async (lookup) => ({ before: current, gold: { ...gold }, inventories: structuredClone(inventories),
             receipt: lookup ? structuredClone(receipts.get(`${lookup.id}:${lookup.requestId}`) ?? null) : null }),
         readGold: async () => ({ ...gold }),
-        commit: async (before, after, entries, reward, assets) => {
+        commit: async (before, after, entries, reward, { inventories: updates = [], transaction } = {}) => {
             if (current !== before) return false;
             if (reward && paid.has(reward.roundId)) throw new Error("GOLD_SETTLEMENT_CONFLICT");
-            const receiptKey = assets?.receipt && `${assets.id}:${assets.receipt.requestId}`;
+            const receiptKey = transaction && `${transaction.id}:${transaction.receipt.requestId}`;
             if (receiptKey && receipts.has(receiptKey)) return false;
             current = after;
             for (const { generation = 0, index, record } of entries) results.set(`${generation}:${index}`, record);
@@ -25,11 +25,11 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
                 gold[reward.playerId] += reward.amount;
                 paid.add(reward.roundId);
             }
-            if (assets) inventories[assets.id] = structuredClone(assets.inventory);
+            for (const { id, inventory } of updates) inventories[id] = structuredClone(inventory);
             if (receiptKey) {
-                gold[assets.id] = assets.gold;
-                receipts.set(receiptKey, structuredClone(assets.receipt));
-                purchases.set(receiptKey, assets.receipt.time);
+                if (transaction.gold !== undefined) gold[transaction.id] = transaction.gold;
+                receipts.set(receiptKey, structuredClone(transaction.receipt));
+                purchases.set(receiptKey, transaction.receipt.time);
             }
             return true;
         },

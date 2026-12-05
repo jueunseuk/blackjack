@@ -4,23 +4,28 @@ import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import styled from "styled-components";
 
 import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
 import { api, errorText, newRequestId } from "@/apis/client";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { GoldAmount } from "@/components/game/GoldAmount";
 import { HelpButton } from "@/components/game/HelpButton";
 import { InfoDialog } from "@/components/InfoDialog";
+import { ChipShop, ExchangeDetails } from "@/components/shop/ChipShop";
 import { formatChips, GOLD_HELP } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { Button, Input, motion, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";
 
 const storeCategories = {
     "special-abilities": { name: "스페셜 능력", icon: Sparkles },
-    inventory: { name: "내 보관함", icon: Archive },
     cosmetics: { name: "꾸미기", icon: Layers },
-    chips: { name: "칩 충전", icon: CircleDollarSign }
+    chips: { name: "칩 충전", icon: CircleDollarSign },
+    inventory: { name: "내 보관함", icon: Archive }
 };
+const salesTabs = Object.entries(storeCategories).filter(([slug]) => slug !== "inventory");
 const salesPath = "/shop/special-abilities";
+const inventoryTotal = (wallet) => Object.values(wallet.specialAbilities)
+    .reduce((total, count) => total + BigInt(count), 0n).toLocaleString("ko-KR");
 const pendingKey = (id) => `blackjack:pending-purchase:${id}`;
 const getPending = (id) => {
     try {
@@ -62,18 +67,12 @@ const Inventory = ({ wallet, onInfo }) => {
     if (!wallet) return <Muted>입장하면 내 보관함을 확인할 수 있습니다.</Muted>;
     const items = Object.entries(wallet.specialAbilities).filter(([id, count]) => Object.hasOwn(ABILITY_CATALOG, id) && count > 0);
     return <>
-        <Muted>내 카드 조작 차례에 라운드당 한 개를 사용합니다.</Muted>
+        <Muted>내 카드 차례에 라운드당 한 개를 사용합니다.</Muted>
         {items.length > 0 ? <CardGrid>{items.map(([id, count]) => <AbilityCard key={id} type={id} count={count} onInfo={onInfo} />)}</CardGrid>
             : <Muted role="status">보유한 스페셜 능력이 없습니다.</Muted>}
         <div><Button as={Link} to={salesPath}>스페셜 능력 상점</Button></div>
     </>;
 };
-
-const Placeholder = ({ category }) => <Stack>
-    <h2>{storeCategories[category].name} 준비 중</h2>
-    {category === "cosmetics" ? <Muted>카드 앞면·뒷면, 테이블, 프로필, 이펙트를 준비하고 있습니다.</Muted>
-        : <Muted>게임 골드와 칩을 교환하는 기능을 준비하고 있습니다.</Muted>}
-</Stack>;
 
 const Store = ({ category, room, status, syncRoom }) => {
     const id = room?.id;
@@ -89,10 +88,13 @@ const Store = ({ category, room, status, syncRoom }) => {
     const inFlight = useRef(false);
     const [pending, setPending] = useState(() => getPending(id));
     const me = room?.players.find((player) => player.id === id);
-    const wallet = me && (freshWallet?.revision >= room.revision ? freshWallet
-        : { id, name: me.name, gold: me.gold, specialAbilities: room.specialAbilities ?? {} });
+    const wallet = me && (freshWallet?.revision > room.revision ? freshWallet
+        : { id, name: me.name, gold: me.gold, chips: me.chips, specialAbilities: room.specialAbilities ?? {},
+            economy: room.economy, observedAt: room.observedAt, observedTick: room.observedTick });
     const recovering = pending && confirmation?.requestId === pending.requestId;
+    const kind = confirmation?.kind ?? "purchase";
     const product = confirmation && ABILITY_CATALOG[confirmation.productId];
+    const quote = kind === "exchange" ? exchangeQuote(confirmation.quantity) : null;
 
     useEffect(() => {
         const controller = new AbortController();
@@ -113,30 +115,33 @@ const Store = ({ category, room, status, syncRoom }) => {
         setConfirmation(order);
     };
     const remember = (order) => { savePending(id, order); setPending(order); };
-    const handlePurchase = async () => {
+    const handleTransaction = async () => {
         if (!id || inFlight.current) return false;
         inFlight.current = true;
         setBusy(true);
         setProblem("");
         const order = pending ?? { ...confirmation, requestId: newRequestId() };
         if (!pending) remember(order);
+        const { kind: endpoint = "purchase", ...body } = order;
         try {
-            const { receipt, wallet: updated } = await api("shop/purchase", { method: "POST", body: order });
+            const { receipt, wallet: updated } = await api(`shop/${endpoint}`, { method: "POST", body });
             remember(null);
-            setFreshWallet(updated);
+            setFreshWallet({ ...updated, observedTick: performance.now() });
             setConfirmation(null);
-            setToast(`${ABILITY_CATALOG[receipt.productId].name} ${formatChips(receipt.quantity)}개 구매 완료`);
+            setToast(endpoint === "purchase" ? `${ABILITY_CATALOG[receipt.productId].name} ${formatChips(receipt.quantity)}개 구매 완료`
+                : `${endpoint === "exchange" ? "교환 완료" : "파산 구제 완료"} · +${formatChips(receipt.chips)}칩`);
             await syncRoom();
             return true;
         } catch (error) {
             const unsure = !error.code || error.status >= 500 || error.code === "UNAUTHORIZED";
-            setProblem(unsure ? "결제 결과를 확인하지 못했습니다. 같은 요청의 결과를 다시 확인할 수 있습니다." : errorText(error));
+            setProblem(unsure ? "거래 결과를 확인하지 못했습니다. 같은 요청의 결과를 다시 확인할 수 있습니다." : errorText(error));
             if (!unsure) remember(null);
             else setConfirmation(order);
             if (error.code === "PRICE_CHANGED") {
                 setConfirmation(null);
                 handleRefresh();
             }
+            if (!unsure) await syncRoom();
             return false;
         } finally {
             inFlight.current = false;
@@ -144,11 +149,14 @@ const Store = ({ category, room, status, syncRoom }) => {
         }
     };
 
-    const total = confirmation ? confirmation.quantity * confirmation.unitPrice : 0;
-    const blocked = wallet && !pending && total > wallet.gold ? "구매에 필요한 골드가 부족합니다." : "";
+    const total = product ? confirmation.quantity * confirmation.unitPrice : quote?.quantity ?? 0;
+    const blocked = wallet && !recovering && total > wallet.gold ? "필요한 골드가 부족합니다."
+        : wallet && !recovering && kind === "rescue" && !wallet.economy?.rescueEligible ? "현재 파산 구제 조건을 충족하지 않습니다." : "";
+    const transactionTitle = product ? `${product.name} 구매` : quote ? `골드 ${formatChips(quote.quantity)}개 교환` : "파산 구제 신청";
+    const transactionLabel = product ? "구매 확정" : quote ? "교환하기" : "신청 확정";
     return <Stack>
         <ShopHead>
-            <Stack><h1>상점</h1><Muted>골드 코인으로 스페셜 능력을 구매해 게임에 가져가세요.</Muted></Stack>
+            <h1>상점</h1>
             <Stack aria-label="상점 지갑">
                 {wallet ? <><strong>{wallet.name}</strong><GoldAmount value={wallet.gold} onHelp={() => setInfo("gold")} /></>
                     : status === "loading" ? <Muted>프로필을 확인하는 중…</Muted>
@@ -157,10 +165,14 @@ const Store = ({ category, room, status, syncRoom }) => {
             </Stack>
         </ShopHead>
         <CategoryNav aria-label="상점 카테고리">
-            {Object.entries(storeCategories).map(([slug, { name, icon: Icon }]) =>
-                <NavLink to={`/shop/${slug}`} end key={slug}><Icon size={17} aria-hidden="true" />{name}</NavLink>)}
+            <SalesTabs>{salesTabs.map(([slug, { name, icon: Icon }]) =>
+                <NavLink to={`/shop/${slug}`} end key={slug}><Icon size={17} aria-hidden="true" />{name}</NavLink>)}</SalesTabs>
+            <InventoryTab to="/shop/inventory" end aria-label="내 보관함" aria-describedby={wallet ? "inventory-total" : undefined}>
+                <Archive size={17} aria-hidden="true" />내 보관함
+                {wallet && <InventoryCount id="inventory-total">{inventoryTotal(wallet)}개</InventoryCount>}
+            </InventoryTab>
         </CategoryNav>
-        {pending && <Row><Notice role="status">확인할 구매가 있습니다.</Notice><Button disabled={busy} onClick={() => handleOpen(pending)}>구매 결과 확인</Button></Row>}
+        {pending && <Row><Notice role="status">확인할 거래가 있습니다.</Notice><Button disabled={busy} onClick={() => handleOpen(pending)}>{(pending.kind ?? "purchase") === "purchase" ? "구매 결과 확인" : "거래 결과 확인"}</Button></Row>}
         {toast && <Notice role="status">{toast}</Notice>}
         {problem && !confirmation && <Notice role="alert">{problem}</Notice>}
         {category === "special-abilities" && <Stack>
@@ -170,13 +182,18 @@ const Store = ({ category, room, status, syncRoom }) => {
                     : <Muted role="status">상품을 불러오는 중…</Muted>}
         </Stack>}
         {category === "inventory" && <Panel><Stack><h2>내 보관함</h2><Inventory wallet={wallet} onInfo={handleInfo} /></Stack></Panel>}
-        {["cosmetics", "chips"].includes(category) && <Panel><Placeholder category={category} /></Panel>}
-        {confirmation && product && wallet && <ConfirmModal title={recovering ? "구매 결과를 확인할까요?" : `${product.name} 구매`}
-            confirmationLabel={recovering ? "결과 확인" : "구매 확정"} busy={busy} blocked={blocked} error={problem}
-            onConfirm={handlePurchase} onDismiss={() => setConfirmation(null)}>
-            <p>수량 {formatChips(confirmation.quantity)}개 · 개당 {formatChips(confirmation.unitPrice)} 골드</p>
-            <p><strong>총 결제 {formatChips(total)} 골드</strong></p>
-            {!recovering && <p>현재 {formatChips(wallet.gold)} 골드 · 구매 후 {formatChips(wallet.gold - total)} 골드 예상</p>}
+        {category === "cosmetics" && <Panel><Stack><h2>꾸미기 준비 중</h2><Muted>카드 앞면·뒷면, 테이블, 프로필, 이펙트를 준비하고 있습니다.</Muted></Stack></Panel>}
+        {category === "chips" && <ChipShop wallet={wallet} disabled={busy || !!pending || status !== "online"} onOpen={handleOpen} onRefresh={syncRoom} />}
+        {confirmation && wallet && <ConfirmModal title={recovering ? `${product ? "구매" : "거래"} 결과를 확인할까요?` : transactionTitle}
+            confirmationLabel={recovering ? "결과 확인" : transactionLabel} busy={busy} blocked={blocked} error={problem}
+            onConfirm={handleTransaction} onDismiss={() => setConfirmation(null)}>
+            {product ? <>
+                <p>수량 {formatChips(confirmation.quantity)}개 · 개당 {formatChips(confirmation.unitPrice)} 골드</p>
+                <p><strong>총 결제 {formatChips(total)} 골드</strong></p>
+                {!recovering && <p>현재 {formatChips(wallet.gold)} 골드 · 구매 후 {formatChips(wallet.gold - total)} 골드 예상</p>}
+            </> : recovering ? <p>같은 요청으로 저장된 거래 결과를 확인합니다.</p>
+                : quote ? <><ExchangeDetails quote={quote} wallet={wallet} /><Muted as="small">최종 잔액은 실제 교환 시점의 서버 응답을 따릅니다.</Muted></>
+                    : <p>보유 칩을 {formatChips(CHIP_RESCUE_TARGET)}칩까지 채웁니다. 골드 코인은 유지됩니다.</p>}
         </ConfirmModal>}
         {info && <InfoDialog title={info === "gold" ? "골드 코인" : info === "shop" ? "구매 도움말" : `${ABILITY_CATALOG[info].name} 도움말`} onDismiss={() => setInfo(null)}>
             {info === "gold" ? <p>{GOLD_HELP}</p> : info === "shop"
@@ -201,10 +218,16 @@ const ShopHead = styled(Panel)`
     a:not(:only-child) { color: ${({ theme }) => theme.primary}; }
 `;
 const CategoryNav = styled.nav`
-    display: flex; gap: 6px; flex-wrap: wrap;
+    display: flex; justify-content: space-between; align-items: start; gap: 6px 12px; flex-wrap: wrap;
     a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 10px; border-radius: 8px;
         border: 1px solid ${({ theme }) => theme.border}; color: ${({ theme }) => theme.muted}; }
     a[aria-current="page"] { background: ${({ theme }) => theme.raised}; border-color: ${({ theme }) => theme.primary}; color: ${({ theme }) => theme.text}; }
+`;
+const SalesTabs = styled.div`display: flex; flex-wrap: wrap; gap: 6px;`;
+const InventoryTab = styled(NavLink)`margin-inline-start: auto;`;
+const InventoryCount = styled.small`
+    padding-inline: 5px; border-radius: 4px; background: ${({ theme }) => theme.raised}; color: ${({ theme }) => theme.primary};
+    font-size: .75rem; font-variant-numeric: tabular-nums;
 `;
 const CardGrid = styled.div`
     display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); gap: 14px; align-items: stretch;

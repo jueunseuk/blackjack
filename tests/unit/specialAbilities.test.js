@@ -1,21 +1,23 @@
 import { expect, it } from "vitest";
 
 import { abilityView, chooseCard, useAbility } from "../../server/game/abilities.js";
-import { act, actionsFor, deal, newRound, publicHands } from "../../server/game/engine.js";
+import { act, actionsFor, deal, newRound, publicHands, RULES_VERSION } from "../../server/game/engine.js";
 import { publicEvents } from "../../server/game/events.js";
-import { eventCandidates, scoreHand } from "../../server/game/roundRules.js";
+import { eventCandidates, scoreHand, SINGLE_HAND_RULES_VERSION } from "../../server/game/roundRules.js";
 import { specialRefund } from "../../server/game/specialEffects.js";
 import { PRECISION_VALUES } from "../../shared/abilities.js";
 import { GAME_DEFAULTS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 
 const [one, two] = ["PLAYER_ONE", "PLAYER_TWO"];
 const targets = Array.from({ length: TARGET_SCORE_RANGE.max - TARGET_SCORE_RANGE.min + 1 }, (_, index) => TARGET_SCORE_RANGE.min + index);
-const fixture = (ranks, { a = [], b = [], event = null, target = 21, enabled = true } = {}) => {
+const fixture = (ranks, { a = [], b = [], event = null, target = 21, enabled = true, rulesVersion = SINGLE_HAND_RULES_VERSION } = {}) => {
     const settings = { ...GAME_DEFAULTS, eventChance: 0, abilities: enabled };
     const inventories = Object.fromEntries([[one, a], [two, b]].map(([id, types]) => [id, types.map((type) => ({ id: id + type, type }))]));
-    const assets = Object.fromEntries([one, two].map((id) => [id, { specialAbilities: { precision: 2, nullify: 2, insurance: 2 } }]));
+    const assets = Object.fromEntries([one, two].map((id) => [id, {
+        specialAbilities: { precision: 2, nullify: 2, insurance: 2, ...(rulesVersion === RULES_VERSION && { steal: 2, surgicalRemoval: 2 }) }
+    }]));
     const round = newRound(1, 0, undefined, () => 0, { settings, inventories, random: () => target - 15 });
-    Object.assign(round, { event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
+    Object.assign(round, { rulesVersion, event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
     const players = Object.fromEntries([one, two].map((id) => [id, {
         chips: 1000, peak: 1000, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, busts: 0, wagered: 0, profit: 0
     }]));
@@ -27,7 +29,7 @@ const fixture = (ranks, { a = [], b = [], event = null, target = 21, enabled = t
         return act(state, id, name, round.events.length, amount);
     };
     const special = (id, specialId, input) => useAbility(game, id, { specialId, ...input }, round.events.length, { inventory: assets[id] });
-    const normal = (id, type, input) => useAbility(game, id, { abilityId: id + type, ...input }, round.events.length);
+    const normal = (id, type, input, options) => useAbility(game, id, { abilityId: id + type, ...input }, round.events.length, options);
     return { game, state, round, action, normal, special, assets };
 };
 
@@ -227,3 +229,191 @@ it("폴드에는 보험을 적용하지 않고 미수락 차액은 제안자에�
 it.each([["LOSE", 50], ["BUST", 50], ["WIN", 0], ["PUSH", 0], ["BLACKJACK", 0], ["FOLD_WIN", 0], ["FOLD_LOSS", 0]])(
     "확정 베팅 101칩인 %s 결과의 보험은 %i칩이다", (result, amount) => expect(specialRefund("insurance", result, 101)).toBe(amount)
 );
+
+it.each(targets)("새 규칙 목표 %i에서 무효화는 숨은 카드나 판정 없이 대기하고 상대가 약해지면 0점으로 확정한다", (target) => {
+    const { round, special, action, assets } = fixture(["7", "5", "5", "6", "2"], { target, rulesVersion: RULES_VERSION });
+    action(one, "hit");
+    action(one, "stand");
+    const [other] = round.hands[one];
+    const id = other.cards.at(-1).id;
+    expect(special(two, "nullify", { otherCardId: other.cards[0].id })).toMatch(/공개 카드/);
+    expect(special(two, "nullify", { otherCardId: id })).toBeNull();
+    expect(assets[two].specialAbilities.nullify).toBe(1);
+    expect(round.safeEffects).toEqual([{ playerId: two, targetId: one, type: "nullify", cardId: id }]);
+    expect(publicHands(round, one, two)[0]).not.toHaveProperty("score");
+    expect(publicHands(round, one, two)[0].cards.at(-1)).not.toHaveProperty("nullified");
+    expect(publicEvents(round, two).at(-1)).toMatchObject({ pending: true, changes: [] });
+    const [a, b] = action(two, "stand");
+    expect(a.hands[0]).toMatchObject({ score: 12, result: "WIN" });
+    expect(a.hands[0].cards.at(-1)).toMatchObject({ id, rank: "2", points: 0, nullified: true });
+    expect(b.safeEffects[0]).toMatchObject({ status: "applied", cardId: id });
+});
+
+it.each([
+    [["K", "5", "Q", "8", "4"], "4", "BUST"],
+    [["K", "5", "Q", "8", "8", "4"], "4", "BUST"],
+    [["8", "5", "7", "8", "-3"], "-3", "LOSE"]
+])("상대가 강해지거나 강도가 그대로이면 무효화를 반환 대상으로 기록한다", (ranks, rank, result) => {
+    const { round, action, special } = fixture(ranks, { rulesVersion: RULES_VERSION });
+    for (let index = 4; index < ranks.length; index++) action(one, "hit");
+    action(one, "stand");
+    const target = round.hands[one][0].cards.at(-1);
+    expect(target.rank).toBe(rank);
+    expect(special(two, "nullify", { otherCardId: target.id })).toBeNull();
+    const [a, b] = action(two, "stand");
+    expect(a.hands[0].result).toBe(result);
+    expect(a.hands[0].cards.at(-1)).not.toHaveProperty("nullified");
+    expect(b.safeEffects[0]).toMatchObject({ status: "returned", cardId: target.id });
+});
+
+it("새 선택은 대기 동안에만 후보를 숨기고 두 카드를 나눈 뒤 상대 버스트와 카드 턴을 정확히 유지한다", () => {
+    const { game, action, normal } = fixture(["K", "8", "Q", "9", "4", "3"], {
+        b: ["choice"], rulesVersion: RULES_VERSION
+    });
+    action(one, "stand");
+    expect(normal(two, "choice")).toBeNull();
+    const { options } = abilityView(game, two, false).choice;
+    expect(abilityView(game, one, false).choice).toEqual({ playerId: two });
+    const restored = structuredClone(game);
+    expect(chooseCard(restored, two, options[0].id, 0)).toBeNull();
+    expect(restored.round.hands[one][0]).toMatchObject({ done: true, bust: true, extraDrawn: true });
+    expect(restored.round.hands[one][0].cards.at(-1).id).toBe(options[1].id);
+    expect(restored.round.hands[two][0].cards.at(-1).id).toBe(options[0].id);
+    expect(restored.round.turn).toEqual({ id: two });
+    expect(restored.round.discard).toHaveLength(0);
+    expect(chooseCard(restored, two, options[1].id, 0)).toMatch(/선택 중/);
+});
+
+it.each(["choice", "forcedDraw", "donate"])("제한된 선택의 상대 카드 수 제한으로 %s가 잠긴다", (type) => {
+    const { game, round, action, normal } = fixture(["8", "6", "7", "8", "2", "2", "-1", "4", "2", "3"], {
+        b: [type], event: { type: "limitedChoice" }, rulesVersion: RULES_VERSION
+    });
+    for (let index = 0; index < 3; index++) action(one, "hit");
+    action(one, "stand");
+    action(two, "hit");
+    expect(normal(two, type)).toMatch(/상대/);
+    expect(round.hands[one][0].cards).toHaveLength(5);
+    expect(game.inventories[two]).toHaveLength(1);
+});
+
+it("강제 드로우는 상대에게 새 카드를 공개하고 덱이 빈 요청에서는 소모하지 않는다", () => {
+    const active = fixture(["K", "8", "Q", "8", "4"], { b: ["forcedDraw"], rulesVersion: RULES_VERSION });
+    active.action(one, "stand");
+    expect(active.normal(two, "forcedDraw")).toBeNull();
+    const [hit] = publicEvents(active.round, two).at(-1).changes;
+    expect(hit.cards.at(-1).rank).toBe("4");
+    expect(hit).not.toHaveProperty("score");
+    expect(active.round.hands[one][0]).toMatchObject({ bust: true, done: true });
+    expect(active.round.turn.id).toBe(two);
+    const empty = fixture(["K", "8", "Q", "8"], { a: ["forcedDraw"], rulesVersion: RULES_VERSION });
+    expect(empty.normal(one, "forcedDraw")).toMatch(/덱/);
+    expect(empty.game.inventories[one]).toHaveLength(1);
+});
+
+it.each(["undo", "reverse", "copy", "donate"])("%s는 서버가 공개된 후보 중 한 장을 고르고 상태와 차감을 함께 확정한다", (type) => {
+    const { round, action, normal } = fixture(["5", "6", "7", "8", "2", "3"], { a: [type], rulesVersion: RULES_VERSION });
+    action(one, "hit");
+    action(one, "hit");
+    const [hand] = round.hands[one];
+    const [first, last] = hand.cards.slice(2);
+    expect(normal(one, type, { cardId: last.id })).toMatch(/무작위/);
+    const selectFirst = (bound) => { expect(bound).toBe(2); return 0; };
+    expect(normal(one, type, {}, { random: selectFirst })).toBeNull();
+    expect(round.turn.id).toBe(one);
+    expect(round.abilityUsed[one]).toBe(type);
+    expect(publicEvents(round, two).at(-1)).toMatchObject({ targetIds: [first.id, last.id], selectedIds: [first.id] });
+    if (type === "undo") expect(round.discard).toEqual([first]);
+    if (type === "reverse") expect(hand.cards[2]).toMatchObject({ id: first.id, reversed: true });
+    if (type === "copy") expect(hand.cards.at(-1)).toMatchObject({ rank: first.rank, copy: true, id: expect.not.stringMatching(first.id) });
+    if (type === "donate") {
+        expect(round.hands[two][0].cards.at(-1)).toBe(first);
+        expect(hand.cards.map(({ id }) => id)).not.toContain(first.id);
+    }
+});
+
+it("새 교환은 양쪽 후보에서 난수를 독립적으로 적용하고 카드의 ID와 효과를 보존한다", () => {
+    const { round, action, normal } = fixture(["8", "6", "8", "8", "-3", "3", "2", "-1"], { b: ["swap"], rulesVersion: RULES_VERSION });
+    action(one, "hit");
+    action(one, "hit");
+    action(one, "stand");
+    action(two, "hit");
+    action(two, "hit");
+    const [other] = round.hands[one];
+    const [own] = round.hands[two];
+    const take = other.cards[2];
+    take.reversed = true;
+    const give = own.cards[3];
+    const picks = [1, 0];
+    expect(normal(two, "swap", {}, { random: () => picks.shift() })).toBeNull();
+    expect(own.cards.at(-1)).toBe(take);
+    expect(other.cards.at(-1)).toBe(give);
+    expect(other.done).toBe(true);
+    expect(round.turn.id).toBe(two);
+});
+
+it("정밀 제거는 공개한 복제 카드를 정확히 지정할 수 있고 두 장의 특별 배당을 되살리지 않는다", () => {
+    const { round, special, normal, action } = fixture(["A", "7", "K", "8", "5"], { a: ["copy"], rulesVersion: RULES_VERSION });
+    action(one, "hit");
+    const [hand] = round.hands[one];
+    const actual = hand.cards.at(-1);
+    expect(normal(one, "copy")).toBeNull();
+    const copy = hand.cards.at(-1);
+    expect(special(one, "surgicalRemoval", { cardId: hand.cards[0].id })).toMatch(/공개 카드/);
+    expect(special(one, "surgicalRemoval", { cardId: copy.id })).toBeNull();
+    expect(hand.cards.at(-1)).toBe(actual);
+    expect(round.discard).toHaveLength(0);
+    const second = fixture(["A", "7", "K", "8", "5"], { rulesVersion: RULES_VERSION });
+    second.action(one, "hit");
+    const id = second.round.hands[one][0].cards.at(-1).id;
+    expect(second.special(one, "surgicalRemoval", { cardId: id })).toBeNull();
+    expect(publicHands(second.round, one, one)[0]).toMatchObject({ score: 21, natural: false });
+});
+
+it("양쪽이 예약한 강탈은 사용 순서대로 평가하고 첫 효과를 반영한 다음 두 번째 효과를 판정한다", () => {
+    const { game, round, action, normal, special } = fixture(["4", "7", "4", "7", "6", "5"], {
+        a: ["choice"], rulesVersion: RULES_VERSION, event: { type: "luckyNumber", luckyNumber: 6 }
+    });
+    expect(normal(one, "choice")).toBeNull();
+    const [six, five] = round.choice.options;
+    expect(chooseCard(game, one, six.id, 0)).toBeNull();
+    expect(special(one, "steal", { otherCardId: five.id })).toBeNull();
+    action(one, "stand");
+    expect(special(two, "steal", { otherCardId: six.id })).toBeNull();
+    expect(round.hands[two][0].cards.at(-1).id).toBe(five.id);
+    const [a, b] = action(two, "stand");
+    expect(round.safeResults.map(({ playerId, status }) => [playerId, status])).toEqual([[one, "applied"], [two, "applied"]]);
+    expect(a.hands[0]).toMatchObject({ score: 13, cards: [expect.any(Object), expect.any(Object), expect.objectContaining({ id: five.id })] });
+    expect(b.hands[0]).toMatchObject({ score: 20, luckyBonus: 50, paid: 250 });
+    expect(b.hands[0].cards.at(-1).id).toBe(six.id);
+});
+
+it("스탠드한 상대의 공개 카드를 강탈할 수 있고 내추럴을 잃는 강탈은 반환한다", () => {
+    const { round, action, special } = fixture(["8", "A", "8", "K", "3"], { rulesVersion: RULES_VERSION });
+    action(one, "hit");
+    action(one, "stand");
+    const [target] = round.hands[one];
+    const cardId = target.cards.at(-1).id;
+    expect(special(two, "steal", { otherCardId: cardId })).toBeNull();
+    const [, b] = action(two, "stand");
+    expect(b.safeEffects[0]).toMatchObject({ status: "returned" });
+    expect(b.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 250 });
+});
+
+it("안전 발동 예약의 대상이 사라지거나 폴드하면 예약 당시 카드에 효과를 덧붙이지 않는다", () => {
+    const make = () => fixture(["4", "7", "4", "7", "6", "5"], { a: ["choice"], b: ["undo"], rulesVersion: RULES_VERSION });
+    const active = make();
+    const prepare = ({ normal, special, round, game }) => {
+        expect(normal(one, "choice")).toBeNull();
+        const [six, five] = round.choice.options;
+        expect(chooseCard(game, one, six.id, 0)).toBeNull();
+        expect(special(one, "steal", { otherCardId: five.id })).toBeNull();
+        return five.id;
+    };
+    const removed = prepare(active);
+    active.action(one, "stand");
+    expect(active.normal(two, "undo")).toBeNull();
+    expect(active.action(two, "stand")[0].safeEffects[0]).toMatchObject({ cardId: removed, status: "returned" });
+    const folded = make();
+    prepare(folded);
+    expect(folded.action(one, "fold")[0].safeEffects[0]).toMatchObject({ status: "skipped" });
+});

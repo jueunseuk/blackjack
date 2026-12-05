@@ -3,10 +3,10 @@ import { randomInt, randomUUID } from "node:crypto";
 import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
 import { drawCard, makeDeck, newCard } from "./cards.js";
-import { publicCard, recordEvent } from "./events.js";
+import { publicCard, publicSafeEffects, recordEvent } from "./events.js";
 import { legacyCommonBetClosed, legacyTurn, usesLegacyHands } from "./legacyHands.js";
-import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, RULES_VERSION, score, scoreHand, STRATEGY_RULES_VERSION } from "./roundRules.js";
-import { specialRefund } from "./specialEffects.js";
+import { BUST_STRENGTH, chooseRoundRules, handNatural, handStrength, hasCardRoom, luckyBonus, NATURAL_STRENGTH, natural, roundTarget, RULES_VERSION, score, scoreHand, STRATEGY_RULES_VERSION } from "./roundRules.js";
+import { resolveSafeEffects, specialRefund } from "./specialEffects.js";
 
 export { DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, RULES_VERSION, score };
 export { SUITS, RANKS } from "./cards.js";
@@ -28,14 +28,7 @@ export const normalizeSettings = (settings) => {
     return { ...normalized, negativeCardCounts: { ...DEFAULTS.negativeCardCounts, ...normalized.negativeCardCounts } };
 };
 
-const NATURAL_STRENGTH = Infinity;
-const BUST_STRENGTH = -Infinity;
 const isWin = (result) => ["WIN", "BLACKJACK", "PERFECT_HAND", "FOLD_WIN"].includes(result);
-const handStrength = (hand, targetScore, event) => {
-    const total = scoreHand(hand, targetScore, event).total;
-    if (total > targetScore) return BUST_STRENGTH;
-    return handNatural(hand, targetScore, event) ? NATURAL_STRENGTH : total;
-};
 
 const outcome = (strength, opponentBest, allBust, naturalResult) => {
     if (allBust) return "PUSH";
@@ -93,6 +86,7 @@ const settle = (state, now, foldedBy = null) => {
     const { event } = round;
     const targetScore = roundTarget(game);
     const naturalResult = targetScore === BLACKJACK_TARGET ? "BLACKJACK" : "PERFECT_HAND";
+    resolveSafeEffects(round, targetScore, Boolean(foldedBy));
     const strengths = foldedBy ? [] : IDS.map((id) => round.hands[id].map((hand) => handStrength(hand, targetScore, event)));
     const best = strengths.map((values) => usesLegacyHands(round) ? Math.max(...values) : values[0]);
     const allBust = best.every((strength) => strength === BUST_STRENGTH);
@@ -175,6 +169,7 @@ const settle = (state, now, foldedBy = null) => {
             ...(round.specialUsed?.[id] && { specialAbility: round.specialUsed[id] }),
             ...(round.erased?.[id] && { erasedCard: publicCard(round.erased[id], false, event) }),
             ...(round.nullified?.[id] && { nullifiedCard: publicCard(round.nullified[id], false, event) }),
+            ...(round.safeResults?.some(({ playerId }) => playerId === id) && { safeEffects: publicSafeEffects(round).filter(({ playerId }) => playerId === id) }),
             ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned })
         };
     });

@@ -1,12 +1,14 @@
 import { randomInt } from "node:crypto";
 
+import { ABILITY_REWORK_VERSION } from "../../shared/abilities.js";
 import { baseCardPoints, score } from "../../shared/scoring.js";
 import { BLACKJACK_TARGET, deckComposition, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 import { EVENTS, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT, LUCKY_RANGE } from "../../shared/strategy.js";
 
 export { baseCardPoints, cardPoints, score } from "../../shared/scoring.js";
 export const STRATEGY_RULES_VERSION = 5;
-export const RULES_VERSION = 6;
+export const SINGLE_HAND_RULES_VERSION = 6;
+export const RULES_VERSION = ABILITY_REWORK_VERSION;
 
 const chooseInteger = ({ min, max }, random) => min + random(max - min + 1);
 
@@ -37,6 +39,14 @@ export const natural = (cards, targetScore = BLACKJACK_TARGET, event) => {
 };
 export const handNatural = (hand, targetScore, event) => !hand.split && !hand.extraDrawn && !hand.precision &&
     hand.cards.every(({ initial }) => initial) && natural(hand.cards, targetScore, event);
+
+export const NATURAL_STRENGTH = Infinity;
+export const BUST_STRENGTH = -Infinity;
+export const handStrength = (hand, targetScore, event) => {
+    const total = scoreHand(hand, targetScore, event).total;
+    if (total > targetScore) return BUST_STRENGTH;
+    return handNatural(hand, targetScore, event) ? NATURAL_STRENGTH : total;
+};
 
 export const luckyBonus = (cards, bet, event) => {
     if (event?.type !== "luckyNumber") return 0;

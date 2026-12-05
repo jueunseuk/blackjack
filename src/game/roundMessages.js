@@ -6,6 +6,15 @@ const ending = (reason, targetScore) => {
     return null;
 };
 
+export const safeEffectText = ({ type, status, card }) => {
+    const target = card ? ` ${card.rank}${card.suit}` : "";
+    const result = status === "applied" ? "발동" : status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략";
+    return `${ABILITY_CATALOG[type].name}${target} · ${result}`;
+};
+
+const abilityMessage = ({ ability, pending }, name) => pending ? `${name}님이 ${ABILITY_CATALOG[ability].name} 대상을 지정했어요.`
+    : `${name}님이 ${ABILITY_CATALOG[ability].name} 능력을 사용했어요.`;
+
 export const actionFeedback = (event, me, other, targetScore) => {
     if (!event) return "";
     const mine = event.playerId === me.id;
@@ -13,7 +22,7 @@ export const actionFeedback = (event, me, other, targetScore) => {
     switch (event.type) {
         case "CARD_DRAWN": return mine ? "카드를 한 장 더 받았어요." : `${name}님이 카드를 한 장 더 받았어요.`;
         case "HAND_STOOD": return mine ? ending(event.reason, targetScore) ?? "현재 점수로 승부해요." : `${name}님이 스탠드를 선택했어요.`;
-        case "ABILITY_USED": return `${mine ? me.name : name}님이 ${ABILITY_CATALOG[event.ability].name} 능력을 사용했어요.`;
+        case "ABILITY_USED": return abilityMessage(event, mine ? me.name : name);
         case "CHOICE_SELECTED": return `${mine ? me.name : name}님이 후보 중 한 장을 골랐어요.`;
         case "WAGER_CALLED": return "공통 베팅이 확정됐어요. 원래 카드 조작 차례부터 이어집니다.";
         default: return "";
@@ -40,7 +49,7 @@ export const roundLog = (events, me, other, targetScore, multipleHands) => event
         HAND_DOUBLED: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 더블 다운했어요${hand}.`,
         HAND_SPLIT: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 두 핸드로 스플릿했어요.`,
         HAND_FINISHED: () => ownEnding ?? `${name}님이 핸드의 행동을 마쳤어요${hand}.`,
-        ABILITY_USED: () => `${name}님이 ${ABILITY_CATALOG[event.ability].name} 능력을 사용했어요.` +
+        ABILITY_USED: () => abilityMessage(event, name) +
             (event.removedCard ? ` ${event.removedCard.rank}${event.removedCard.suit} 카드가 제거됐어요.` : ""),
         CHOICE_SELECTED: () => `${name}님이 후보 중 한 장을 골랐어요.`,
         ROUND_FOLDED: () => `${name}님이 이번 라운드를 폴드했어요.`,
@@ -79,6 +88,7 @@ export const guidanceFor = (frame, game, me, other, status, needsChips) => {
     if (status !== "online") return "연결을 확인하고 있어요.";
     if (frame.stage === "betting") {
         if (frame.offer) return "두 사람이 같은 금액에 동의하면 카드를 나눠요.";
+        if (needsChips) return "최소 베팅에 필요한 칩이 부족해요.";
         return "이번 라운드의 첫 베팅 금액을 정해 주세요.";
     }
     if (frame.stage === "dealing") return "두 플레이어에게 카드를 한 장씩 나눠 주고 있어요.";
@@ -92,7 +102,7 @@ export const guidanceFor = (frame, game, me, other, status, needsChips) => {
         if (frame.hold) return "각 핸드의 승패와 지급 칩을 확인해 주세요.";
         if (frame.agreed[me.id]) return "다음 라운드에 동의했어요. 상대방의 선택을 기다리고 있어요.";
         if (frame.agreed[other.id]) return "상대방이 다음 라운드를 준비했어요.";
-        if (needsChips) return "정산 완료. 대기실에서 최소 베팅에 필요한 칩을 충전해 주세요.";
+        if (needsChips) return "정산 완료. 최소 베팅에 필요한 칩을 충전하거나 대기실에서 베팅 설정을 바꿀 수 있어요.";
         return "정산 완료. 결과를 확인하고 다음 라운드를 선택해 주세요.";
     }
     return frame.turn?.id === me.id ? "카드를 받거나 현재 점수로 턴을 마칠 수 있어요."

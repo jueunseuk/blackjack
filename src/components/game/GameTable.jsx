@@ -1,7 +1,8 @@
 import { memo, useLayoutEffect, useRef } from "react";
-import { Coins, Spade } from "lucide-react";
+import { Coins, Crosshair, Spade } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
+import { ABILITY_CATALOG } from "../../../shared/abilities.js";
 import { ChipAmount, signedChips } from "@/components/game/ChipAmount";
 import { GoldAmount, GoldAward } from "@/components/game/GoldAmount";
 import { HelpButton } from "@/components/game/HelpButton";
@@ -30,8 +31,8 @@ const resultExplanation = (hand, opponentHands, targetScore) => {
 };
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
-const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy"];
-const DealtCard = ({ card, move, targeting, ids, selected, preview, onTarget }) => {
+const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy", "ability-forcedDraw"];
+const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget }) => {
     let movement = move?.cardId === card.id ? move.kind : undefined;
     if (move?.changedIds?.includes(card.id)) {
         if (abilityDraws.includes(move.kind)) movement = "ability-draw";
@@ -44,12 +45,18 @@ const DealtCard = ({ card, move, targeting, ids, selected, preview, onTarget }) 
         onClick: () => onTarget(card.id)
     } : {};
     const candidate = preview?.includes(card.id) || (move?.kind === "erase-candidates" && move.targetIds?.includes(card.id));
-    return <CardSlot {...selection} data-table-card={card.id} data-erase-target={candidate ? "true" : undefined} $target={target}>
+    const randomTarget = move?.kind === "random-candidates" && move.targetIds?.includes(card.id);
+    const resolved = (move?.kind === "random-selected" && move.selectedIds?.includes(card.id)) || movement === "erase-removing";
+    const reservation = scheduled && `${ABILITY_CATALOG[scheduled.type].name} 예정 · 최종 정산에서 결정`;
+    return <CardSlot {...selection} data-table-card={card.id} data-erase-target={candidate ? "true" : undefined}
+        data-ability-candidate={randomTarget || undefined} data-ability-target={resolved || undefined} data-safe-target={scheduled?.type}
+        $target={target}>
         <PlayingCard card={card} movement={movement} />
+        {reservation && <TargetMark aria-label={reservation} title={reservation}><Crosshair size={12} aria-hidden="true" />예정</TargetMark>}
     </CardSlot>;
 };
 
-const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp, insured, preview }) => {
+const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp, insured, preview, pending }) => {
     const active = activeId === player.id;
     const hands = frame.hands[player.id] ?? [];
     const multipleHands = hands.length > 1;
@@ -69,7 +76,8 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
             return <Hand key={index} role="group" aria-label={label} aria-current={isActive ? "true" : undefined} $active={isActive}>
                 {multipleHands && <strong>{label}{isActive && " · 진행 중"}</strong>}
                 <HandCards>{hand.cards.map((card) => <DealtCard key={card.id} card={card} move={frame.move} targeting={!!targeting}
-                    ids={targeting?.ids} selected={targeting?.selected} preview={preview} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
+                    ids={targeting?.ids} selected={targeting?.selected} preview={preview}
+                    scheduled={pending?.find(({ cardId }) => cardId === card.id)} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
                 <HandScore $adjusting={mine && frame.move?.kind === "ability-precision"}><strong>{score}</strong>{flag && <ScoreFlag $flag={flag}>{flag}</ScoreFlag>}
                     {hand.result && <Result $result={hand.result} $animate={!instant && frame.move?.kind === "outcomes"}>{RESULTS[hand.result]}</Result>}</HandScore>
                 {hand.precision && !hiddenScore && frame.stage !== "reveal" && <HelpButton label="보정 점수 도움말" description="카드 합계와 라운드 보정값을 확인합니다."
@@ -106,7 +114,7 @@ const BetTotals = ({ frame, me, other, instant }) => {
     </Totals>;
 };
 
-export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp, insurance, previewTargets }) => {
+export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp, insurance, previewTargets, pending }) => {
     const table = useRef(null);
     const deck = useRef(null);
     const positions = useRef(new Map());
@@ -129,7 +137,7 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
             }
             return [node.dataset.tableCard, { x: left - origin.left, y: top - origin.top }];
         }));
-        const rearranged = ["ability-swap", "ability-undo", "ability-erase"].includes(frame.move?.kind);
+        const rearranged = ["ability-swap", "ability-donate", "ability-undo", "ability-erase", "ability-surgicalRemoval"].includes(frame.move?.kind);
         const movements = instant || !rearranged ? [] : nodes.flatMap((node) => {
             const key = node.dataset.tableCard;
             const before = positions.current.get(key);
@@ -148,7 +156,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
     const hasNegativeCards = deckComposition(settings).negative > 0;
     return <Table ref={table} aria-label="블랙잭 테이블">
         <PlayerHands player={other} opponent={me} frame={frame} instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
-            targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} insured={insurance?.[other.id] === "insurance"} preview={previewTargets} />
+            targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
+            insured={insurance?.[other.id] === "insurance"} preview={previewTargets} pending={pending} />
         <DeckArea aria-label="카드 덱">
             <DeckIcon ref={deck} aria-hidden="true"><Spade size={18} /></DeckIcon>
             <DeckDetails>
@@ -157,7 +166,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
             </DeckDetails>
         </DeckArea>
         <PlayerHands player={me} opponent={other} frame={frame} mine instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
-            targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} insured={insurance?.[me.id] === "insurance"} />
+            targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
+            insured={insurance?.[me.id] === "insurance"} preview={previewTargets} pending={pending} />
         {frame.initialBet != null && !["betting", "dealing"].includes(frame.stage) && <BetTotals frame={frame} me={me} other={other} instant={instant} />}
     </Table>;
 });
@@ -190,14 +200,20 @@ const Totals = styled.section`
     strong { color: ${({ theme }) => theme.text}; } small { display: block; font-size: inherit; }
 `;
 const CardSlot = styled.span`
-    display: inline-flex; width: var(--card-width); flex: 0 0 auto;
+    position: relative; display: inline-flex; width: var(--card-width); flex: 0 0 auto;
     &:is(button) { padding: 0; border: 0; background: none; border-radius: 6px; }
     &:is(button):disabled { opacity: .5; }
     &[data-erase-target="true"] { border-radius: 6px; outline: 2px solid #ff8fba; }
+    &[data-ability-candidate="true"], &[data-safe-target] { border-radius: 6px; outline: 2px dashed ${({ theme }) => theme.warning}; }
+    &[data-ability-target="true"] { border-radius: 6px; outline: 3px solid ${({ theme }) => theme.primary}; }
     ${({ $target }) => $target && css`
         cursor: pointer; outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 1px;
         &[aria-pressed="true"] { outline: 3px solid ${({ theme }) => theme.warning}; }
     `}
+`;
+const TargetMark = styled.small`
+    position: absolute; inset: auto 0 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 1px;
+    padding: 0 2px; border-radius: 0 0 5px 5px; background: #32271a; color: #f8d992; font-size: .64rem; font-weight: 700;
 `;
 const Seat = styled.section`${highlight} grid-area: ${({ $mine }) => $mine ? "mine" : "other"}; padding: 6px 8px;`;
 const SeatHead = styled.div`

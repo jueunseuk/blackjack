@@ -1,14 +1,16 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import { ABILITY_CATALOG, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../shared/abilities.js";
-import { normalEffects } from "./abilityEffects.js";
+import { ABILITY_CATALOG, ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { appendCard, legacyNormalEffects, normalEffects } from "./abilityEffects.js";
 import { IDS, opponentOf } from "./betting.js";
 import { publicCard, recordEvent } from "./events.js";
 import { usesLegacyHands } from "./legacyHands.js";
 import { handNatural, hasCardRoom, roundTarget, scoreHand } from "./roundRules.js";
-import { specialEffects } from "./specialEffects.js";
+import { specialAvailableFor, specialEffects } from "./specialEffects.js";
 
 const effects = { ...normalEffects, ...specialEffects };
+const legacyEffects = { ...legacyNormalEffects, ...specialEffects };
+const effectFor = (round, type) => (round.rulesVersion >= ABILITY_REWORK_VERSION ? effects : legacyEffects)[type];
 const types = Object.keys(NORMAL_ABILITIES).filter((id) => NORMAL_ABILITIES[id].enabled);
 export const dealAbilities = ({ abilities, abilityCount }, random = randomInt) => Object.fromEntries(IDS.map((id) => [
     id, abilities ? Array.from({ length: abilityCount }, () => ({ id: randomUUID(), type: types[random(types.length)] })) : []
@@ -37,17 +39,21 @@ const restriction = ({ round, settings }, id, paused, category = NORMAL_ABILITY)
     return null;
 };
 
-const eligibility = (context, type) => effects[type]?.availability?.(context) ?? {};
+const eligibility = (context, type) => effectFor(context.round, type)?.availability?.(context) ?? {};
 
-export const hasOwnedSpecial = (inventories) => Object.values(inventories).some(({ specialAbilities }) =>
-    Object.values(SPECIAL_ABILITIES).some(({ id, enabled }) => enabled && specialAbilities[id] > 0));
+export const hasOwnedSpecial = (inventories, round = { rulesVersion: ABILITY_REWORK_VERSION }) => Object.values(inventories).some(({ specialAbilities }) =>
+    Object.values(SPECIAL_ABILITIES).some(({ id, enabled }) => enabled && specialAvailableFor(id, round) && specialAbilities[id] > 0));
 
 export const abilityView = (game, id, paused, inventory = { specialAbilities: {} }) => {
     const { round, inventories = {} } = game;
     const viewItems = (items, category) => {
         const reason = restriction(game, id, paused, category);
         const context = reason ? null : contextFor(game, id);
-        return items.map((item) => ({ ...item, ...(reason ? { reason } : eligibility(context, item.type)) }));
+        return items.map((item) => {
+            const unavailable = reason ?? (category === SPECIAL_ABILITY && !specialAvailableFor(item.type, round)
+                ? "이 능력은 새 규칙의 게임에서 사용할 수 있습니다." : null);
+            return { ...item, ...(unavailable ? { reason: unavailable } : eligibility(context, item.type)) };
+        });
     };
     const specialItems = Object.values(SPECIAL_ABILITIES).flatMap(({ id: type, enabled }) => {
         const count = inventory.specialAbilities[type] ?? 0;
@@ -59,6 +65,7 @@ export const abilityView = (game, id, paused, inventory = { specialAbilities: {}
         used: round.abilityUsed ?? {},
         special: { items: viewItems(specialItems, SPECIAL_ABILITY), used: round.specialUsed ?? {} },
         goldenBlessing: !!round.goldenBlessing,
+        ...(round.safeEffects?.length && { pending: round.safeEffects }),
         choice: round.choice ? {
             playerId: round.choice.playerId,
             ...(round.choice.playerId === id && { options: round.choice.options.map((card) => publicCard(card, true, round.event)) })
@@ -80,11 +87,12 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
     const special = specialId !== undefined;
     const item = special ? null : game.inventories?.[id]?.find((ability) => ability.id === abilityId);
     const type = special ? specialId : item?.type;
-    const ability = Object.hasOwn(ABILITY_CATALOG, type) ? ABILITY_CATALOG[type] : null;
+    const ability = Object.hasOwn(ABILITY_CATALOG, type) ? abilityDefinition(type, game.round.rulesVersion) : null;
     const counts = inventory?.specialAbilities;
     if (special && (abilityId !== undefined || ability?.category !== SPECIAL_ABILITY || !(counts?.[type] > 0))) return "보관함에 있는 스페셜 능력을 선택해 주세요.";
     if (!special && (!item || ability?.category !== NORMAL_ABILITY)) return "보유 중인 특수 능력을 선택해 주세요.";
     if (!ability.enabled) return "현재 사용할 수 없는 능력입니다.";
+    if (special && !specialAvailableFor(type, game.round)) return "이 능력은 새 규칙의 게임에서 사용할 수 있습니다.";
     const blocked = restriction(game, id, false, ability.category);
     if (blocked) return blocked;
 
@@ -93,14 +101,15 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
     if (availability.reason) return availability.reason;
     if ((availability.cardIds && !availability.cardIds.includes(cardId)) ||
         (availability.otherCardIds && !availability.otherCardIds.includes(otherCardId))) return "현재 화면에서 사용할 수 있는 공개 카드를 다시 선택해 주세요.";
-    if (ability.selection === "random" && (cardId !== undefined || otherCardId !== undefined)) return "소거의 대상은 서버가 무작위로 선택합니다.";
-    if ((ability.selection !== "number" && adjustment !== undefined) || (special && (cardId !== undefined ||
+    if (ability.selection === "random" && (cardId !== undefined || otherCardId !== undefined)) return "이 능력의 대상은 서버가 무작위로 선택합니다.";
+    if ((ability.selection !== "number" && adjustment !== undefined) || (special && ((cardId !== undefined && ability.selection !== "own") ||
         (otherCardId !== undefined && ability.selection !== "opponent")))) return "선택한 능력의 입력값을 다시 확인해 주세요.";
-    const effect = effects[type];
+    const effect = effectFor(game.round, type);
+    if (!effect) return "이 능력은 새 규칙의 게임에서 사용할 수 있습니다.";
     const invalid = effect.validate?.(body);
     if (invalid) return invalid;
 
-    const { affected = [], sourceId, removedCard, targetIds } = effect.apply(context, body, { random, prepare });
+    const { affected = [], sourceId, removedCard, targetIds, selectedIds, pending } = effect.apply(context, body, { random, prepare });
     const { round, own } = context;
     if (special) {
         counts[type]--;
@@ -110,7 +119,7 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
         round.abilityUsed[id] = type;
     }
     recordEvent(round, "ABILITY_USED", now, { playerId: id, ability: type, handIndex: own.index,
-        changes: affected.map((target) => handChange(game, target)), sourceId, removedCard, targetIds });
+        changes: affected.map((target) => handChange(game, target)), sourceId, removedCard, targetIds, selectedIds, pending });
     return null;
 };
 
@@ -124,10 +133,17 @@ export const chooseCard = (game, id, cardId, now) => {
     }
     const selected = pending.options.find((option) => option.id === cardId);
     if (!selected || !hasCardRoom(round, hand)) return "지금 확인한 두 카드 중 한 장을 선택해 주세요.";
-    hand.cards.push(selected);
-    hand.extraDrawn = true;
-    round.discard.push(pending.options.find((card) => card.id !== cardId));
+    const otherId = opponentOf(id);
+    const otherHand = round.rulesVersion >= ABILITY_REWORK_VERSION ? round.hands[otherId][0] : null;
+    if (otherHand && !hasCardRoom(round, otherHand)) return "상대 핸드에 카드를 추가할 수 없습니다.";
+    const remaining = pending.options.find((card) => card.id !== cardId);
+    appendCard(hand, selected);
+    const changes = [handChange(game, { id, index, hand })];
+    if (otherHand) {
+        appendCard(otherHand, remaining);
+        changes.push(handChange(game, { id: otherId, index: 0, hand: otherHand }));
+    } else round.discard.push(remaining);
     round.choice = null;
-    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability: "choice", handIndex: index, changes: [handChange(game, { id, index, hand })] });
+    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability: "choice", handIndex: index, changes });
     return null;
 };

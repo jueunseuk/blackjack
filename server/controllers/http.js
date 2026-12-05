@@ -9,6 +9,7 @@ import { createShop, shopCatalog } from "../services/shop.js";
 
 const WEEK = 7 * 24 * 60 * 60;
 const isUuid = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
+const SHOP = { "GET shop/inventory": "inventory", "POST shop/purchase": "purchase", "POST shop/exchange": "exchange", "POST shop/rescue": "rescue" };
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
     "POST game/bet/propose": "propose", "POST game/bet/accept": "accept", "POST game/bet/cancel": "cancel", "POST game/action": "action",
@@ -119,9 +120,9 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 data = await room.read(actor, true);
             } else if (route === "GET settings") {
                 data = await room.settings(actor);
-            } else if (route === "GET shop/inventory" || route === "POST shop/purchase") {
+            } else if (Object.hasOwn(SHOP, route)) {
                 const shop = createShop({ repository: storage, names, clock });
-                data = route === "GET shop/inventory" ? await shop.inventory(actor) : await shop.purchase(actor, await readBody(req));
+                data = await shop[SHOP[route]](actor, req.method === "POST" ? await readBody(req) : undefined);
             } else if (route === "GET statistics/history") {
                 const offset = Number(url.searchParams.get("offset") ?? 0);
                 if (!Number.isSafeInteger(offset) || offset < 0) throw badBody();

@@ -7,20 +7,21 @@ import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
 import { BLACKJACK_TARGET, eventTitle, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
+import { safeEffectText } from "@/game/roundMessages";
 import { Button, Muted, Notice, Panel, Stack } from "@/styles/theme";
 
 const metrics = [
     ["chips", "보유 칩"], ["peak", "최고 보유 칩"], ["games", "참여 게임"], ["rounds", "참여 라운드"], ["hands", "완료 핸드"], ["wins", "승리"], ["losses", "패배"],
     ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["perfectHands", "퍼펙트 핸드"], ["busts", "버스트"],
     ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
-    ["refills", "충전 횟수"], ["refillChips", "누적 충전량"], ["gold", "보유 골드 코인"], ["goldEarned", "기록 초기화 후 골드 획득"],
+    ["refills", "이전 충전 횟수"], ["refillChips", "이전 충전량"], ["gold", "보유 골드 코인"], ["goldEarned", "기록 초기화 후 골드 획득"],
     ["abilitiesUsed", "특수 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
 ];
 const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
     return total ? (wins / total * 100).toFixed(1) : 0;
 };
-const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드" };
+const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동" };
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -79,9 +80,9 @@ const History = ({ players, generation, historyCount }) => {
             {row.hands.map((hand, index) => (hand.precision || hand.insuranceRefund) && <Muted as="small" key={`effects-${index}`}>
                 {hand.precision ? `정밀 보정 ${signedChips(hand.precision)}점` : `패배 보험 +${formatChips(hand.insuranceRefund)}칩`}
             </Muted>)}
-            {(row.erasedCard || row.nullifiedCard) && <Muted as="small">
-                {[row.erasedCard && `소거 ${row.erasedCard.rank}${row.erasedCard.suit}`, row.nullifiedCard && `무효화 ${row.nullifiedCard.rank}${row.nullifiedCard.suit}`].filter(Boolean).join(" · ")}
-            </Muted>}
+            {row.erasedCard && <Muted as="small">소거 {row.erasedCard.rank}{row.erasedCard.suit}</Muted>}
+            {row.nullifiedCard && !row.safeEffects && <Muted as="small">무효화 {row.nullifiedCard.rank}{row.nullifiedCard.suit}</Muted>}
+            {row.safeEffects?.map((effect) => <Muted as="small" key={effect.type}>{safeEffectText(effect)}</Muted>)}
         </Record>)}
         {page > 0 && <Button onClick={() => handlePage(Math.max(0, page - 20))}>이전 기록 페이지</Button>}
         {result?.next != null && <Button onClick={() => handlePage(result.next)}>다음 기록 페이지</Button>}

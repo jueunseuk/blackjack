@@ -48,9 +48,9 @@ const handsWithScores = (round) => Object.fromEntries(Object.entries(round.hands
     hands.map(({ cards, bet, done, score, natural, bust, precision }) => ({ cards, bet, done, score, natural, bust, ...(precision && { precision }) }))
 ]));
 
-const eraseFrame = (frame, event, now, kind, duration) => {
+const targetFrame = (frame, event, now, kind, duration) => {
     const next = waitFor(frame, event, duration, now, kind);
-    return { ...next, move: { ...next.move, cardId: event.removedCard.id, targetIds: event.targetIds } };
+    return { ...next, move: { ...next.move, cardId: event.removedCard?.id, targetIds: event.targetIds, selectedIds: event.selectedIds } };
 };
 
 const applyAbility = (frame, event, now) => {
@@ -87,7 +87,9 @@ export const startFrame = (previous, event, room, now) => {
         case "WAGER_REFUNDED":
             return applyWager(frame, event);
         case "ABILITY_USED":
-            if (event.removedCard) return eraseFrame(frame, event, now, "erase-candidates", motion.ui);
+            if (event.removedCard) return event.targetIds ? targetFrame(frame, event, now, "erase-candidates", motion.ui)
+                : targetFrame(frame, event, now, "erase-removing", motion.card);
+            if (event.targetIds?.length && event.selectedIds?.length) return targetFrame(frame, event, now, "random-candidates", motion.ui);
             return applyAbility(frame, event, now);
         case "CHOICE_SELECTED":
             return applyAbility(frame, event, now);
@@ -122,8 +124,9 @@ export const finishFrame = (frame, room, now) => {
         case "CARD_DRAWN":
             return updateHand(next, event.playerId, event.handIndex, (hand) => ({ ...hand, score: event.score ?? hand.score, natural: event.natural ?? hand.natural }));
         case "ABILITY_USED":
-            if (frame.move.kind === "erase-candidates") return eraseFrame(next, event, now, "erase-removing", motion.card);
-            return frame.move.kind === "erase-removing" ? applyAbility(next, event, now) : next;
+            if (frame.move.kind === "erase-candidates") return targetFrame(next, event, now, "erase-removing", motion.card);
+            if (frame.move.kind === "random-candidates") return targetFrame(next, event, now, "random-selected", motion.ui);
+            return ["erase-removing", "random-selected"].includes(frame.move.kind) ? applyAbility(next, event, now) : next;
         case "CARD_REVEALED": {
             if (frame.move.kind === "reveal-intro") return revealCard(next, event, room, now);
             if (frame.move.kind !== "flip-away") return next;

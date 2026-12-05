@@ -17,6 +17,10 @@ export const publicCard = (card, visible, event) => {
         ...(copy && { copy }), ...(nullified && { nullified: true }) };
 };
 
+export const publicSafeEffects = (round) => (round.safeResults ?? []).map(({ playerId, targetId, type, cardId, status, card }) => ({
+    playerId, targetId, type, cardId, status, ...(card && { card: publicCard(card, false, round.event) })
+}));
+
 const eventFields = {
     ROUND_STARTED: [],
     INITIAL_BET_OFFERED: ["playerId", "responderId", "amount"],
@@ -54,10 +58,10 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
     const own = playerId === actorId;
     if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
         if (event.sourceId) view.sourceId = event.sourceId;
-        if (event.removedCard) {
-            view.removedCard = publicCard(event.removedCard, false, round.event);
-            view.targetIds = event.targetIds;
-        }
+        if (event.removedCard) view.removedCard = publicCard(event.removedCard, false, round.event);
+        if (event.targetIds) view.targetIds = event.targetIds;
+        if (event.selectedIds) view.selectedIds = event.selectedIds;
+        if (event.pending) view.pending = true;
         view.changes = event.changes.map((change) => {
             const visible = change.playerId === actorId;
             return {

@@ -3,6 +3,8 @@ import { recordEvent } from "./events.js";
 import { legacyConfirmedBet, usesLegacyHands } from "./legacyHands.js";
 
 export const IDS = ["PLAYER_ONE", "PLAYER_TWO"];
+// The largest payout includes the original wager and can include a lucky-number bonus.
+export const MAX_PAYOUT_FACTOR = 6;
 export const opponentOf = (id) => IDS.find((key) => key !== id);
 
 export const isAmount = (value, min, max) => Number.isInteger(value) && value % BET_STEP === 0 && value >= min && value <= max;
@@ -11,9 +13,15 @@ export const confirmedBet = (round, id) => usesLegacyHands(round) ? legacyConfir
 export const handStake = (round, hand) => usesLegacyHands(round) ? hand.bet : matchedCommonBet(round);
 export const unmatchedBet = (round, id) => (round.bets[id] ?? 0) - matchedCommonBet(round);
 
+export const wagerCapacity = (chips, locked = 0) => {
+    const balance = chips + locked;
+    const payoutRoom = Math.floor((Number.MAX_SAFE_INTEGER - balance) / (MAX_PAYOUT_FACTOR - 1));
+    return Math.max(0, Math.min(balance, payoutRoom));
+};
+
 export const bettingLimits = ({ game, players }, id) => {
     const { round, settings } = game;
-    const cap = Math.min(settings.max, ...IDS.map((key) => players[key].chips + (round.bets[key] ?? 0)));
+    const cap = Math.min(settings.max, ...IDS.map((key) => wagerCapacity(players[key].chips, round.bets[key])));
     const min = round.offer ? round.offer.amount + BET_STEP
         : round.phase === "BETTING" ? settings.min : matchedCommonBet(round) + BET_STEP;
     const callAmount = round.phase === "WAGER_TURN" && round.offer.responderId === id ? round.offer.amount - round.bets[id] : null;

@@ -19,4 +19,4 @@ export const EVENTS = {
 };
 export const eventTitle = (event) => EVENTS[event.type].name + (event.luckyNumber ? ` ${event.luckyNumber}` : "");
 
-export const GOLD_HELP = "라운드에서 승리하면 얻는 영구 재화입니다. 상점에서 스페셜 능력을 구매할 때 사용하며 보유 칩이나 기록이 초기화되어도 유지됩니다.";
+export const GOLD_HELP = "라운드에서 승리하면 얻는 영구 재화입니다. 상점에서 스페셜 능력 구매와 칩 교환에 사용할 수 있습니다. 로그아웃하거나 전체 초기화를 해도 보유 골드는 보존됩니다.";

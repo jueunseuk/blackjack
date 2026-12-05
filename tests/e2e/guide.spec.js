@@ -36,7 +36,7 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
     const select = page.getByLabel("가이드 문서 선택");
     await select.selectOption("special-abilities");
     await expect(heading(page, "스페셜 능력")).toBeVisible();
-    await expect(page.locator("article article")).toHaveCount(3);
+    await expect(page.locator("article article")).toHaveCount(5);
     await action(page, "정밀 보정 도움말").click();
     await expect(page.getByRole("dialog", { name: "정밀 보정 도움말" })).toContainText("보정값");
     await page.keyboard.press("Escape");
@@ -48,7 +48,12 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await page.goto("/guide/abilities");
-    await expect(page.locator("article article")).toHaveCount(8);
+    await expect(page.locator("article article")).toHaveCount(10);
+    await page.goto("/guide/shop");
+    await expect(page.getByRole("table").filter({ hasText: "보너스" })).toContainText("12,000");
+    await page.goto("/guide/chips");
+    await expect(page.getByText(/1시간마다 3칩이 자동/)).toBeVisible();
+    await expect(page.getByText(/전체 초기화는 전적/)).toBeVisible();
     await page.goto("/guide/faq");
     const faq = page.getByText("능력을 살 때 게임이 종료되나요?", { exact: true });
     await faq.click();

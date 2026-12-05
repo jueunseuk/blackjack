@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { abilityView, chooseCard, dealAbilities, useAbility } from "../../server/game/abilities.js";
 import { act, actionsFor, deal, newRound, publicHands } from "../../server/game/engine.js";
 import { publicEvents } from "../../server/game/events.js";
+import { SINGLE_HAND_RULES_VERSION } from "../../server/game/roundRules.js";
 import { GAME_DEFAULTS } from "../../shared/settings.js";
 import { ABILITIES } from "../../shared/strategy.js";
 import { seedLegacyHands } from "../fixtures/legacy.js";
@@ -12,7 +13,7 @@ const fixture = (ranks, { a = ["undo"], b = [], event = null, target = 21 } = {}
     const settings = { ...GAME_DEFAULTS, eventChance: 0 };
     const inventories = Object.fromEntries([[one, a], [two, b]].map(([id, types]) => [id, types.map((type) => ({ id: id + type, type }))]));
     const round = newRound(1, 0, undefined, () => 0, { settings, inventories, random: () => target - 15 });
-    Object.assign(round, { event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
+    Object.assign(round, { rulesVersion: SINGLE_HAND_RULES_VERSION, event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
     const players = Object.fromEntries([one, two].map((id) => [id, {
         chips: 1000, peak: 1000, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, busts: 0, wagered: 0, profit: 0
     }]));
@@ -41,10 +42,10 @@ it.each([1, 3, 10])("같은 종류를 포함해 %i개씩 독립 지급하고 인
     expect(new Set(Object.values(inventories).flat().map(({ id }) => id)).size).toBe(abilityCount * 2);
 });
 
-it("여덟 무작위 지급 위치가 여덟 종류에 일대일 대응한다", () => {
+it("열 무작위 지급 위치가 열 종류에 일대일 대응한다", () => {
     let index = 0;
-    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 8 }, (bound) => {
-        expect(bound).toBe(8);
+    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 10 }, (bound) => {
+        expect(bound).toBe(10);
         return index++ % bound;
     });
     expect(Object.values(items).map((inventory) => inventory.map(({ type }) => type))).toEqual(Array(2).fill(Object.keys(ABILITIES)));

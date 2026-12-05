@@ -130,3 +130,21 @@ it("소거는 공개 후보 강조, 서버가 확정한 카드 퇴장, 핸드 �
     expect(removed.hands[opponentId][0]).not.toHaveProperty("score");
     expect(snapshotPresentation(updated)).toMatchObject({ hold: null, move: null, hands: updated.game.round.hands });
 });
+
+it("무작위 효과는 후보를 먼저 표시하고 서버가 선정한 카드만 강조한 뒤 적용한다", () => {
+    const drawn = { id: "9", rank: "-1", suit: "♠" };
+    const hands = { [playerId]: [{ cards: [ace, queen, seven, drawn] }] };
+    const initial = snapshotPresentation(roomWith({ phase: "PLAYER_TURN", hands }));
+    const reversed = { ...drawn, reversed: true, points: 1 };
+    const changed = [ace, queen, seven, reversed];
+    const updated = roomWith({ phase: "PLAYER_TURN", events: [event(1, "ABILITY_USED", {
+        playerId, ability: "reverse", targetIds: [seven.id, drawn.id], selectedIds: [drawn.id],
+        changes: [{ playerId, handIndex: 0, cards: changed, score: 19 }]
+    })] });
+    const candidates = advancePresentation(initial, updated, 0);
+    expect(candidates).toMatchObject({ move: { kind: "random-candidates", targetIds: [seven.id, drawn.id] }, hands });
+    const selected = advancePresentation(candidates, updated, candidates.hold.deadline);
+    expect(selected).toMatchObject({ move: { kind: "random-selected", selectedIds: [drawn.id] }, hands });
+    const applied = advancePresentation(selected, updated, selected.hold.deadline);
+    expect(applied).toMatchObject({ move: { kind: "ability-reverse", changedIds: [drawn.id] }, hands: { [playerId]: [{ cards: changed, score: 19 }] } });
+});

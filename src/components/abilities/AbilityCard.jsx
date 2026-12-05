@@ -1,14 +1,15 @@
 import { useEffect, useRef } from "react";
-import { ArrowLeftRight, Coins, Copy, Crosshair, Eraser, GitFork, RefreshCw, Repeat2, Shield, Undo2 } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { HelpButton } from "@/components/game/HelpButton";
 import { formatChips } from "@/constants/app";
 import { motion } from "@/styles/theme";
 
 const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
-    erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield };
+    erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield,
+    forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet };
 const motifs = {
     undo: "M37 53a25 25 0 1 1 39 0M38 17l-7 12 13-1M58 4v7m23 7-4 5m7 25 6 2",
     redraw: "M43 11l-8 45 29 5m10-50 8 45-27 5M24 34l8 7-9 5m72-14-8-7 9-5",
@@ -17,10 +18,14 @@ const motifs = {
     swap: "M19 23h82l-11-9M100 45H19l11 9M32 17v36m54-36v36",
     copy: "M33 22h31v40H33zM45 12h31v40H45zM57 4h31v40H57z",
     erase: "M41 12h35v21l-11 8 9 11H41zM80 25h6m-4 14h12m-13 12h7m5-28h5",
+    forcedDraw: "M15 45h23m-19 7h22m-28-18h20m16-20 32-7 10 42-32 7zm43 8h16l-6-6m6 6-6 6",
+    donate: "M18 20h22v33H18zM82 20h22v33H82zM43 35h33l-7-7m7 7-7 7",
     goldenBlessing: "M60 1v10m0 47v10M13 35h24m46 0h24M32 9l13 11m29 29 13 11m0-51L74 20M45 49 32 60",
     precision: "M11 35h98M60 5v60M20 30v10m11-8v6m11-8v10m36-10v10m11-8v6m11-8v10",
     nullify: "M44 7h32v49H44zM23 45h17m40 0h17M35 54h6m38 0h6",
-    insurance: "M60 7l27 8v19c0 13-13 24-27 30-14-6-27-17-27-30V15zM25 49h13m44 0h13M27 55h15m36 0h15"
+    insurance: "M60 7l27 8v19c0 13-13 24-27 30-14-6-27-17-27-30V15zM25 49h13m44 0h13M27 55h15m36 0h15",
+    surgicalRemoval: "M37 13h21v43H37zM68 13h15v43H68M62 8v6m0 5v5m0 22v5m0 5v6",
+    steal: "M73 13l22 7-10 33-22-7zM58 23H32l8-7m-8 7 8 7m12 18H19l8-7m-8 7 8 7"
 };
 const rarity = { common: "일반", rare: "희귀", epic: "영웅", legendary: "전설" };
 const rarityColor = { rare: "#9abfff", epic: "#d3aaff", legendary: "#f8d992" };
@@ -37,9 +42,11 @@ const CardArt = ({ type }) => {
     </Artwork>;
 };
 
-export const AbilityCard = ({ type, count, reason, selected = false, pending = false, consumed = false, onSelect, onInfo }) => {
-    const ability = ABILITY_CATALOG[type];
+export const AbilityCard = ({ type, count, reason, rulesVersion, selected = false, pending = false, consumed = false, onSelect, onInfo }) => {
+    const ability = abilityDefinition(type, rulesVersion);
     const special = ability.category === SPECIAL_ABILITY;
+    const label = ability.safe ? "안전 발동" : ability.random || ability.selection === "random" ? "RANDOM"
+        : special && ability.selection !== "none" ? "직접 선택" : special ? "SPECIAL" : "ABILITY";
     const hold = useRef(null);
     const opened = useRef(false);
     useEffect(() => () => window.clearTimeout(hold.current?.timer), []);
@@ -73,7 +80,7 @@ export const AbilityCard = ({ type, count, reason, selected = false, pending = f
     } : {};
     return <Card $color={ability.color} $rim={rarityColor[ability.rarity] ?? ability.color} $special={special} $selected={selected} $consumed={consumed}>
         <Face {...action} $interactive={!!onSelect}>
-            <Meta><span>{special ? "SPECIAL" : "ABILITY"}</span>{count != null && <Count>×{formatChips(count)}</Count>}</Meta>
+            <Meta><span>{label}</span>{count != null && <Count>×{formatChips(count)}</Count>}</Meta>
             <CardArt type={type} />
             <Name><strong>{ability.name}</strong><small>{ability.english}</small></Name>
             <Description>{ability.short}</Description>

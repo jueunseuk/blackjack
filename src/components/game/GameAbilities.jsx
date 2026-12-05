@@ -1,7 +1,7 @@
 import { useState } from "react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_CATALOG, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { signedChips } from "@/components/game/ChipAmount";
@@ -29,6 +29,14 @@ const PrecisionInput = ({ hand, target, event, adjustment, onAdjust, disabled })
     <Muted as="small">정밀 보정을 적용한 핸드는 특별 배당 자격이 사라집니다.</Muted>
 </Stack>;
 
+const CardPreview = ({ hand, round, type, targetCards }) => {
+    const target = type === "surgicalRemoval" ? targetCards.mine : type === "steal" ? targetCards.theirs : null;
+    if (!target) return null;
+    const cards = type === "surgicalRemoval" ? hand.cards.filter(({ id }) => id !== target.id) : [...hand.cards, target];
+    return <p aria-live="polite">내 예상 점수 {score(cards, round.targetScore, round.event, hand.precision ?? 0).total}점
+        {type === "steal" && " · 강탈 발동 시"}</p>;
+};
+
 export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
     onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
     const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
@@ -39,14 +47,15 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
     const count = showSpecial ? primary.items.reduce((sum, current) => sum + BigInt(current.count), 0n).toLocaleString("ko-KR") : formatChips(remaining[me.id]);
     const items = chosen && !primary.items.some(({ type }) => type === chosen)
         ? [...primary.items, { type: chosen, id: `used-${chosen}`, count: 0 }] : primary.items;
-    const ability = item && ABILITY_CATALOG[item.type];
+    const ability = item && abilityDefinition(item.type, round.rulesVersion);
     const canConfirm = item && !disabled && !item.reason && (!item.cardIds || targetCards.mine) &&
         (!item.otherCardIds || targetCards.theirs) && (ability.selection !== "number" || selected.adjustment != null);
     return <AbilityPanel aria-labelledby="abilities-title"><Stack>
         <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">선택한 분류 {count}개 보유</Muted></InventoryHead>
         {choice ? <Stack>
             {choice.options ? <>
-                <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. 나머지 카드는 버려집니다.</p>
+                <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. {round.rulesVersion >= ABILITY_REWORK_VERSION
+                    ? "나머지 카드는 상대에게 공개로 지급됩니다." : "나머지 카드는 버려집니다."}</p>
                 <Cards role="group" aria-labelledby="choose-card-title">{choice.options.map((card, index) => <Candidate key={card.id}
                     type="button" disabled={disabled} aria-label={`${index + 1}번 ${describeCard(card)} 선택`} $animate={!instant} onClick={() => onChoose(card.id)}>
                     <PlayingCard card={card} />
@@ -57,9 +66,9 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                 {[[NORMAL_ABILITY, "특수 능력"], [SPECIAL_ABILITY, "스페셜 능력"]].map(([category, label]) =>
                     <Button key={category} aria-pressed={tab === category} onClick={() => { setTab(category); onCancel(); }}>{label}</Button>)}
             </Categories>
-            <Muted as="small">{chosen ? `이번 라운드에 ${ABILITY_CATALOG[chosen].name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 특수 능력 ${remaining[other.id]}개`}</Muted>
+            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 특수 능력 ${remaining[other.id]}개`}</Muted>
             {items.length > 0 && <AbilityRail aria-label={showSpecial ? "스페셜 능력 카드" : "특수 능력 카드"}>
-                {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} count={entry.count} selected={item?.id === entry.id}
+                {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
                     reason={entry.reason ?? (entry.count === 0 ? "이번 라운드에서 이미 사용했습니다." : disabled ? "현재 카드 조작이 잠겨 있습니다." : undefined)}
                     pending={busy && item?.id === entry.id} consumed={entry.type === chosen && entry.count === 0}
                     onSelect={() => onSelect(entry.id)} onInfo={onHelp} />)}
@@ -68,7 +77,8 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                 : settings.abilities ? "보유한 특수 능력이 없습니다." : "이 게임은 특수 능력 지급이 꺼져 있습니다."}</Muted>}
             {item && <Confirm aria-label={`${showSpecial ? "스페셜 능력" : "특수 능력"} 사용 확인`}>
                 <strong>{ability.name}</strong><p>{ability.help}</p>
-                {showSpecial && <Muted as="small">확정하면 보관함에서 한 개를 사용합니다. 라운드가 취소되어도 다시 지급되지 않습니다.</Muted>}
+                {showSpecial && <Muted as="small">{ability.safe ? "한 개를 예약합니다. 정상 정산에서 미발동하면 반환합니다. 폴드와 게임 취소에는 소모가 확정됩니다."
+                    : "확정하면 보관함에서 한 개를 사용합니다."}</Muted>}
                 {item.reason && <Muted as="small">{item.reason}</Muted>}
                 {ability.selection === "number" && hand && <PrecisionInput hand={hand} target={round.targetScore} event={round.event}
                     adjustment={selected.adjustment} onAdjust={onAdjust} disabled={disabled} />}
@@ -76,6 +86,7 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                     {item.cardIds && (targetCards.mine ? `내 카드 ${describeCard(targetCards.mine)}` : "테이블에서 내 공개 카드를 선택하세요.")}
                     {item.otherCardIds && (targetCards.theirs ? ` 상대 카드 ${describeCard(targetCards.theirs)}` : " 테이블에서 상대 공개 카드를 선택하세요.")}
                 </p>}
+                {hand && <CardPreview hand={hand} round={round} type={ability.id} targetCards={targetCards} />}
                 <Row><Button type="button" onClick={onCancel}>선택 취소</Button>
                     <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{item.type === "choice" ? "후보 카드 보기" : "능력 사용"}</Button></Row>
             </Confirm>}

@@ -24,20 +24,24 @@ const scenarios = {
         rules: [10, 0, 2, 3, 13, 0, 1], abilities: [2, 4, 0, 6, 5, 3]
     },
     swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] },
-    shop: { gold: { PLAYER_ONE: 16 } },
+    shop: { gold: { PLAYER_ONE: 26 } },
+    market: { gold: { PLAYER_ONE: 200 } },
+    relief: { initialChips: "100" },
+    targeted: { roundDecks: [["K", "8", "Q", "9", "4"], ["5", "7", "6", "7", "3"]],
+        inventories: { PLAYER_ONE: { specialAbilities: { surgicalRemoval: 1, steal: 1 } } } },
     premium: { roundDecks: [["K", "8", "Q", "9", "4"], ["K", "7", "Q", "8"]], abilities: [6, 6, 6, 7, 7, 7],
         inventories: { PLAYER_ONE: { specialAbilities: { precision: 1 } }, PLAYER_TWO: { specialAbilities: { nullify: 1, insurance: 1 } } } }
 };
 
 let offset;
 let repository;
-const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {} } = {}) => {
+const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {}, initialChips = "1000" } = {}) => {
     offset = 0;
     repository = memoryRepository(gold, inventories);
     let roll = 0;
     let inventory = 0;
     return createHandler({
-        env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01" },
+        env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01", INITIAL_CHIPS: initialChips },
         repository,
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
