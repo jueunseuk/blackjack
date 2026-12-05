@@ -1,13 +1,14 @@
-import { useEffect, useRef } from "react";
-import { ArrowLeftRight, Copy, ListChecks, RefreshCw, Repeat2, Sparkles, Undo2 } from "lucide-react";
+import { useState } from "react";
 import styled, { css, keyframes } from "styled-components";
 
-import { HelpButton } from "@/components/game/HelpButton";
+import { ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { score } from "../../../shared/scoring.js";
+import { AbilityCard } from "@/components/abilities/AbilityCard";
+import { signedChips } from "@/components/game/ChipAmount";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
-import { ABILITIES } from "@/constants/app";
-import { breakpoint, Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
+import { formatChips } from "@/constants/app";
+import { Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
 
-const icons = { undo: Undo2, redraw: RefreshCw, choice: ListChecks, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy, goldenBlessing: Sparkles };
 const describeCard = (card) => `${card.rank} ${card.suit}${card.points == null ? "" : ` · ${card.points}점`}`;
 
 const groupAbilities = (items) => {
@@ -20,74 +21,74 @@ const groupAbilities = (items) => {
     return [...grouped.values()];
 };
 
-const AbilityTile = ({ item, selected, disabled, onSelect, onHelp }) => {
-    const hold = useRef(null);
-    const consumedPress = useRef(false);
-    const { type, count, reason } = item;
-    const ability = ABILITIES[type];
-    const Icon = icons[type];
-    const handleInfo = () => onHelp({ ability: type, reason });
-    const clearHold = () => {
-        window.clearTimeout(hold.current?.timer);
-        hold.current = null;
-    };
-    useEffect(() => () => window.clearTimeout(hold.current?.timer), []);
-    const handlePressStart = (event) => {
-        consumedPress.current = false;
-        if (event.pointerType !== "touch") return;
-        const { clientX, clientY } = event;
-        hold.current = { clientX, clientY, timer: window.setTimeout(() => {
-            hold.current = null;
-            consumedPress.current = true;
-            handleInfo();
-        }, 520) };
-    };
-    const handlePressMove = (event) => {
-        if (hold.current && Math.hypot(hold.current.clientX - event.clientX, hold.current.clientY - event.clientY) > 10) clearHold();
-    };
-    const handleSelect = () => {
-        if (!consumedPress.current) onSelect(item.id);
-        consumedPress.current = false;
-    };
-    return <Tile>
-        <TileButton type="button" title={reason ?? ability.help} disabled={disabled || !!reason} aria-pressed={selected}
-            onPointerDown={handlePressStart} onPointerMove={handlePressMove} onPointerUp={clearHold} onPointerCancel={clearHold} onPointerLeave={clearHold} onClick={handleSelect}>
-            <Icon size={17} aria-hidden="true" /><strong>{ability.name}</strong>{count > 1 && <Count>×{count}</Count>}
-        </TileButton>
-        <HelpButton label={`${ability.name} 도움말`} description={reason ?? ability.help} onClick={handleInfo} align="start" />
-    </Tile>;
+const PrecisionInput = ({ hand, target, event, adjustment, onAdjust, disabled }) => <Stack>
+    <p>현재 {hand.score}점 · 목표 {target}점</p>
+    <Row role="group" aria-label="정밀 보정값">{PRECISION_VALUES.map((value) =>
+        <PointButton key={value} type="button" disabled={disabled} aria-pressed={adjustment === value} onClick={() => onAdjust(value)}>{signedChips(value)}</PointButton>)}</Row>
+    <p aria-live="polite">{adjustment == null ? "보정값을 선택하세요." : `예상 점수 ${score(hand.cards, target, event, adjustment).total}점`}</p>
+    <Muted as="small">정밀 보정을 적용한 핸드는 특별 배당 자격이 사라집니다.</Muted>
+</Stack>;
+
+const CardPreview = ({ hand, round, type, targetCards }) => {
+    const target = type === "surgicalRemoval" ? targetCards.mine : type === "steal" ? targetCards.theirs : null;
+    if (!target) return null;
+    const cards = type === "surgicalRemoval" ? hand.cards.filter(({ id }) => id !== target.id) : [...hand.cards, target];
+    return <p aria-live="polite">내 예상 점수 {score(cards, round.targetScore, round.event, hand.precision ?? 0).total}점
+        {type === "steal" && " · 강탈 발동 시"}</p>;
 };
 
-export const GameAbilities = ({ view, me, other, selected, item, targetCards, disabled, instant, onSelect, onCancel, onUse, onChoose, onHelp }) => {
-    const { choice, remaining, used } = view;
-    const groups = groupAbilities(view.items);
-    const canConfirm = !disabled && !item?.reason && (!item?.cardIds || targetCards.mine) && (!item?.otherCardIds || targetCards.theirs);
-    const chosen = used[me.id];
+export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
+    onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
+    const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
+    const { choice, remaining, used, special } = view;
+    const showSpecial = tab === SPECIAL_ABILITY;
+    const primary = showSpecial ? special : { items: groupAbilities(view.items), used };
+    const chosen = primary.used[me.id];
+    const count = showSpecial ? primary.items.reduce((sum, current) => sum + BigInt(current.count), 0n).toLocaleString("ko-KR") : formatChips(remaining[me.id]);
+    const items = chosen && !primary.items.some(({ type }) => type === chosen)
+        ? [...primary.items, { type: chosen, id: `used-${chosen}`, count: 0 }] : primary.items;
+    const ability = item && abilityDefinition(item.type, round.rulesVersion);
+    const canConfirm = item && !disabled && !item.reason && (!item.cardIds || targetCards.mine) &&
+        (!item.otherCardIds || targetCards.theirs) && (ability.selection !== "number" || selected.adjustment != null);
     return <AbilityPanel aria-labelledby="abilities-title"><Stack>
-        <InventoryHead><h2 id="abilities-title">특수 능력</h2><Muted>내 능력 {remaining[me.id]}개 · 상대 {remaining[other.id]}개</Muted></InventoryHead>
-        {chosen && <Muted as="small">이번 라운드에서 {ABILITIES[chosen].name} 사용. 남은 능력은 다음 라운드에서 사용할 수 있습니다.</Muted>}
+        <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">선택한 분류 {count}개 보유</Muted></InventoryHead>
         {choice ? <Stack>
             {choice.options ? <>
-                <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. 나머지 카드는 버려집니다.</p>
+                <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. {round.rulesVersion >= ABILITY_REWORK_VERSION
+                    ? "나머지 카드는 상대에게 공개로 지급됩니다." : "나머지 카드는 버려집니다."}</p>
                 <Cards role="group" aria-labelledby="choose-card-title">{choice.options.map((card, index) => <Candidate key={card.id}
                     type="button" disabled={disabled} aria-label={`${index + 1}번 ${describeCard(card)} 선택`} $animate={!instant} onClick={() => onChoose(card.id)}>
                     <PlayingCard card={card} />
                 </Candidate>)}</Cards>
             </> : <Muted role="status">{other.name}님이 카드 한 장을 고르고 있습니다.</Muted>}
         </Stack> : <>
-            {groups.length > 0 && <AbilityGrid>{groups.map((group) => <AbilityTile key={group.type} item={group} selected={item?.id === group.id}
-                disabled={disabled} onSelect={onSelect} onHelp={onHelp} />)}</AbilityGrid>}
-            {!groups.length && !chosen && <Muted as="small">보유한 능력이 없습니다.</Muted>}
-            {item && <Confirm aria-label="특수 능력 사용 확인">
-                <strong>{ABILITIES[item.type].name}</strong>
-                <p>{ABILITIES[item.type].help}</p>
+            <Categories role="group" aria-label="능력 분류">
+                {[[NORMAL_ABILITY, "특수 능력"], [SPECIAL_ABILITY, "스페셜 능력"]].map(([category, label]) =>
+                    <Button key={category} aria-pressed={tab === category} onClick={() => { setTab(category); onCancel(); }}>{label}</Button>)}
+            </Categories>
+            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 특수 능력 ${remaining[other.id]}개`}</Muted>
+            {items.length > 0 && <AbilityRail aria-label={showSpecial ? "스페셜 능력 카드" : "특수 능력 카드"}>
+                {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
+                    reason={entry.reason ?? (entry.count === 0 ? "이번 라운드에서 이미 사용했습니다." : disabled ? "현재 카드 조작이 잠겨 있습니다." : undefined)}
+                    pending={busy && item?.id === entry.id} consumed={entry.type === chosen && entry.count === 0}
+                    onSelect={() => onSelect(entry.id)} onInfo={onHelp} />)}
+            </AbilityRail>}
+            {!items.length && <Muted as="small">{showSpecial ? "보유한 스페셜 능력이 없습니다."
+                : settings.abilities ? "보유한 특수 능력이 없습니다." : "이 게임은 특수 능력 지급이 꺼져 있습니다."}</Muted>}
+            {item && <Confirm aria-label={`${showSpecial ? "스페셜 능력" : "특수 능력"} 사용 확인`}>
+                <strong>{ability.name}</strong><p>{ability.help}</p>
+                {showSpecial && <Muted as="small">{ability.safe ? "한 개를 예약합니다. 정상 정산에서 미발동하면 반환합니다. 폴드와 게임 취소에는 소모가 확정됩니다."
+                    : "확정하면 보관함에서 한 개를 사용합니다."}</Muted>}
                 {item.reason && <Muted as="small">{item.reason}</Muted>}
-                {item.cardIds && <p role="status">
-                    {targetCards.mine ? `내 카드 ${describeCard(targetCards.mine)}` : "테이블에서 내 공개 카드를 선택하세요."}
-                    {item.otherCardIds && (targetCards.theirs ? ` · 상대 카드 ${describeCard(targetCards.theirs)}` : " 상대 공개 카드도 한 장 선택하세요.")}
+                {ability.selection === "number" && hand && <PrecisionInput hand={hand} target={round.targetScore} event={round.event}
+                    adjustment={selected.adjustment} onAdjust={onAdjust} disabled={disabled} />}
+                {(item.cardIds || item.otherCardIds) && <p role="status">
+                    {item.cardIds && (targetCards.mine ? `내 카드 ${describeCard(targetCards.mine)}` : "테이블에서 내 공개 카드를 선택하세요.")}
+                    {item.otherCardIds && (targetCards.theirs ? ` 상대 카드 ${describeCard(targetCards.theirs)}` : " 테이블에서 상대 공개 카드를 선택하세요.")}
                 </p>}
+                {hand && <CardPreview hand={hand} round={round} type={ability.id} targetCards={targetCards} />}
                 <Row><Button type="button" onClick={onCancel}>선택 취소</Button>
-                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected)}>{item.type === "choice" ? "후보 카드 보기" : "능력 사용"}</Button></Row>
+                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{item.type === "choice" ? "후보 카드 보기" : "능력 사용"}</Button></Row>
             </Confirm>}
         </>}
     </Stack></AbilityPanel>;
@@ -97,22 +98,21 @@ const AbilityPanel = styled(Panel)`padding: clamp(8px, 2vw, 14px); > div { gap: 
 const InventoryHead = styled.div`
     display: flex; justify-content: space-between; gap: 5px 12px; align-items: baseline; flex-wrap: wrap;
     h2 { font-size: 1rem; }
-    p { font-size: .8125rem; }
 `;
-const AbilityGrid = styled.div`
-    display: grid; gap: 5px; grid-template-columns: repeat(2, minmax(0, 1fr));
-    @media (min-width: ${breakpoint.tablet}) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+const Categories = styled.div`
+    display: flex; flex-wrap: wrap; gap: 6px;
+    button { padding-inline: 12px; font-size: .875rem; }
+    button[aria-pressed="true"] { color: ${({ theme }) => theme.primary}; border-color: currentColor; }
 `;
-const Tile = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 3px;`;
-const TileButton = styled(Button)`
-    min-width: 0; padding: 4px; gap: 3px; color: ${({ theme }) => theme.warning}; background: ${({ theme }) => theme.raised};
-    font-size: .8125rem; user-select: none; touch-action: pan-y;
-    &[aria-pressed="true"] { border-color: ${({ theme }) => theme.warning}; }
-    svg { flex: 0 0 auto; }
+const AbilityRail = styled.div`
+    display: grid; grid-auto-flow: column; grid-auto-columns: clamp(145px, 47%, 164px); justify-content: start;
+    gap: 8px; padding: 5px 4px 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin;
+    > article { scroll-snap-align: start; }
 `;
-const Count = styled.span`font-variant-numeric: tabular-nums; color: ${({ theme }) => theme.text};`;
-const Confirm = styled(Stack)`
-    background: ${({ theme }) => theme.bg}; border-radius: 8px; padding: 8px; gap: 6px; font-size: .875rem;
+const Confirm = styled(Stack)`background: ${({ theme }) => theme.bg}; border-radius: 8px; padding: 10px; gap: 8px; font-size: .875rem;`;
+const PointButton = styled(Button)`
+    min-width: 44px; padding: 4px; font-variant-numeric: tabular-nums;
+    &[aria-pressed="true"] { color: ${({ theme }) => theme.primary}; border-color: currentColor; }
 `;
 const appear = keyframes`from { opacity: .3; transform: translateY(6px); } to { opacity: 1; transform: none; }`;
 const Candidate = styled(Button)`

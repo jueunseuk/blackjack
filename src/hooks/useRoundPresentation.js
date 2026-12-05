@@ -16,6 +16,7 @@ export const useRoundPresentation = (room, status) => {
     const wasSuspended = useRef(suspended);
     const needsSnapshot = suspended || wasSuspended.current || frame.id !== round.id || frame.sequence > lastSequence
         || (events.length > 0 && frame.sequence < events[0].sequence - 1);
+    const showSnapshot = needsSnapshot || (!frame.hold && frame.sequence === lastSequence);
 
     useEffect(() => {
         const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -32,8 +33,8 @@ export const useRoundPresentation = (room, status) => {
     useLayoutEffect(() => {
         latest.current = room;
         wasSuspended.current = suspended;
-        if (needsSnapshot) setFrame(snapshotPresentation(room));
-    }, [room, needsSnapshot, suspended]);
+        if (showSnapshot) setFrame(snapshotPresentation(room));
+    }, [room, showSnapshot, suspended]);
 
     useEffect(() => {
         if (needsSnapshot || (!frame.hold && frame.sequence === lastSequence)) return;
@@ -47,6 +48,6 @@ export const useRoundPresentation = (room, status) => {
         return () => window.clearTimeout(timer);
     }, [frame, lastSequence, needsSnapshot]);
 
-    const displayed = needsSnapshot ? snapshotPresentation(room) : frame;
+    const displayed = showSnapshot ? snapshotPresentation(room) : frame;
     return { frame: displayed, isPlaying: !needsSnapshot && (Boolean(frame.hold) || frame.sequence !== lastSequence), skipMotion: needsSnapshot };
 };

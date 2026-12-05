@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const settings = (page) => page.getByRole("link", { name: "설정", exact: true });
-const input = (page, name) => page.getByRole("textbox", { name: `${name} 변경할 보유 칩` });
+const balances = (page) => page.getByRole("region", { name: "보유 재화" });
 
 const join = async (page, id) => {
     await page.getByLabel("플레이어 프로필").selectOption(id);
@@ -26,7 +26,7 @@ const command = async (page, path, body = {}) => {
     return (await response.json()).data;
 };
 
-test("설정 인증과 반응형 칩 관리, 최신 데이터 동기화 및 오래된 확인 요청을 검증한다", async ({ browser, baseURL, request }) => {
+test("설정 인증, 반응형 읽기 전용 재화와 오래된 초기화 확인 요청을 검증한다", async ({ browser, baseURL, request }) => {
     expect((await request.post("/__browser/reset")).ok()).toBe(true);
     const mobile = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 } });
     const desktop = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 } });
@@ -41,53 +41,31 @@ test("설정 인증과 반응형 칩 관리, 최신 데이터 동기화 및 오�
         await expect(a).toHaveURL(/\/join$/);
         await join(a, "PLAYER_ONE");
         await expect(a).toHaveURL(/\/settings$/);
-        await expect(input(a, "Player 1")).toHaveValue("1000");
+        await expect(balances(a)).toContainText("보유 칩 1,000");
         expect(await a.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
         await b.goto("/settings");
         await join(b, "PLAYER_TWO");
         await expect(b).toHaveURL(/\/settings$/);
-        await expect(input(b, "Player 2")).toHaveValue("1000");
-        await expect(input(b, "Player 2")).toBeEnabled();
+        await expect(balances(b)).toContainText("Player 2");
         expect(await b.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
         await a.reload();
         await expect(a).toHaveURL(/\/settings$/);
-        await expect(input(a, "Player 1")).toBeEnabled();
+        await expect(balances(a)).toContainText("보유 칩 1,000");
+        await expect(a.getByRole("textbox")).toHaveCount(0);
+        await expect(button(a, "저장")).toHaveCount(0);
+        await expect(balances(a).getByRole("link", { name: "칩 충전" })).toHaveAttribute("href", "/shop/chips");
 
-        for (const invalid of ["-1", "1.5", "1000000001"]) {
-            await input(a, "Player 1").fill(invalid);
-            await expect(input(a, "Player 1")).toHaveAttribute("aria-invalid", "true");
-            await expect(button(a, "저장")).toBeDisabled();
-        }
-
-        await input(a, "Player 1").fill("5000");
-        await input(a, "Player 2").fill("750");
-        await button(a, "저장").click();
-        const confirmation = a.getByRole("dialog", { name: "보유 칩을 변경하시겠습니까?" });
-        await expect(confirmation).toContainText("Player 1 1,000 → 5,000칩");
-        await expect(confirmation).toContainText("Player 2 1,000 → 750칩");
+        await button(a, "전체 초기화").click();
+        const confirmation = a.getByRole("dialog", { name: "게임 기록과 게임방 설정을 초기화하시겠습니까?" });
         await a.keyboard.press("Escape");
         await expect(confirmation).toBeHidden();
-        await expect(button(a, "저장")).toBeFocused();
-
-        await button(a, "저장").click();
-        await button(confirmation, "변경").click();
-        await expect(a.getByRole("status").filter({ hasText: "보유 칩을 변경했습니다." })).toBeVisible();
-        await expect(input(b, "Player 1")).toHaveValue("5000");
-        await expect(input(b, "Player 2")).toHaveValue("750");
-
-        await input(a, "Player 1").fill("3000");
-        await button(a, "저장").click();
-        await button(b, "기본값으로 설정").click();
-        const defaults = b.getByRole("dialog", { name: "보유 칩을 변경하시겠습니까?" });
-        await button(b, "저장").click();
-        await expect(defaults).toContainText("Player 1 5,000 → 1,000칩");
-        await button(defaults, "변경").click();
-        await expect(defaults).toBeHidden();
-        await expect(input(b, "Player 1")).toHaveValue("1000");
-        await button(confirmation, "변경").click();
+        await expect(button(a, "전체 초기화")).toBeFocused();
+        await button(a, "전체 초기화").click();
+        await command(b, "settings/reset/statistics", { password: "browser-fixture" });
+        await confirmation.getByLabel("입장 암호 다시 입력").fill("browser-fixture");
+        await button(confirmation, "전체 초기화").click();
         await expect(confirmation.getByRole("alert")).toContainText("상태");
         await button(confirmation, "취소").click();
-        await expect(input(a, "Player 2")).toHaveValue("1000");
         expect((await room(a)).players.map(({ chips }) => chips)).toEqual([1000, 1000]);
     } finally {
         await mobile.close();
@@ -113,7 +91,7 @@ test("게임 중 수정 잠금, 암호 재검증, 기록 동기화와 전체 초
         await command(a, "room/start");
         await settings(a).click();
         await expect(a).toHaveURL(/\/settings$/);
-        await expect(input(a, "Player 1")).toBeDisabled();
+        await expect(balances(a)).toBeVisible();
         await expect(button(a, "기록 초기화")).toBeDisabled();
         await expect(button(a, "전체 초기화")).toBeDisabled();
 
@@ -131,12 +109,12 @@ test("게임 중 수정 잠금, 암호 재검증, 기록 동기화와 전체 초
         await b.getByRole("link", { name: "전적", exact: true }).click();
         await expect(b.getByText(/2인 대결 규칙/)).toHaveCount(2);
         const beforeReset = (await room(a)).players;
-        const balances = beforeReset.map(({ chips }) => chips);
+        const chipsBefore = beforeReset.map(({ chips }) => chips);
         const gold = beforeReset.map((player) => player.gold);
         expect(gold).toContain(1);
         await button(a, "기록 초기화").click();
         const reset = a.getByRole("dialog", { name: "게임 기록을 초기화하시겠습니까?" });
-        await expect(reset).toContainText("현재 보유 칩과 게임방 설정은 유지됩니다.");
+        await expect(reset).toContainText("무료 칩 적립 시간은 보존됩니다.");
         await expect(button(reset, "기록 초기화")).toBeDisabled();
         await reset.getByLabel("입장 암호 다시 입력").fill("wrong");
         await button(reset, "기록 초기화").click();
@@ -146,19 +124,17 @@ test("게임 중 수정 잠금, 암호 재검증, 기록 동기화와 전체 초
         await button(reset, "기록 초기화").click();
         await expect(a.getByRole("status").filter({ hasText: "게임 기록을 초기화했습니다." })).toBeVisible();
         await expect(b.getByText("완료한 라운드가 없습니다.")).toBeVisible();
-        expect((await room(a)).players.map(({ chips }) => chips)).toEqual(balances);
+        expect((await room(a)).players.map(({ chips }) => chips)).toEqual(chipsBefore);
 
         await button(a, "전체 초기화").click();
-        const full = a.getByRole("dialog", { name: "게임 기록과 보유 칩을 초기화하시겠습니까?" });
-        await expect(full).toContainText("보유한 골드 코인은 유지됩니다.");
+        const full = a.getByRole("dialog", { name: "게임 기록과 게임방 설정을 초기화하시겠습니까?" });
+        await expect(full).toContainText("보유 칩, 골드 코인, 구매한 스페셜 능력과 무료 칩 적립 시간은 보존됩니다.");
         await full.getByLabel("입장 암호 다시 입력").fill("browser-fixture");
         await button(full, "전체 초기화").click();
-        await expect(a.getByRole("status").filter({ hasText: "게임 기록과 보유 칩을 초기화했습니다." })).toBeVisible();
-        await expect(input(a, "Player 1")).toHaveValue("1000");
-        await expect(input(a, "Player 2")).toHaveValue("1000");
-        expect((await room(a)).players.map((player) => player.gold)).toEqual(gold);
+        await expect(a.getByRole("status").filter({ hasText: "게임 기록과 게임방 설정을 초기화했습니다." })).toBeVisible();
+        expect((await room(a)).players.map((player) => [player.chips, player.gold])).toEqual(chipsBefore.map((chips, index) => [chips, gold[index]]));
         const chipsRow = b.getByRole("row", { name: /^보유 칩/ });
-        await expect(chipsRow.getByRole("cell", { name: "1,000" })).toHaveCount(2);
+        for (const [index, chips] of chipsBefore.entries()) await expect(chipsRow.getByRole("cell").nth(index)).toHaveText(chips.toLocaleString("ko-KR"));
     } finally {
         await one.close();
         await two.close();

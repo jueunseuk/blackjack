@@ -45,10 +45,10 @@ it.each(Array.from({ length: 9 }, (_, index) => index + 2))("행운의 숫자 %i
     original[4].reversed = true;
     original[5].copy = true;
     expect(event).toEqual({ type: "luckyNumber", luckyNumber });
-    expect(luckyBonus({ cards: original, bet: 105 }, event)).toBe(105);
-    expect(luckyBonus({ cards: [original[0]], bet: 105 }, event)).toBe(52);
-    expect(luckyBonus({ cards: [...original.slice(1, 4), original[5]], bet: 105 }, event)).toBe(0);
-    expect(luckyBonus({ cards: cards(...Array(8).fill(rank)), bet: 105 }, event)).toBe(315);
+    expect(luckyBonus(original, 105, event)).toBe(105);
+    expect(luckyBonus([original[0]], 105, event)).toBe(52);
+    expect(luckyBonus([...original.slice(1, 4), original[5]], 105, event)).toBe(0);
+    expect(luckyBonus(cards(...Array(8).fill(rank)), 105, event)).toBe(315);
 });
 
 it("마이너스의 날과 반전은 카드 효과를 한 번씩 적용하고 에이스를 다시 계산한다", () => {

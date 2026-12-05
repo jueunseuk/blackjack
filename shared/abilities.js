@@ -1,0 +1,70 @@
+export const NORMAL_ABILITY = "ability";
+export const SPECIAL_ABILITY = "special";
+export const ABILITY_REWORK_VERSION = 7;
+
+const definition = (id, category, name, english, short, help, condition, color, selection, rarity, price, extra = {}) => ({
+    id, category, name, english, short, help, condition, color, selection, rarity, price, enabled: true, purchasable: price !== null, ...extra
+});
+
+export const NORMAL_ABILITIES = {
+    undo: definition("undo", NORMAL_ABILITY, "되돌리기", "Undo", "내 공개 카드 중 무작위 한 장 제거",
+        "내 공개 카드 중 무작위 한 장을 제거합니다. 음수 카드가 사라지면 내 점수가 오를 수 있고, 제거한 카드는 덱으로 돌아가지 않습니다.",
+        "제거 후 두 장 이상을 남깁니다. 공개 복제 카드도 대상입니다.", "#72b5ff", "random", "common", null),
+    redraw: definition("redraw", NORMAL_ABILITY, "재추첨", "Redraw", "마지막 공개 카드 다시 뽑기",
+        "마지막으로 획득한 공개 카드를 덱의 새 카드 한 장으로 교체합니다. 덱에 카드가 한 장 이상 필요합니다.",
+        "내 공개 카드와 덱의 새 카드가 필요합니다.", "#63dbca", "none", "common", null, { random: true }),
+    choice: definition("choice", NORMAL_ABILITY, "선택", "Choice", "덱의 두 장 중 한 장 선택",
+        "다음 두 장을 본인만 확인합니다. 고른 카드는 내게, 나머지는 상대에게 공개로 배분합니다. 후보를 확인할 때 능력이 소모됩니다.",
+        "덱에 두 장이 있으며 양쪽 핸드에 한 장씩 추가할 수 있어야 합니다.", "#c0a4ff", "candidates", "common", null),
+    reverse: definition("reverse", NORMAL_ABILITY, "반전", "Reverse", "무작위 내 공개 카드의 부호 반전",
+        "내 공개 카드 중 무작위 한 장의 유효 점수 부호를 반전합니다. 이벤트 점수를 반영합니다.",
+        "공개 카드 중 에이스와 0점으로 무효화된 카드는 제외합니다.", "#ff8f9c", "random", "common", null),
+    swap: definition("swap", NORMAL_ABILITY, "교환", "Swap", "양쪽 공개 카드 한 장씩 교환",
+        "양쪽 핸드에서 실제 공개 카드를 무작위로 한 장씩 골라 교환합니다. 이미 스탠드한 상대에게도 사용할 수 있고 카드 효과는 유지됩니다.",
+        "양쪽 핸드에 복제 카드가 아닌 공개 카드가 있어야 합니다.", "#ffb478", "random", "common", null),
+    copy: definition("copy", NORMAL_ABILITY, "복제", "Copy", "내 공개 카드 한 장 무작위 복제",
+        "내 핸드에서 실제 공개 카드를 무작위로 한 장 골라 복제합니다. 복제 카드의 점수와 효과는 적용되며 행운의 숫자 보상에서는 제외합니다.",
+        "내 핸드에 실제 공개 카드가 있고 카드를 추가할 수 있어야 합니다.", "#9ca7ff", "random", "common", null),
+    goldenBlessing: definition("goldenBlessing", NORMAL_ABILITY, "황금의 축복", "Golden Blessing", "라운드 승자의 골드 보상 2배",
+        "이번 라운드에서 이긴 플레이어가 골드 코인을 2개 획득합니다. 상대방이 승리하면 상대방이 보상을 받으며 효과는 한 번만 적용됩니다.",
+        "양쪽 모두 아직 이번 라운드에 황금의 축복을 사용하지 않았어야 합니다.", "#f3cb75", "none", "common", null),
+    erase: definition("erase", NORMAL_ABILITY, "소거", "Erase", "상대 공개 카드 한 장 무작위 제거",
+        "상대방의 공개 카드 중 무작위 한 장을 제거합니다. 제거된 카드는 덱으로 돌아가지 않습니다. 최초 두 장의 비공개 카드는 제거할 수 없습니다.",
+        "공개 복제 카드도 대상입니다. 상대 핸드에는 제거 후 두 장 이상 남아야 합니다.", "#ff8fba", "random", "common", null),
+    forcedDraw: definition("forcedDraw", NORMAL_ABILITY, "강제 드로우", "Forced Draw", "덱의 다음 공개 카드를 상대에게 지급",
+        "덱의 카드 한 장을 상대에게 공개로 지급합니다. 카드에 따라 상대에게 이득이 될 수 있고 이미 스탠드한 상대에게도 적용됩니다.",
+        "덱에 카드가 있고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#7dd5e9", "none", "common", null, { random: true }),
+    donate: definition("donate", NORMAL_ABILITY, "기부", "Donate", "내 공개 카드 한 장을 무작위로 전달",
+        "내 실제 공개 카드 중 무작위 한 장을 상대에게 넘깁니다. 양쪽 점수와 스탠드한 상대의 버스트를 다시 계산합니다.",
+        "내 핸드에 두 장 이상 남고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#edb78b", "random", "common", null)
+};
+export const SPECIAL_ABILITIES = {
+    insurance: definition("insurance", SPECIAL_ABILITY, "패배 보험", "Insurance", "점수 비교 패배 시 확정 베팅의 절반 반환",
+        "이번 라운드에서 일반적인 점수 비교로 패배하면 최종 확정 베팅 금액의 50%를 돌려받습니다. Fold에는 적용되지 않습니다.",
+        "확정한 초기·추가 베팅을 합산하며, 반환액의 소수점은 버립니다.", "#69e6b4", "none", "rare", 1),
+    nullify: definition("nullify", SPECIAL_ABILITY, "무효화", "Nullify", "정산 시 상대에게 불리할 때만 0점",
+        "상대 공개 카드 한 장을 지정합니다. 정상 정산에서 상대 핸드가 약해질 때만 0점으로 만들며, 발동하지 않으면 능력 한 개를 돌려받습니다.",
+        "최초 비공개 카드와 이미 무효화된 카드를 제외합니다. 공개 복제 카드도 지정할 수 있습니다.", "#ca9fff", "opponent", "epic", 5, { safe: true }),
+    surgicalRemoval: definition("surgicalRemoval", SPECIAL_ABILITY, "정밀 제거", "Surgical Removal", "직접 고른 내 공개 카드 한 장 제거",
+        "내 공개 카드 중 원하는 한 장을 제거합니다. 제거 후 예상 점수를 보고 확정할 수 있습니다.",
+        "공개 복제 카드도 고를 수 있습니다. 제거 후 두 장 이상이 남고, 특별 배당 자격은 복원되지 않습니다.", "#8ee5d7", "own", "epic", 7),
+    precision: definition("precision", SPECIAL_ABILITY, "정밀 보정", "Precision", "내 핸드의 점수에 ±1~3점 적용",
+        "자신의 핸드에 -3~+3점의 보정값을 적용합니다. 보정 효과는 이번 라운드가 끝날 때까지 유지되며 특별 배당은 적용되지 않습니다.",
+        "0을 제외한 정수 보정값을 선택합니다. 보정값을 포함해 에이스를 계산합니다.", "#77acff", "number", "legendary", 10),
+    steal: definition("steal", SPECIAL_ABILITY, "강탈", "Steal", "안전 발동 시 상대 공개 카드 한 장 획득",
+        "상대의 실제 공개 카드 한 장을 지정합니다. 정상 정산에서 안전 조건을 충족하면 가져오고, 발동하지 않으면 능력 한 개를 돌려받습니다.",
+        "복제 카드는 제외합니다. 양쪽 카드 수 제한을 지키고, 내 핸드가 약해지거나 상대가 강해지는 경우에는 발동하지 않습니다.", "#f6ad8d", "opponent", "legendary", 12, { safe: true })
+};
+export const ABILITY_CATALOG = { ...NORMAL_ABILITIES, ...SPECIAL_ABILITIES };
+export const PRECISION_VALUES = [-3, -2, -1, 1, 2, 3];
+
+const legacyDetails = {
+    undo: { selection: "none", short: "마지막 공개 카드 제거", help: "마지막 공개 카드를 제거합니다. 핸드에 두 장 이상이 남아야 합니다." },
+    choice: { help: "덱의 다음 두 장을 본인만 확인하고 한 장을 고릅니다. 고르지 않은 카드는 버립니다.", condition: "덱에 두 장이 있고 내 핸드에 한 장을 추가할 수 있어야 합니다." },
+    reverse: { selection: "none", short: "마지막 공개 카드의 부호 반전", help: "마지막 공개 카드의 유효 점수 부호를 반전합니다.", condition: "마지막 공개 카드가 에이스 이외의 카드여야 합니다." },
+    swap: { selection: "both", help: "양쪽 핸드의 실제 공개 카드를 직접 하나씩 골라 교환합니다. 카드 효과는 유지됩니다." },
+    copy: { selection: "own", short: "직접 고른 내 공개 카드 복제", help: "내 핸드의 실제 공개 카드 한 장을 선택해 복제합니다." },
+    nullify: { safe: false, short: "상대 공개 카드 한 장을 0점으로 고정", help: "선택한 상대 공개 카드의 점수를 즉시 0으로 바꿉니다." }
+};
+export const abilityDefinition = (type, rulesVersion = ABILITY_REWORK_VERSION) => rulesVersion < ABILITY_REWORK_VERSION && Object.hasOwn(legacyDetails, type)
+    ? { ...ABILITY_CATALOG[type], ...legacyDetails[type] } : ABILITY_CATALOG[type];

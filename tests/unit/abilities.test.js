@@ -3,15 +3,17 @@ import { expect, it } from "vitest";
 import { abilityView, chooseCard, dealAbilities, useAbility } from "../../server/game/abilities.js";
 import { act, actionsFor, deal, newRound, publicHands } from "../../server/game/engine.js";
 import { publicEvents } from "../../server/game/events.js";
+import { SINGLE_HAND_RULES_VERSION } from "../../server/game/roundRules.js";
 import { GAME_DEFAULTS } from "../../shared/settings.js";
 import { ABILITIES } from "../../shared/strategy.js";
+import { seedLegacyHands } from "../fixtures/legacy.js";
 
 const [one, two] = ["PLAYER_ONE", "PLAYER_TWO"];
 const fixture = (ranks, { a = ["undo"], b = [], event = null, target = 21 } = {}) => {
     const settings = { ...GAME_DEFAULTS, eventChance: 0 };
     const inventories = Object.fromEntries([[one, a], [two, b]].map(([id, types]) => [id, types.map((type) => ({ id: id + type, type }))]));
     const round = newRound(1, 0, undefined, () => 0, { settings, inventories, random: () => target - 15 });
-    Object.assign(round, { event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
+    Object.assign(round, { rulesVersion: SINGLE_HAND_RULES_VERSION, event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
     const players = Object.fromEntries([one, two].map((id) => [id, {
         chips: 1000, peak: 1000, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, busts: 0, wagered: 0, profit: 0
     }]));
@@ -22,7 +24,7 @@ const fixture = (ranks, { a = ["undo"], b = [], event = null, target = 21 } = {}
         expect(actionsFor(state, id)).toContain(name);
         return act(state, id, name, round.events.length);
     };
-    const ability = (id, type, cardId, otherCardId) => useAbility(game, id, { abilityId: id + type, cardId, otherCardId }, round.events.length);
+    const ability = (id, type, cardId, otherCardId, options) => useAbility(game, id, { abilityId: id + type, cardId, otherCardId }, round.events.length, options);
     return { game, round, state, action, ability };
 };
 
@@ -40,6 +42,61 @@ it.each([1, 3, 10])("같은 종류를 포함해 %i개씩 독립 지급하고 인
     expect(new Set(Object.values(inventories).flat().map(({ id }) => id)).size).toBe(abilityCount * 2);
 });
 
+it("열 무작위 지급 위치가 열 종류에 일대일 대응한다", () => {
+    let index = 0;
+    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 10 }, (bound) => {
+        expect(bound).toBe(10);
+        return index++ % bound;
+    });
+    expect(Object.values(items).map((inventory) => inventory.map(({ type }) => type))).toEqual(Array(2).fill(Object.keys(ABILITIES)));
+});
+
+it("소거는 상대 공개 카드만 무작위로 제거해 버스트와 행운의 숫자를 다시 계산한다", () => {
+    const { game, round, action, ability } = fixture(["8", "6", "9", "8", "7", "-1"], { b: ["erase"], event: { type: "luckyNumber", luckyNumber: 7 } });
+    expect(ability(two, "erase")).toMatch(/차례/);
+    action(one, "hit");
+    action(one, "hit");
+    action(one, "stand");
+    const [hand] = round.hands[one];
+    const [first, second, lucky, last] = hand.cards;
+    expect(hand.bust).toBe(true);
+    expect(abilityView(game, two, false).items[0].targetIds).toEqual([lucky.id, last.id]);
+    expect(ability(two, "erase", first.id)).toMatch(/무작위/);
+    round.specialUsed[two] = "insurance";
+    expect(ability(two, "erase", undefined, undefined, { random: (bound) => { expect(bound).toBe(2); return 0; } })).toBeNull();
+    expect(hand.cards).toEqual([first, second, last]);
+    expect(hand).toMatchObject({ done: true, bust: false });
+    expect(round.turn).toEqual({ id: two });
+    expect(round.discard).toEqual([lucky]);
+    expect(round.deck).toHaveLength(0);
+    const event = publicEvents(round, two).at(-1);
+    expect(event).toMatchObject({ ability: "erase", removedCard: { id: lucky.id }, targetIds: [lucky.id, last.id] });
+    expect(event.changes[0]).not.toHaveProperty("score");
+    expect(event.changes[0].cards.slice(0, 2).every(({ isHidden }) => isHidden)).toBe(true);
+    const [winner] = action(two, "stand");
+    expect(winner.hands[0]).toMatchObject({ result: "WIN", paid: 200 });
+    expect(winner.hands[0]).not.toHaveProperty("luckyBonus");
+});
+
+it("소거는 공개 카드가 없으면 소모하지 않고 공개 복제 카드를 실제 버림 더미에 추가하지 않는다", () => {
+    const { game, round, action, ability } = fixture(["4", "6", "7", "8", "2"], { a: ["copy"], b: ["erase"] });
+    action(one, "hit");
+    const [hand] = round.hands[one];
+    const original = hand.cards.at(-1);
+    expect(ability(one, "copy", original.id)).toBeNull();
+    const copy = hand.cards.at(-1);
+    action(one, "stand");
+    const cards = hand.cards.splice(2);
+    expect(ability(two, "erase")).toMatch(/공개 카드/);
+    expect(game.inventories[two]).toHaveLength(1);
+    hand.cards.push(...cards);
+    expect(ability(two, "erase", undefined, undefined, { random: () => 1 })).toBeNull();
+    expect(hand.cards.at(-1)).toBe(original);
+    expect(hand.cards).not.toContain(copy);
+    expect(round.discard).toEqual([]);
+    expect(game.inventories[two]).toEqual([]);
+});
+
 it("되돌리기는 공개 카드만 제거하고 에이스를 재계산하며 내추럴 자격을 되살리지 않는다", () => {
     const { game, round, action, ability } = fixture(["A", "9", "K", "7", "7"]);
     expect(ability(one, "undo")).toMatch(/공개 카드/);
@@ -48,7 +105,7 @@ it("되돌리기는 공개 카드만 제거하고 에이스를 재계산하며 �
     expect(ability(one, "undo")).toBeNull();
     expect(round.discard).toEqual([last]);
     expect(round.deck).toHaveLength(0);
-    expect(round.turn).toEqual({ id: one, index: 0 });
+    expect(round.turn).toEqual({ id: one });
     expect(publicHands(round, one, one)[0]).toMatchObject({ score: 21, natural: false });
     expect(abilityView(game, one, false).items).toHaveLength(0);
     action(one, "stand");
@@ -173,7 +230,7 @@ it("제한된 선택의 5장에서는 되돌리기와 재추첨을 허용하고 
     const f = fixture(ranks, options);
     for (let index = 0; index < 3; index++) f.action(one, "hit");
     expect(actionsFor(f.state, one)).not.toContain("hit");
-    expect(actionsFor(f.state, one)).not.toContain("double");
+    expect(actionsFor(f.state, one)).toContain("stand");
     expect(f.ability(one, "choice")).toMatch(/최대 5장/);
     expect(f.ability(one, "copy")).toMatch(/최대 5장/);
     expect(abilityView(f.game, one, false).items.find(({ type }) => type === "redraw")).not.toHaveProperty("reason");
@@ -183,9 +240,9 @@ it("제한된 선택의 5장에서는 되돌리기와 재추첨을 허용하고 
     expect(f.round.turn.id).toBe(one);
 });
 
-it("스플릿 중 하나의 능력만 사용 가능하며 다음 핸드에서도 봉쇄 이유를 안내한다", () => {
-    const { game, round, action, ability } = fixture(["8", "7", "8", "6", "5", "4", "2"], { a: ["redraw", "reverse"] });
-    action(one, "split");
+it("저장된 스플릿은 다음 핸드에서도 라운드당 한 번의 능력 제한을 유지한다", () => {
+    const { state, game, round, action, ability } = fixture(["8", "7", "8", "6", "5", "4", "2"], { a: ["redraw", "reverse"] });
+    seedLegacyHands(state, one, { split: true });
     expect(ability(one, "redraw")).toBeNull();
     action(one, "stand");
     expect(round.turn).toEqual({ id: one, index: 1 });
@@ -208,6 +265,7 @@ it("선택은 후보 두 장을 고정하고 한 장만 공개한 뒤 다시 카
         a: ["choice", "redraw"], b: ["copy"], target: 25, event: { type: "limitedChoice" }
     });
     expect(ability(one, "choice")).toBeNull();
+    expect(round.choice).not.toHaveProperty("handIndex");
     const { options } = abilityView(game, one, false).choice;
     expect(options.map((card) => card.rank)).toEqual(["7", "-1"]);
     expect(abilityView(game, two, false).choice).toEqual({ playerId: one });

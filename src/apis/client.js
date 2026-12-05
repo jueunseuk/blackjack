@@ -11,3 +11,12 @@ export const api = async (path, { method = "GET", body, signal } = {}) => {
 };
 
 export const errorText = (error) => error.code ? error.message : "연결이 원활하지 않습니다. 잠시 후 다시 시도해 주세요.";
+
+export const newRequestId = () => {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleHelp, LogOut, Settings2, Square } from "lucide-react";
+import { Link } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
 
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -12,9 +13,11 @@ import { GameProgress } from "@/components/game/GameProgress";
 import { GameTable } from "@/components/game/GameTable";
 import { HelpButton } from "@/components/game/HelpButton";
 import { whyActionIsDisabled } from "@/components/game/actionDetails";
-import { ABILITIES, APP_NAME, CARD_ACTIONS } from "@/constants/app";
+import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { CHIP_RESCUE_MIN } from "../../shared/economy.js";
+import { APP_NAME, CARD_ACTIONS } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
-import { actionFeedback, guidanceFor, roundLog, turnStatusFor } from "@/game/roundMessages";
+import { actionFeedback, guidanceFor, roundLog, safeEffectText, turnStatusFor } from "@/game/roundMessages";
 import { eventsFor } from "@/game/roundPresentation";
 import { useRoundPresentation } from "@/hooks/useRoundPresentation";
 import { breakpoint, Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
@@ -34,14 +37,14 @@ export const GamePage = () => {
     const dialog = useRef(null);
     const leave = useRef(null);
     const menuHelp = useRef(null);
-    const canContinue = room.players.every((player) => player.chips >= game.settings.min);
+    const canContinue = game.canContinue;
     const disabled = busy || status !== "online" || game.paused || isPlaying;
     const { abilities } = game;
     const selected = selection?.roundId === round.id ? selection : null;
-    const item = selected && abilities?.items.find((entry) => entry.id === selected.abilityId);
+    const item = selected && [...(abilities?.items ?? []), ...(abilities?.special.items ?? [])].find((entry) => entry.id === selected.abilityId);
     const selecting = Boolean(item);
-    const targeting = item?.cardIds && !item.reason && !disabled ? {
-        mine: { ids: item.cardIds, selected: selected.cardId },
+    const targeting = item && !item.reason && !disabled ? {
+        ...(item.cardIds && { mine: { ids: item.cardIds, selected: selected.cardId } }),
         ...(item.otherCardIds && { theirs: { ids: item.otherCardIds, selected: selected.otherCardId } })
     } : null;
     const targetCards = item ? {
@@ -49,12 +52,17 @@ export const GamePage = () => {
         theirs: frame.hands[other.id]?.flatMap(({ cards }) => cards).find(({ id }) => id === selected.otherCardId)
     } : {};
     const isSettled = frame.stage === "result" && !frame.hold;
+    const pending = isSettled ? [] : abilities?.pending ?? round.safeEffects ?? [];
+    const needsChips = room.players.some(({ chips }) => chips < game.settings.min);
+    const lowerMinimum = needsChips && room.players.every(({ chips }) => chips >= CHIP_RESCUE_MIN);
+    const usedAbilities = [...Object.entries(abilities?.used ?? {}), ...Object.entries(abilities?.special.used ?? {})];
     const shownEvents = eventsFor(round).filter((event) => event.sequence <= frame.sequence && (!frame.hold || event.sequence !== frame.hold.event.sequence
         || !["CARD_DRAWN", "CARD_REVEALED", "ROUND_SETTLED"].includes(event.type)));
-    const guidance = guidanceFor(frame, game, me, other, status, !canContinue);
+    const guidance = !canContinue && !needsChips && status === "online" && !game.paused && (isSettled || frame.stage === "betting")
+        ? "현재 잔액에서 배당을 정산할 수 있는 베팅 금액이 없어요." : guidanceFor(frame, game, me, other, status, needsChips);
     const lastAction = shownEvents.findLast((event) => event.playerId && (event.type.startsWith("HAND_") || ["CARD_DRAWN", "WAGER_CALLED", "ABILITY_USED", "CHOICE_SELECTED"].includes(event.type)));
     const feedback = frame.stage === "player" ? actionFeedback(lastAction, me, other, targetScore) : "";
-    const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index] : null;
+    const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index ?? 0] : null;
     const disabledReason = game.paused ? "게임이 일시 정지되었어요." : status !== "online" ? "서버 연결을 확인하고 있어요."
         : busy ? "이전 요청을 처리하고 있어요." : isPlaying ? "카드 배분 또는 진행 전환을 표시하고 있어요."
         : abilities?.choice ? "선택 능력의 카드 선택을 먼저 완료해 주세요."
@@ -64,7 +72,7 @@ export const GamePage = () => {
         : round.turn?.id !== me.id ? "현재 상대방의 차례입니다." : "";
     const availableActions = disabledReason ? [] : game.actions;
     const helpReason = CARD_ACTIONS.includes(help?.action) && !availableActions.includes(help.action)
-        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, chips: me.chips, settings: game.settings, deckRemaining: round.deckRemaining, event: round.event }) : help?.reason;
+        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, deckRemaining: round.deckRemaining, event: round.event }) : help?.reason;
     const helpDetail = useMemo(() => help?.action ? { action: help.action, reason: helpReason } : help, [help, helpReason]);
     const canEnd = status === "online" && me.connected;
     const folding = confirmation?.action === "fold";
@@ -102,8 +110,9 @@ export const GamePage = () => {
         const field = mine ? "cardId" : "otherCardId";
         return { ...previous, [field]: previous[field] === cardId ? undefined : cardId };
     });
-    const handleUseAbility = async ({ abilityId, cardId, otherCardId }) => {
-        if (await command("game/ability/use", { gameId: game.id, abilityId, cardId, otherCardId })) setSelection(null);
+    const handleUseAbility = async ({ abilityId, cardId, otherCardId, adjustment }, ability) => {
+        const key = ability.category === SPECIAL_ABILITY ? { specialId: ability.id } : { abilityId };
+        if (await command("game/ability/use", { gameId: game.id, ...key, cardId, otherCardId, adjustment })) setSelection(null);
     };
     const handleChoose = (cardId) => command("game/ability/choose", { gameId: game.id, cardId });
 
@@ -132,27 +141,38 @@ export const GamePage = () => {
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused || status !== "online"} guidance={guidance}
             starterId={round.starterId} settings={game.settings} targetScore={targetScore} goldReward={round.goldReward}
-            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} />
+            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} insurance={abilities?.special.used} previewTargets={item?.targetIds} pending={pending} />
+        {pending.length > 0 && <PendingEffects role="status">{pending.map(({ type, playerId }) => `${playerId === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name} 예정`).join(" / ")} · 최종 정산에서 결정</PendingEffects>}
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
             offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}
-        {game.settings.abilities && abilities && frame.stage !== "result" && <GameAbilities view={abilities} me={me} other={other} selected={selected} item={item}
-            targetCards={targetCards} disabled={disabled} instant={skipMotion} onSelect={handleSelectAbility} onCancel={() => setSelection(null)}
-            onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
+        {frame.stage === "betting" && needsChips && <Row><Button as={Link} to="/shop/chips">칩 충전</Button>
+            {lowerMinimum && <Muted as="small">대기실에서 최소 베팅 금액을 낮춘 뒤 다시 시작할 수 있어요.</Muted>}</Row>}
         {["player", "wager", "reveal"].includes(frame.stage) && <Controls>
             {feedback && <ControlMessage aria-live="polite">{feedback}</ControlMessage>}
             {frame.stage !== "wager" && <GameActions actions={availableActions} onAction={handleAction} onHelp={setHelp} />}
             {frame.stage !== "reveal" && <Wagering key={`${round.id}:${frame.stage}:${frame.offer?.amount}`} frame={frame} me={me} other={other} limits={game.betting}
                 actions={game.actions} disabled={disabled || selecting} onAction={handleAction} onFold={(event) => handleOpenConfirmation(event, "fold")} onHelp={setHelp} />}
         </Controls>}
+        {abilities && frame.stage !== "result" && <GameAbilities key={round.id} view={abilities} me={me} other={other} selected={selected} item={item}
+            targetCards={targetCards} hand={activeHand} round={round} settings={game.settings} disabled={disabled} busy={busy} instant={skipMotion}
+            onSelect={handleSelectAbility} onAdjust={(adjustment) => setSelection((previous) => ({ ...previous, adjustment }))}
+            onCancel={() => setSelection(null)} onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {isSettled && <Controls><Stack>
-            {abilities && Object.keys(abilities.used).length > 0 && <Muted as="small">
-                {Object.entries(abilities.used).map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITIES[type].name}`).join(" / ")}
+            {usedAbilities.length > 0 && <Muted as="small">
+                {usedAbilities.map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name}`).join(" / ")}
             </Muted>}
+            {round.erased && <Muted as="small">소거 {Object.values(round.erased).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
+            {round.nullified && !round.safeEffects && <Muted as="small">무효화 {Object.values(round.nullified).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
+            {round.safeEffects?.length > 0 && <SafeResults role="status" aria-label="안전 발동 결과">
+                {round.safeEffects.map((effect) => <p key={effect.playerId}>{effect.playerId === me.id ? me.name : other.name} · {safeEffectText(effect)}</p>)}
+            </SafeResults>}
+            {lowerMinimum && <Muted as="small">대기실에서 최소 베팅 금액을 낮춰 주세요.</Muted>}
             <Row><Button $primary disabled={disabled || !canContinue || round.agreed[me.id]} onClick={() => command("game/next")}>{round.agreed[me.id] ? "상대 동의 대기" : "다음 라운드"}</Button>
+                {me.chips < game.settings.min && <Button as={Link} to="/shop/chips">칩 충전</Button>}
                 <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button>
                 <HelpButton label="특별 배당과 보상 도움말" description="특별 배당과 행운의 숫자 추가 보상을 확인합니다." onClick={() => setHelp({ rule: "payout" })} /></Row>
         </Stack></Controls>}
-        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore)} />
+        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore, Object.values(round.hands).some((hands) => hands.length > 1))} />
         <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={(event) => handleOpenConfirmation(event, "end")}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>
     </GameLayout>;
 };
@@ -177,3 +197,8 @@ const Controls = styled(Panel)`
     display: grid; gap: 5px; animation: ${enter} ${motion.ui}ms ${motion.ease} both;
 `;
 const ControlMessage = styled(Muted)`min-height: 22px; font-size: .875rem; padding-inline: 3px;`;
+const PendingEffects = styled(Muted)`padding-inline: 6px; color: ${({ theme }) => theme.warning}; font-size: .8125rem;`;
+const SafeResults = styled.div`
+    display: grid; gap: 3px; padding: 6px 9px; border-left: 2px solid ${({ theme }) => theme.primary};
+    font-size: .875rem; animation: ${enter} ${motion.ui}ms ${motion.ease} both;
+`;

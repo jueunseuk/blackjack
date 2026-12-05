@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import styled from "styled-components";
 
+import { ABILITY_REWORK_VERSION, abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { CHIP_RESCUE_MIN, CHIPS_PER_INTERVAL } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
-import { ABILITIES, ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
+import { ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
 import { breakpoint, Button, motion } from "@/styles/theme";
 
-const yesNo = (value) => value ? "허용" : "제한";
 const payoutHelp = (settings) => `일반 승리는 베팅금 포함 2배이고, 최초 두 장으로 블랙잭 또는 퍼펙트 핸드를 만들고 이기면 ${settings.payout} 배당을 받습니다. 황금 카드는 첫 두 장으로 달성할 수 있는 점수를 높입니다. 폴드와 무승부에는 특별 배당이 적용되지 않습니다.`;
 const targetHelp = (round, settings) => `현재 목표는 ${round.targetScore}점입니다. ${settings.targetScore ? "이 게임은 시작 시 확정한 목표를 사용합니다." : TARGET_HELP} 목표를 넘겨도 차례는 계속되고, 초과한 채 핸드를 마치면 버스트입니다.`;
 const eventHelp = (event) => (event.luckyNumber ? `이번 라운드의 행운의 숫자는 ${event.luckyNumber}입니다. ` : "") + EVENTS[event.type].help;
@@ -21,9 +23,7 @@ const settingsRows = (settings, round) => {
         ["마이너스 카드", settings.negativeCards ? `덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${byRank[rank]}장`).join(" · ")}` : "미사용"],
         ["최소 베팅", `${formatChips(settings.min)}칩`],
         ["최대 베팅", `${formatChips(settings.max)}칩`],
-        ["특별 배당", settings.payout],
-        ["더블 다운", yesNo(settings.double)],
-        ["스플릿", yesNo(settings.split)]
+        ["특별 배당", settings.payout]
     ];
 };
 
@@ -34,19 +34,20 @@ const glossary = (settings, round) => {
         ["2인 대결", "두 플레이어가 직접 승부하고 딜러는 카드 배분과 게임 진행을 담당합니다. 첫 라운드의 선행 플레이어를 무작위로 정하고 다음 라운드마다 교대합니다."],
         ["목표 점수 (Target Score)", targetHelp(round, settings)],
         ...(event ? [[eventTitle(event), eventHelp(event)]] : []),
-        ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."],
+        ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."
+            + (round.rulesVersion >= ABILITY_REWORK_VERSION ? " RANDOM 표시는 대상이나 뽑을 카드가 서버에서 결정된다는 뜻입니다." : "")],
+        ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 특수 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
+        ...(round.rulesVersion >= ABILITY_REWORK_VERSION ? [["안전 발동", "무효화와 강탈은 대상으로 예약한 뒤 정상 정산에서 판정합니다. 조건을 충족하지 못하면 보관함으로 돌려줍니다. 폴드나 취소 시 소모는 유지됩니다."]] : []),
         ["골드 코인", GOLD_HELP],
-        ["비공개 카드", "처음 받은 두 장과 전체 점수는 본인만 볼 수 있어요. 히트, 더블 다운, 스플릿으로 받은 카드는 두 사람에게 보여요. 정산할 때 처음 두 장과 최종 점수를 공개합니다."],
+        ["칩 충전", `무료 칩은 접속과 무관하게 한 시간에 ${CHIPS_PER_INTERVAL}칩 적립됩니다. 골드를 교환할 수 있고, 라운드 정산 뒤 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 파산 구제를 신청할 수 있습니다.`],
+        ["비공개 카드", "처음 받은 두 장과 전체 점수는 본인만 볼 수 있어요. 히트로 받은 카드는 두 사람에게 보여요. 정산할 때 처음 두 장과 최종 점수를 공개합니다."],
         ["초기 베팅", `두 사람은 ${formatChips(settings.min)}~${formatChips(settings.max)}칩 사이의 같은 금액에 합의합니다. 상대 제안을 수락하거나 더 높은 금액을 제안하세요. 수락하면 양쪽 잔액에서 차감하고 카드를 나눕니다.`],
         ["마이너스 카드", `-1, -2, -3 카드는 각각 덱당 ${NEGATIVE_CARD_RANGE.min}~${NEGATIVE_CARD_RANGE.max}장으로 설정할 수 있어요. 이번 게임의 한 덱은 마이너스 카드 ${negative}장을 포함해 총 ${total}장이에요. 목표를 넘은 상태에서도 히트를 선택할 수 있습니다.`],
-        ...Object.entries(ACTIONS).map(([action, [label, english]]) => [
-            `${label} (${english})`,
-            `${actionDetails[action].description}${settings[action] === false ? " 현재 게임 설정에서 이 행동을 제한하고 있어요." : ""}`
-        ]),
-        ["점수 비교", `내 각 핸드를 상대의 가장 강한 핸드와 비교합니다. 처음 두 장으로 목표를 달성한 핸드가 가장 강하고, 그다음은 ${targetScore}점 이하에서 점수가 높은 핸드예요. 같은 등급에서 점수가 같으면 비깁니다.`],
-        ["공통 베팅 제한", "최대 베팅과 두 사람의 보유 칩 한도 안에서 제안할 수 있어요. 더블 다운이나 스플릿을 하면 그 라운드의 공통 추가 베팅을 닫고, 각 핸드의 개별 베팅을 따로 정산합니다."],
-        ["버스트 (Bust)", `${targetScore}점을 넘긴 채 스탠드하거나 더블 다운을 마치면 버스트입니다. 양쪽의 모든 핸드가 버스트하면 모든 베팅금을 돌려받습니다. 0점과 음수도 유효합니다.`],
-        ["블랙잭과 퍼펙트 핸드", `목표가 ${BLACKJACK_TARGET}점일 때의 블랙잭은 최초 두 장이 에이스와 10점 카드인 경우예요. 다른 목표를 최초 두 장으로 달성하면 퍼펙트 핸드입니다. 히트, 더블 다운, 스플릿을 한 핸드는 일반 점수로 비교합니다.`],
+        ...Object.entries(ACTIONS).map(([action, [label, english]]) => [`${label} (${english})`, actionDetails[action].description]),
+        ["점수 비교", `두 플레이어의 핸드를 비교합니다. 처음 두 장으로 목표를 달성한 핸드가 가장 강하고, 그다음은 ${targetScore}점 이하에서 점수가 높은 핸드예요. 같은 등급에서 점수가 같으면 비깁니다.`],
+        ["공통 베팅 제한", "최대 베팅과 두 사람의 보유 칩 한도 안에서 여러 번 제안할 수 있어요. 스탠드한 사람도 상대가 건 베팅에 응답할 수 있습니다."],
+        ["버스트 (Bust)", `${targetScore}점을 넘긴 채 스탠드하면 버스트입니다. 두 사람 모두 버스트하면 베팅금을 돌려받습니다. 0점과 음수도 유효합니다.`],
+        ["블랙잭과 퍼펙트 핸드", `목표가 ${BLACKJACK_TARGET}점일 때의 블랙잭은 최초 두 장이 에이스와 10점 카드인 경우예요. 다른 목표를 최초 두 장으로 달성하면 퍼펙트 핸드입니다. 카드를 더 받으면 일반 점수로 비교합니다.`],
         ["에이스 (Ace)", `카드를 받을 때마다 에이스를 1 또는 11로 다시 계산합니다. ${targetScore}점 이하의 가장 높은 합계를 쓰고, 모두 ${targetScore}점을 넘으면 가장 낮은 합계를 씁니다.`],
         ["푸시 (Push)", "무승부입니다. 해당 핸드에 베팅한 칩을 전부 돌려받습니다."],
         ["소프트 핸드 (Soft Hand)", `에이스를 하나 이상 11점으로 계산하면서 합계가 ${targetScore}점 이하인 핸드입니다.`],
@@ -64,6 +65,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     const [lastDetail, setLastDetail] = useState("all");
     const visibleDetail = detail ?? lastDetail;
     const { action, ability, rule, reason } = visibleDetail;
+    const card = ability && abilityDefinition(ability, round.rulesVersion);
     const ruleDetails = {
         target: ["목표 점수", targetHelp(round, settings)],
         event: round.event ? [eventTitle(round.event), eventHelp(round.event)] : ["랜덤 이벤트", "이번 라운드에 적용된 이벤트가 없습니다."],
@@ -71,7 +73,9 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
         payout: ["특별 배당과 보상", payoutHelp(settings) + (round.event?.type === "luckyNumber" ? " " + eventHelp(round.event) : "")]
     };
     const explanation = action ? [ACTIONS[action][0], actionDetails[action].description, `${ACTIONS[action][1]} · ${actionDetails[action].caption}`]
-        : ability ? [ABILITIES[ability].name, ABILITIES[ability].help, ABILITIES[ability].english] : ruleDetails[rule];
+        : card ? [card.name, card.help, card.english] : ruleDetails[rule];
+    const article = card ? (card.category === SPECIAL_ABILITY ? "special-abilities" : "abilities")
+        : ({ gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "stand"].includes(action) ? "gameplay" : "betting"));
     const title = explanation ? `${explanation[0]} 도움말` : visibleDetail === "settings" ? "현재 게임 설정" : "게임 도움말";
 
     useEffect(() => {
@@ -105,7 +109,9 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
             {explanation ? <>
                 {explanation[2] && <p><strong>{explanation[2]}</strong></p>}
                 <p>{explanation[1]}</p>
+                {card && <><p>{card.condition}</p>{card.safe && <p>발동 여부는 정산 결과에 표시됩니다. 폴드와 게임 취소 시에는 예약 수량이 소모됩니다.</p>}</>}
                 {reason && <Reason><strong>사용할 수 없는 이유</strong><p>{reason}</p></Reason>}
+                <div><Button as={Link} to={`/guide/${article}`}>게임 가이드에서 보기</Button></div>
             </> : <Definitions $settings={visibleDetail === "settings"}>
                 {(visibleDetail === "settings" ? settingsRows(settings, round) : glossary(settings, round)).map(([term, description]) => (
                     <div key={term}><dt>{term}</dt><dd>{description}</dd></div>

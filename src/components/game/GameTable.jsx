@@ -1,14 +1,15 @@
 import { memo, useLayoutEffect, useRef } from "react";
-import { Coins, Spade } from "lucide-react";
+import { Coins, Crosshair, Spade } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
+import { ABILITY_CATALOG } from "../../../shared/abilities.js";
 import { ChipAmount, signedChips } from "@/components/game/ChipAmount";
 import { GoldAmount, GoldAward } from "@/components/game/GoldAmount";
+import { HelpButton } from "@/components/game/HelpButton";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { BLACKJACK_TARGET, deckComposition, RESULTS, formatChips } from "@/constants/app";
 import { breakpoint, motion, Muted, Panel } from "@/styles/theme";
 
-const notes = { stand: "스탠드", double: "더블 다운 · 행동 종료" };
 const scoreStatus = (hand, targetScore) => {
     if (hand.bust) return "BUST";
     if (hand.score > targetScore && !hand.done) return `OVER ${targetScore}`;
@@ -19,22 +20,23 @@ const scoreStatus = (hand, targetScore) => {
 const resultExplanation = (hand, opponentHands, targetScore) => {
     if (hand.result === "FOLD_WIN") return "상대방이 라운드를 포기했어요.";
     if (hand.result === "FOLD_LOSS") return "이번 라운드를 포기했어요.";
-    if (hand.result === "BUST") return `카드 합이 목표 점수 ${targetScore}점을 넘었어요.`;
+    if (hand.result === "BUST") return `최종 점수가 목표 ${targetScore}점을 넘었어요.`;
     if (hand.result === "BLACKJACK") return "처음 두 장으로 블랙잭을 달성했어요.";
     if (hand.result === "PERFECT_HAND") return `처음 두 장으로 목표 점수 ${targetScore}점을 달성했어요.`;
-    if (hand.result === "PUSH") return hand.bust ? "양쪽 모든 핸드가 버스트하여 베팅 칩을 돌려받아요." : "상대방의 가장 강한 핸드와 비겨 베팅 칩을 돌려받아요.";
-    if (opponentHands.every(({ bust }) => bust)) return "상대방의 모든 핸드가 버스트했어요.";
+    if (hand.result === "PUSH") return hand.bust ? "양쪽이 버스트하여 베팅 칩을 돌려받아요." : "상대와 비겨 베팅 칩을 돌려받아요.";
+    if (opponentHands.every(({ bust }) => bust)) return "상대방이 버스트했어요.";
     if (opponentHands.some(({ natural }) => natural)) return targetScore === BLACKJACK_TARGET ? "상대방이 블랙잭을 달성했어요." : "상대방이 처음 두 장으로 목표 점수를 달성했어요.";
-    return hand.result === "WIN" ? "상대방의 가장 강한 핸드보다 점수가 높아요." : "상대방의 가장 강한 핸드보다 점수가 낮아요.";
+    const opponent = opponentHands.length > 1 ? "상대방의 가장 강한 핸드" : "상대방";
+    return `${opponent}보다 점수가 ${hand.result === "WIN" ? "높아요" : "낮아요"}.`;
 };
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
-const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy"];
-const DealtCard = ({ card, move, targeting, ids, selected, onTarget }) => {
+const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy", "ability-forcedDraw"];
+const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget }) => {
     let movement = move?.cardId === card.id ? move.kind : undefined;
     if (move?.changedIds?.includes(card.id)) {
         if (abilityDraws.includes(move.kind)) movement = "ability-draw";
-        if (move.kind === "ability-reverse") movement = move.kind;
+        if (["ability-reverse", "ability-nullify"].includes(move.kind)) movement = move.kind;
     }
     const target = targeting && ids.includes(card.id);
     const selection = targeting ? {
@@ -42,55 +44,77 @@ const DealtCard = ({ card, move, targeting, ids, selected, onTarget }) => {
         "aria-label": card.isHidden ? "비공개 카드 선택 불가" : `${card.rank} ${card.suit} 카드 선택`,
         onClick: () => onTarget(card.id)
     } : {};
-    return <CardSlot {...selection} data-table-card={card.id} $target={target}><PlayingCard card={card} movement={movement} /></CardSlot>;
+    const candidate = preview?.includes(card.id) || (move?.kind === "erase-candidates" && move.targetIds?.includes(card.id));
+    const randomTarget = move?.kind === "random-candidates" && move.targetIds?.includes(card.id);
+    const resolved = (move?.kind === "random-selected" && move.selectedIds?.includes(card.id)) || movement === "erase-removing";
+    const reservation = scheduled && `${ABILITY_CATALOG[scheduled.type].name} 예정 · 최종 정산에서 결정`;
+    return <CardSlot {...selection} data-table-card={card.id} data-erase-target={candidate ? "true" : undefined}
+        data-ability-candidate={randomTarget || undefined} data-ability-target={resolved || undefined} data-safe-target={scheduled?.type}
+        $target={target}>
+        <PlayingCard card={card} movement={movement} />
+        {reservation && <TargetMark aria-label={reservation} title={reservation}><Crosshair size={12} aria-hidden="true" />예정</TargetMark>}
+    </CardSlot>;
 };
 
-const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp }) => {
+const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp, insured, preview, pending }) => {
     const active = activeId === player.id;
     const hands = frame.hands[player.id] ?? [];
+    const multipleHands = hands.length > 1;
     return <Seat $mine={mine} $active={active} $quiet={Boolean(activeId) && !active} aria-label={mine ? "내 자리" : "상대 자리"}>
         <SeatHead><h2>{player.name}{mine && <small>나</small>}</h2>{active && <Turn>TURN{frame.stage === "player" ? "" : " · 베팅"}</Turn>}</SeatHead>
         <SeatMeta><Coins size={15} aria-hidden="true" /><ChipAmount value={frame.balances[player.id]} instant={instant} />
             <GoldAmount value={frame.gold[player.id]} onHelp={() => onHelp({ rule: "gold" })} /><span>{player.connected ? "접속 중" : "미접속"}</span></SeatMeta>
         {goldReward?.playerId === player.id && frame.showPayout && (!frame.hold || frame.move?.kind === "balances") &&
             <GoldAward amount={goldReward.amount} animate={!instant && frame.move?.kind === "balances"} />}
-        {hands.length ? <Hands $split={hands.length > 1}>{hands.map((hand, index) => {
-            const isActive = frame.stage === "player" && active && frame.turn?.index === index && !hand.done;
-            const label = `핸드 ${index + 1}`;
+        {hands.length ? <Hands $multiple={multipleHands}>{hands.map((hand, index) => {
+            const isActive = frame.stage === "player" && active && (frame.turn?.index ?? 0) === index && !hand.done;
+            const label = multipleHands ? `핸드 ${index + 1}` : "핸드";
             const hiddenScore = !mine && frame.stage !== "result";
             const flag = frame.stage !== "reveal" && !hiddenScore ? scoreStatus(hand, targetScore) : null;
             const over = flag?.startsWith("OVER ");
             const score = frame.stage === "reveal" ? "최종 점수 확인 대기" : hiddenScore ? "점수 비공개" : hand.score == null ? "점수 확인 중" : `${hand.score}점`;
             return <Hand key={index} role="group" aria-label={label} aria-current={isActive ? "true" : undefined} $active={isActive}>
-                {hand.split && <strong>{label}{isActive && " · 진행 중"}</strong>}
+                {multipleHands && <strong>{label}{isActive && " · 진행 중"}</strong>}
                 <HandCards>{hand.cards.map((card) => <DealtCard key={card.id} card={card} move={frame.move} targeting={!!targeting}
-                    ids={targeting?.ids} selected={targeting?.selected} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
-                <HandScore><strong>{score}</strong>{flag && <ScoreFlag $flag={flag}>{flag}</ScoreFlag>}
+                    ids={targeting?.ids} selected={targeting?.selected} preview={preview}
+                    scheduled={pending?.find(({ cardId }) => cardId === card.id)} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
+                <HandScore $adjusting={mine && frame.move?.kind === "ability-precision"}><strong>{score}</strong>{flag && <ScoreFlag $flag={flag}>{flag}</ScoreFlag>}
                     {hand.result && <Result $result={hand.result} $animate={!instant && frame.move?.kind === "outcomes"}>{RESULTS[hand.result]}</Result>}</HandScore>
+                {hand.precision && !hiddenScore && frame.stage !== "reveal" && <HelpButton label="보정 점수 도움말" description="카드 합계와 라운드 보정값을 확인합니다."
+                    onClick={() => onHelp({ ability: "precision" })}>카드 점수 {hand.score - hand.precision}점 · 정밀 보정 {signedChips(hand.precision)}점</HelpButton>}
+                {insured && frame.stage !== "result" && <HelpButton label="보험 활성화 도움말" description="점수 비교로 패배할 때 확정 베팅의 절반을 돌려받습니다."
+                    onClick={() => onHelp({ ability: "insurance" })}>패배 보험 활성화</HelpButton>}
+                {hand.cards.some(({ nullified }) => nullified) && <HelpButton label="무효화된 카드 도움말" description="무효화된 카드는 이번 라운드에 0점입니다."
+                    onClick={() => onHelp({ ability: "nullify" })}>무효화 카드</HelpButton>}
                 {over && hasNegativeCards && <Muted as="small">현재 {hand.score}점입니다. 마이너스 카드를 획득하면 목표 점수인 {targetScore}점 이하로 점수를 낮출 수 있습니다.</Muted>}
                 <small><ChipAmount value={hand.bet} instant={instant} label="베팅" /> 베팅</small>
                 {hand.result && <small>{resultExplanation(hand, frame.hands[opponent.id], targetScore)}</small>}
                 {frame.showPayout && Boolean(hand.luckyBonus) && <small>기본 수익 {signedChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</small>}
+                {frame.showPayout && Boolean(hand.insuranceRefund) && <small>확정 베팅 {formatChips(hand.bet)}칩 · 기본 손실 {signedChips(-hand.bet)}칩 · 보험 반환 +{formatChips(hand.insuranceRefund)}칩</small>}
                 {frame.showPayout && <small>{formatChips(hand.paid)}칩 지급 · 순손익 {signedChips(hand.paid - hand.bet)}칩</small>}
-                {["player", "wager"].includes(frame.stage) && hand.done && <small>{(mine ? notes[hand.reason] : null) ?? "행동 완료"}</small>}
+                {["player", "wager"].includes(frame.stage) && hand.done && <small>{mine && hand.reason === "stand" ? "스탠드" : "행동 완료"}</small>}
             </Hand>;
         })}</Hands> : <SeatWaiting $dealing={frame.stage === "dealing"}>{frame.bets[player.id] !== undefined ? `${formatChips(frame.bets[player.id])}칩 베팅 완료` : "카드 배분 대기"}</SeatWaiting>}
     </Seat>;
 };
 
 const BetTotals = ({ frame, me, other, instant }) => {
-    const matched = Math.min(frame.bets[me.id] ?? 0, frame.bets[other.id] ?? 0);
-    const totals = [me, other].map(({ id }) => frame.hands[id].reduce((sum, hand) => sum + hand.bet, 0) + (frame.bets[id] ?? 0) - matched);
+    const matched = Math.min(frame.bets[me.id], frame.bets[other.id]);
+    const wagers = [me, other].map(({ id }) => {
+        const confirmed = frame.individualBets ? frame.hands[id].reduce((sum, hand) => sum + hand.bet, 0) : matched;
+        return { id, confirmed, total: confirmed + frame.bets[id] - matched };
+    });
     return <Totals aria-label="베팅 현황">
-        {[me, other].map(({ id }, index) => <span key={id}><strong>{index === 0 ? "내 베팅" : "상대 베팅"}</strong> <ChipAmount value={totals[index]} instant={instant} label="전체 베팅" />
-            <small>공통 {formatChips(frame.bets[id] ?? 0)}칩</small></span>)}
-        <span><strong>양쪽 합계</strong> <ChipAmount value={totals[0] + totals[1]} instant={instant} label="양쪽 베팅 합계" />
+        {wagers.map(({ id, confirmed, total }, index) => <span key={id}><strong>{index === 0 ? "내 베팅" : "상대 베팅"}</strong> <ChipAmount value={total} instant={instant} label="전체 베팅" />
+            <small>확정 {formatChips(confirmed)}칩</small></span>)}
+        <span><strong>양쪽 합계</strong> <ChipAmount value={wagers[0].total + wagers[1].total} instant={instant} label="양쪽 베팅 합계" />
+            <small>초기 각 {formatChips(frame.initialBet)}칩 · 확정 추가 각 {formatChips(matched - frame.initialBet)}칩</small>
             {frame.stage === "wager" && frame.offer && <small>확정 공통 각 {formatChips(matched)}칩 · 미수락 {formatChips(frame.offer.amount - matched)}칩</small>}
             {frame.individualBets && <small>개별 베팅은 핸드에 포함</small>}</span>
     </Totals>;
 };
 
-export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp }) => {
+export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp, insurance, previewTargets, pending }) => {
     const table = useRef(null);
     const deck = useRef(null);
     const positions = useRef(new Map());
@@ -113,7 +137,7 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
             }
             return [node.dataset.tableCard, { x: left - origin.left, y: top - origin.top }];
         }));
-        const rearranged = ["HAND_SPLIT", "ability-swap", "ability-undo"].includes(frame.move?.kind);
+        const rearranged = ["ability-swap", "ability-donate", "ability-undo", "ability-erase", "ability-surgicalRemoval"].includes(frame.move?.kind);
         const movements = instant || !rearranged ? [] : nodes.flatMap((node) => {
             const key = node.dataset.tableCard;
             const before = positions.current.get(key);
@@ -132,7 +156,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
     const hasNegativeCards = deckComposition(settings).negative > 0;
     return <Table ref={table} aria-label="블랙잭 테이블">
         <PlayerHands player={other} opponent={me} frame={frame} instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
-            targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} />
+            targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
+            insured={insurance?.[other.id] === "insurance"} preview={previewTargets} pending={pending} />
         <DeckArea aria-label="카드 덱">
             <DeckIcon ref={deck} aria-hidden="true"><Spade size={18} /></DeckIcon>
             <DeckDetails>
@@ -141,7 +166,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
             </DeckDetails>
         </DeckArea>
         <PlayerHands player={me} opponent={other} frame={frame} mine instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
-            targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} />
+            targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
+            insured={insurance?.[me.id] === "insurance"} preview={previewTargets} pending={pending} />
         {frame.initialBet != null && !["betting", "dealing"].includes(frame.stage) && <BetTotals frame={frame} me={me} other={other} instant={instant} />}
     </Table>;
 });
@@ -174,13 +200,20 @@ const Totals = styled.section`
     strong { color: ${({ theme }) => theme.text}; } small { display: block; font-size: inherit; }
 `;
 const CardSlot = styled.span`
-    display: inline-flex; width: var(--card-width); flex: 0 0 auto;
+    position: relative; display: inline-flex; width: var(--card-width); flex: 0 0 auto;
     &:is(button) { padding: 0; border: 0; background: none; border-radius: 6px; }
     &:is(button):disabled { opacity: .5; }
+    &[data-erase-target="true"] { border-radius: 6px; outline: 2px solid #ff8fba; }
+    &[data-ability-candidate="true"], &[data-safe-target] { border-radius: 6px; outline: 2px dashed ${({ theme }) => theme.warning}; }
+    &[data-ability-target="true"] { border-radius: 6px; outline: 3px solid ${({ theme }) => theme.primary}; }
     ${({ $target }) => $target && css`
         cursor: pointer; outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 1px;
         &[aria-pressed="true"] { outline: 3px solid ${({ theme }) => theme.warning}; }
     `}
+`;
+const TargetMark = styled.small`
+    position: absolute; inset: auto 0 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 1px;
+    padding: 0 2px; border-radius: 0 0 5px 5px; background: #32271a; color: #f8d992; font-size: .64rem; font-weight: 700;
 `;
 const Seat = styled.section`${highlight} grid-area: ${({ $mine }) => $mine ? "mine" : "other"}; padding: 6px 8px;`;
 const SeatHead = styled.div`
@@ -191,9 +224,13 @@ const SeatHead = styled.div`
 const SeatMeta = styled.div`display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: .875rem; color: ${({ theme }) => theme.muted};`;
 const SeatWaiting = styled(Muted)`display: grid; place-items: center; min-height: ${({ $dealing }) => $dealing ? "102px" : "34px"}; font-size: .875rem;`;
 const Turn = styled.span`flex: 0 0 auto; font-size: .875rem; font-weight: 750; color: ${({ theme }) => theme.primary};`;
-const Hands = styled.div`display: grid; grid-template-columns: repeat(${({ $split }) => $split ? 2 : 1}, minmax(0, 1fr)); gap: 5px; margin-top: 5px;`;
+const Hands = styled.div`display: grid; grid-template-columns: repeat(${({ $multiple }) => $multiple ? 2 : 1}, minmax(0, 1fr)); gap: 5px; margin-top: 5px;`;
 const HandCards = styled(Cards)`min-height: calc(var(--card-width) * 1.4); align-items: center;`;
-const HandScore = styled.div`display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: baseline; font-variant-numeric: tabular-nums;`;
+const adjust = keyframes`from { color: #93baff; transform: scale(1.1); } to { color: inherit; transform: none; }`;
+const HandScore = styled.div`
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: baseline; font-variant-numeric: tabular-nums;
+    ${({ $adjusting }) => $adjusting && css`> strong:first-child { animation: ${adjust} ${motion.card}ms ${motion.ease}; }`}
+`;
 const ScoreFlag = styled.strong`
     color: ${({ $flag, theme }) => $flag === "BUST" ? theme.danger : $flag.startsWith("OVER ") ? theme.warning : theme.primary};
     font-size: .76rem;

@@ -8,6 +8,7 @@ import { HomePage } from "@/pages/HomePage";
 import { JoinPage } from "@/pages/JoinPage";
 import { LobbyPage } from "@/pages/LobbyPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { ShopPage } from "@/pages/ShopPage";
 import { StatisticsPage } from "@/pages/StatisticsPage";
 import { Button, Notice, Stack } from "@/styles/theme";
 
@@ -19,7 +20,9 @@ const Gate = ({ page, children }) => {
     if (!room && page !== "join") return <Navigate replace to="/join" state={page === "settings" ? { returnTo: "/settings" } : undefined} />;
     if (room) {
         const table = room.game ? "game" : "lobby";
-        if (page === "join") return <Navigate replace to={state?.returnTo === "/settings" ? "/settings" : `/${table}`} />;
+        const returnTo = state?.returnTo;
+        if (page === "join") return <Navigate replace to={returnTo === "/settings" || /^\/shop\/(special-abilities|inventory|cosmetics|chips)$/.test(returnTo)
+            ? returnTo : `/${table}`} />;
         if (page !== "settings" && page !== "statistics" && page !== table) return <Navigate replace to={`/${table}`} />;
     }
     return children;
@@ -28,7 +31,8 @@ const Gate = ({ page, children }) => {
 export const App = () => <BrowserRouter><RoomProvider><Routes>
     <Route element={<Layout />}>
         <Route index element={<HomePage />} />
-        <Route path="guide" element={<GuidePage />} />
+        <Route path="guide/:documentId?" element={<GuidePage />} />
+        <Route path="shop/:category?" element={<ShopPage />} />
         <Route path="join" element={<Gate page="join"><JoinPage /></Gate>} />
         <Route path="lobby" element={<Gate page="lobby"><LobbyPage /></Gate>} />
         <Route path="game" element={<Gate page="game"><GamePage /></Gate>} />
