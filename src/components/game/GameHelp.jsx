@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import styled from "styled-components";
 
+import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { actionDetails } from "@/components/game/actionDetails";
-import { ABILITIES, ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
+import { ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
 import { breakpoint, Button, motion } from "@/styles/theme";
 
 const payoutHelp = (settings) => `일반 승리는 베팅금 포함 2배이고, 최초 두 장으로 블랙잭 또는 퍼펙트 핸드를 만들고 이기면 ${settings.payout} 배당을 받습니다. 황금 카드는 첫 두 장으로 달성할 수 있는 점수를 높입니다. 폴드와 무승부에는 특별 배당이 적용되지 않습니다.`;
@@ -32,6 +34,7 @@ const glossary = (settings, round) => {
         ["목표 점수 (Target Score)", targetHelp(round, settings)],
         ...(event ? [[eventTitle(event), eventHelp(event)]] : []),
         ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."],
+        ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 특수 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
         ["골드 코인", GOLD_HELP],
         ["비공개 카드", "처음 받은 두 장과 전체 점수는 본인만 볼 수 있어요. 히트로 받은 카드는 두 사람에게 보여요. 정산할 때 처음 두 장과 최종 점수를 공개합니다."],
         ["초기 베팅", `두 사람은 ${formatChips(settings.min)}~${formatChips(settings.max)}칩 사이의 같은 금액에 합의합니다. 상대 제안을 수락하거나 더 높은 금액을 제안하세요. 수락하면 양쪽 잔액에서 차감하고 카드를 나눕니다.`],
@@ -58,6 +61,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     const [lastDetail, setLastDetail] = useState("all");
     const visibleDetail = detail ?? lastDetail;
     const { action, ability, rule, reason } = visibleDetail;
+    const card = ability && ABILITY_CATALOG[ability];
     const ruleDetails = {
         target: ["목표 점수", targetHelp(round, settings)],
         event: round.event ? [eventTitle(round.event), eventHelp(round.event)] : ["랜덤 이벤트", "이번 라운드에 적용된 이벤트가 없습니다."],
@@ -65,7 +69,9 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
         payout: ["특별 배당과 보상", payoutHelp(settings) + (round.event?.type === "luckyNumber" ? " " + eventHelp(round.event) : "")]
     };
     const explanation = action ? [ACTIONS[action][0], actionDetails[action].description, `${ACTIONS[action][1]} · ${actionDetails[action].caption}`]
-        : ability ? [ABILITIES[ability].name, ABILITIES[ability].help, ABILITIES[ability].english] : ruleDetails[rule];
+        : card ? [card.name, card.help, card.english] : ruleDetails[rule];
+    const article = card ? (card.category === SPECIAL_ABILITY ? "special-abilities" : "abilities")
+        : ({ gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "stand"].includes(action) ? "gameplay" : "betting"));
     const title = explanation ? `${explanation[0]} 도움말` : visibleDetail === "settings" ? "현재 게임 설정" : "게임 도움말";
 
     useEffect(() => {
@@ -99,7 +105,9 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
             {explanation ? <>
                 {explanation[2] && <p><strong>{explanation[2]}</strong></p>}
                 <p>{explanation[1]}</p>
+                {card && <><p>{card.condition}</p><p>카드의 × 숫자는 보유 수량입니다. 희귀도는 카드 분류를 나타냅니다.</p></>}
                 {reason && <Reason><strong>사용할 수 없는 이유</strong><p>{reason}</p></Reason>}
+                <div><Button as={Link} to={`/guide/${article}`}>게임 가이드에서 보기</Button></div>
             </> : <Definitions $settings={visibleDetail === "settings"}>
                 {(visibleDetail === "settings" ? settingsRows(settings, round) : glossary(settings, round)).map(([term, description]) => (
                     <div key={term}><dt>{term}</dt><dd>{description}</dd></div>

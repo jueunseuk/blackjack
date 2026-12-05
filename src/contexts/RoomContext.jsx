@@ -1,18 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { api, errorText } from "@/apis/client";
+import { api, errorText, newRequestId } from "@/apis/client";
 import { POLL } from "@/constants/app";
 
 const RoomContext = createContext(null);
-const requestId = () => {
-    if (crypto.randomUUID) return crypto.randomUUID();
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-};
-
 export const useRoom = () => useContext(RoomContext);
 
 export const RoomProvider = ({ children }) => {
@@ -32,7 +23,9 @@ export const RoomProvider = ({ children }) => {
         current.current = data;
         if (data && previous && data.version === previous.version && data.id === previous.id
             && data.game?.reconnectUntil === previous.game?.reconnectUntil
-            && data.players.every((player, index) => player.connected === previous.players[index].connected && player.name === previous.players[index].name)) return;
+            && JSON.stringify(data.specialAbilities) === JSON.stringify(previous.specialAbilities)
+            && data.players.every((player, index) => player.connected === previous.players[index].connected
+                && player.name === previous.players[index].name && player.gold === previous.players[index].gold)) return;
         setRoom(data);
     }, []);
 
@@ -139,7 +132,7 @@ export const RoomProvider = ({ children }) => {
         const roundId = expected ? expected.roundId : snapshot.game?.round.id ?? null;
         const { password, ...parameters } = values;
         const key = JSON.stringify([path, parameters, roundId, expectedVersion]);
-        if (retry.current?.key !== key) retry.current = { key, id: requestId() };
+        if (retry.current?.key !== key) retry.current = { key, id: newRequestId() };
         const data = await api(path, { method, body: { ...parameters, ...(password === undefined ? {} : { password }), requestId: retry.current.id, expectedVersion, roundId } });
         retry.current = null;
         if (path.endsWith("/leave")) epoch.current++;
@@ -147,5 +140,15 @@ export const RoomProvider = ({ children }) => {
         setStatus(path.endsWith("/leave") ? "guest" : "online");
     }, onError);
 
-    return <RoomContext.Provider value={{ room, status, error, busy, join, command, setError }}>{children}</RoomContext.Provider>;
+    const syncRoom = async () => {
+        const generation = epoch.current;
+        try {
+            const data = await api("room");
+            if (generation === epoch.current) accept(data);
+        } catch {
+            if (generation === epoch.current) wake.current?.();
+        }
+    };
+
+    return <RoomContext.Provider value={{ room, status, error, busy, join, command, syncRoom, setError }}>{children}</RoomContext.Provider>;
 };

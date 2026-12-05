@@ -45,16 +45,21 @@ const revealCard = (frame, event, room, now) => event.playerId === room.id
     ? frame : waitFor(frame, event, motion.flip / 2, now, "flip-away");
 
 const handsWithScores = (round) => Object.fromEntries(Object.entries(round.hands).map(([id, hands]) => [id,
-    hands.map(({ cards, bet, done, score, natural, bust }) => ({ cards, bet, done, score, natural, bust }))
+    hands.map(({ cards, bet, done, score, natural, bust, precision }) => ({ cards, bet, done, score, natural, bust, ...(precision && { precision }) }))
 ]));
 
+const eraseFrame = (frame, event, now, kind, duration) => {
+    const next = waitFor(frame, event, duration, now, kind);
+    return { ...next, move: { ...next.move, cardId: event.removedCard.id, targetIds: event.targetIds } };
+};
+
 const applyAbility = (frame, event, now) => {
-    if (!event.changes.length) return event.ability === "goldenBlessing" ? waitFor(frame, event, motion.ui, now) : frame;
+    if (!event.changes.length) return ["goldenBlessing", "insurance"].includes(event.ability) ? waitFor(frame, event, motion.ui, now) : frame;
     const changedIds = [];
     const next = event.changes.reduce((current, { playerId, handIndex, cards, ...fields }) => updateHand(current, playerId, handIndex, (hand) => {
         for (const card of cards) {
             const before = hand.cards.find(({ id }) => id === card.id);
-            if (!before || before.points !== card.points || before.reversed !== card.reversed) changedIds.push(card.id);
+            if (!before || before.points !== card.points || before.reversed !== card.reversed || before.nullified !== card.nullified) changedIds.push(card.id);
         }
         return { ...hand, ...fields, cards };
     }), frame);
@@ -82,6 +87,8 @@ export const startFrame = (previous, event, room, now) => {
         case "WAGER_REFUNDED":
             return applyWager(frame, event);
         case "ABILITY_USED":
+            if (event.removedCard) return eraseFrame(frame, event, now, "erase-candidates", motion.ui);
+            return applyAbility(frame, event, now);
         case "CHOICE_SELECTED":
             return applyAbility(frame, event, now);
         case "CARD_DEALT":
@@ -114,6 +121,9 @@ export const finishFrame = (frame, room, now) => {
         case "CARD_DEALT":
         case "CARD_DRAWN":
             return updateHand(next, event.playerId, event.handIndex, (hand) => ({ ...hand, score: event.score ?? hand.score, natural: event.natural ?? hand.natural }));
+        case "ABILITY_USED":
+            if (frame.move.kind === "erase-candidates") return eraseFrame(next, event, now, "erase-removing", motion.card);
+            return frame.move.kind === "erase-removing" ? applyAbility(next, event, now) : next;
         case "CARD_REVEALED": {
             if (frame.move.kind === "reveal-intro") return revealCard(next, event, room, now);
             if (frame.move.kind !== "flip-away") return next;

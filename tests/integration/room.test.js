@@ -7,12 +7,12 @@ import { seedLegacyHands } from "../fixtures/legacy.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
 const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8", "3"],
-    { randomRound = (max) => max === 21 ? 6 : max - 1, randomAbility, initialGold } = {}) => {
+    { randomRound = (max) => max === 21 ? 6 : max - 1, randomAbility, randomEffect, initialGold } = {}) => {
     let time = 1000;
     const deckFactory = ranks ? () => ranks.map((rank) => ({ id: `private-${rank}`, rank, suit: "♠" })).reverse() : undefined;
     const repository = memoryRepository(initialGold);
     const room = createRoom({
-        repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => 0, randomRound, randomAbility,
+        repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => 0, randomRound, randomAbility, randomEffect,
         authorizeReset: (_, password) => { expect(password).toBe("test-room"); }
     });
     const [a, b] = IDS.map((id) => ({ id, sid: randomUUID() }));
@@ -870,6 +870,38 @@ it("선택 능력의 차감과 후보 확정은 중복 요청과 재접속에도
     const end = await command(a, "end", next, { gameId: next.game.id });
     expect(end.game).toBeNull();
     expect(JSON.parse(await repository.read()).lastGame).not.toHaveProperty("inventories");
+});
+
+it("소거의 단일 후보 선택은 CAS 재시도와 성공한 요청 재전송 및 새로고침에서 유지된다", async () => {
+    let draws = 0;
+    const { a, b, room, start, bet, command, repository } = setup(1000, ["8", "6", "9", "7", "4", "-1"], {
+        randomAbility: () => 7, randomEffect: () => draws++ % 2
+    });
+    let view = await bet(await start());
+    view = await command(a, "action", view, { action: "hit" });
+    view = await command(a, "action", view, { action: "hit" });
+    const [removed, kept] = view.game.round.hands[a.id][0].cards.slice(2);
+    view = await command(a, "action", view, { action: "stand" });
+    const { id: abilityId } = (await room.read(b)).game.abilities.items[0];
+    const commit = repository.commit;
+    repository.commit = async (before, _after, entries) => {
+        repository.commit = commit;
+        const heartbeat = JSON.parse(before);
+        heartbeat.revision++;
+        await commit(before, JSON.stringify(heartbeat), entries);
+        return false;
+    };
+    const requestId = randomUUID();
+    const body = { gameId: view.game.id, abilityId };
+    const erased = await command(b, "ability", view, body, requestId);
+    expect(await command(b, "ability", view, body, requestId)).toEqual(erased);
+    const restored = await room.read(b);
+    expect(draws).toBe(1);
+    expect(restored.game.abilities.items).toHaveLength(2);
+    expect(restored.game.round.hands[a.id][0].cards.slice(2)).toEqual([kept]);
+    expect(restored.game.round.events.filter(({ ability }) => ability === "erase")).toEqual([
+        expect.objectContaining({ removedCard: removed })
+    ]);
 });
 
 it.each(["hit", "stand", "bet", "fold"])("능력과 %s 요청이 경합해도 한 번의 CAS만 반영한다", async (action) => {

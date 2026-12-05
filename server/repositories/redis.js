@@ -2,12 +2,13 @@ import { Redis } from "@upstash/redis";
 
 import { IDS } from "../game/betting.js";
 
-// State, history and wallet fields share one HSET so a partial settlement cannot persist.
+// State, history and permanent assets share one HSET.
 const COMMIT = `
 local current = redis.call("HGET", KEYS[1], "state") or ""
 if current ~= ARGV[1] then return 0 end
+if ARGV[5] ~= "" and redis.call("HEXISTS", KEYS[1], ARGV[5]) == 1 then return 0 end
 local fields = {}
-for i = 5, #ARGV do fields[#fields + 1] = ARGV[i] end
+for i = 6, #ARGV do fields[#fields + 1] = ARGV[i] end
 if ARGV[2] ~= "" then
     local award = "gold:paid:" .. ARGV[3]
     if redis.call("HEXISTS", KEYS[1], award) == 1 then return -1 end
@@ -38,11 +39,22 @@ return redis.call("HMGET", KEYS[1], unpack(ARGV, 2))
 `;
 
 const historyField = (generation, index) => generation === 0 ? `history:${index}` : `history:${generation}:${index}`;
-const balanceFields = IDS.map((id) => `gold:balance:${id}`);
+const balanceField = (id) => `gold:balance:${id}`;
+const inventoryField = (id) => `inventory:${id}`;
+const receiptField = ({ id, requestId }) => `shop:receipt:${id}:${requestId}`;
+const balanceFields = IDS.map(balanceField);
+const inventoryFields = IDS.map(inventoryField);
 const balances = (raw) => Object.fromEntries(IDS.map((id, index) => {
     const amount = Number(raw[index] ?? 0);
     if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("INVALID_GOLD_BALANCE");
     return [id, amount];
+}));
+const inventories = (raw) => Object.fromEntries(IDS.map((id, index) => {
+    const inventory = JSON.parse(raw[index] ?? "{}");
+    const counts = inventory?.specialAbilities ?? {};
+    if (!inventory || Array.isArray(inventory) || typeof inventory !== "object" || Array.isArray(counts) || typeof counts !== "object" ||
+        Object.values(counts).some((count) => !Number.isSafeInteger(count) || count < 0)) throw new Error("INVALID_INVENTORY");
+    return [id, { ...inventory, specialAbilities: counts }];
 }));
 
 export const redisRepository = (env) => {
@@ -52,14 +64,22 @@ export const redisRepository = (env) => {
     const key = `${prefix}:room`;
     const readFields = (...fields) => redis.eval(READ_FIELDS, [key], fields);
     return {
-        readSnapshot: async () => {
-            const [before, ...wallets] = await readFields("state", ...balanceFields);
-            return { before, gold: balances(wallets) };
+        readSnapshot: async (lookup) => {
+            const [before, ...fields] = await readFields("state", ...balanceFields, ...inventoryFields, ...(lookup ? [receiptField(lookup)] : []));
+            const receipt = lookup ? JSON.parse(fields.at(-1) ?? "null") : null;
+            return { before, gold: balances(fields), inventories: inventories(fields.slice(IDS.length, IDS.length * 2)), receipt };
         },
         readGold: async () => balances(await readFields(...balanceFields)),
-        commit: async (before, after, entries, reward) => {
+        commit: async (before, after, entries, reward, assets) => {
             const fields = ["state", after, ...entries.flatMap(({ generation, index, record }) => [historyField(generation, index), JSON.stringify(record)])];
-            const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, ...fields];
+            let purchaseReceipt = "";
+            if (assets) fields.push(inventoryField(assets.id), JSON.stringify(assets.inventory));
+            if (assets?.receipt) {
+                const { id, gold, receipt } = assets;
+                purchaseReceipt = receiptField({ id, requestId: receipt.requestId });
+                fields.push(balanceField(id), String(gold), purchaseReceipt, JSON.stringify(receipt), `shop:purchase:${id}:${receipt.requestId}`, JSON.stringify({ productId: receipt.productId, quantity: receipt.quantity, total: receipt.total, time: receipt.time }));
+            }
+            const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, purchaseReceipt, ...fields];
             const status = Number(await redis.eval(COMMIT, [key], args));
             if (status < 0) throw new Error("GOLD_SETTLEMENT_CONFLICT");
             return status === 1;

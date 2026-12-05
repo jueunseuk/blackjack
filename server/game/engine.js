@@ -5,7 +5,8 @@ import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet
 import { drawCard, makeDeck, newCard } from "./cards.js";
 import { publicCard, recordEvent } from "./events.js";
 import { legacyCommonBetClosed, legacyTurn, usesLegacyHands } from "./legacyHands.js";
-import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, RULES_VERSION, score, STRATEGY_RULES_VERSION } from "./roundRules.js";
+import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, RULES_VERSION, score, scoreHand, STRATEGY_RULES_VERSION } from "./roundRules.js";
+import { specialRefund } from "./specialEffects.js";
 
 export { DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, RULES_VERSION, score };
 export { SUITS, RANKS } from "./cards.js";
@@ -31,7 +32,7 @@ const NATURAL_STRENGTH = Infinity;
 const BUST_STRENGTH = -Infinity;
 const isWin = (result) => ["WIN", "BLACKJACK", "PERFECT_HAND", "FOLD_WIN"].includes(result);
 const handStrength = (hand, targetScore, event) => {
-    const total = score(hand.cards, targetScore, event).total;
+    const total = scoreHand(hand, targetScore, event).total;
     if (total > targetScore) return BUST_STRENGTH;
     return handNatural(hand, targetScore, event) ? NATURAL_STRENGTH : total;
 };
@@ -49,15 +50,15 @@ export const payout = (result, bet, rule) => {
     return bet * ({ WIN: 20, BLACKJACK: special, PERFECT_HAND: special, PUSH: 10 }[result] ?? 0) / 10;
 };
 
-export const newRound = (number, now, previousRound, randomStarter = randomInt, { settings = DEFAULTS, inventories, random } = {}) => {
+export const newRound = (number, now, previousRound, randomStarter = randomInt, { settings = DEFAULTS, inventories, random, specialAvailable = false } = {}) => {
     const starterId = previousRound ? opponentOf(previousRound.starterId) : IDS[randomStarter(IDS.length)];
     const rulesVersion = previousRound?.rulesVersion ?? RULES_VERSION;
     const round = {
         id: randomUUID(), number, rulesVersion, starterId, phase: "BETTING", turn: null, offer: null,
         initialBet: null, bets: {}, hands: {}, agreed: {}, createdAt: now
     };
-    if (rulesVersion >= STRATEGY_RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random), {
-        abilityUsed: {}, discard: [], choice: null, goldenBlessing: false
+    if (rulesVersion >= STRATEGY_RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random, specialAvailable), {
+        abilityUsed: {}, specialUsed: {}, discard: [], choice: null, goldenBlessing: false
     });
     recordEvent(round, "ROUND_STARTED", now);
     return round;
@@ -72,12 +73,14 @@ export const publicHands = (round, ownerId, actorId, targetScore = round.targetS
         const view = { cards: cards.map((card) => publicCard(card, visible, event)), bet: handStake(round, hand), done };
         if (usesLegacyHands(round) && hand.split !== undefined) view.split = hand.split;
         if (visible) {
-            const { total, soft } = score(cards, targetScore, event);
+            const { total, soft } = scoreHand(hand, targetScore, event);
             Object.assign(view, { score: total, soft, natural: handNatural(hand, targetScore, event), bust: hand.bust ?? false });
+            if (hand.precision) view.precision = hand.precision;
         }
         if (settled) {
             Object.assign(view, { result: hand.result, paid: hand.paid });
             if (hand.luckyBonus) view.luckyBonus = hand.luckyBonus;
+            if (hand.insuranceRefund) view.insuranceRefund = hand.insuranceRefund;
         }
         return view;
     });
@@ -128,7 +131,9 @@ const settle = (state, now, foldedBy = null) => {
                     hand.luckyBonus = bonus;
                     player.luckyChips = (player.luckyChips ?? 0) + bonus;
                 }
-                hand.paid = payout(hand.result, bet, settings.payout) + bonus;
+                const refund = specialRefund(round.specialUsed?.[id], hand.result, bet);
+                if (refund) hand.insuranceRefund = refund;
+                hand.paid = payout(hand.result, bet, settings.payout) + bonus + refund;
                 player.wins += Number(won);
                 player.losses += Number(["LOSE", "BUST"].includes(hand.result));
                 player.pushes += Number(hand.result === "PUSH");
@@ -167,6 +172,9 @@ const settle = (state, now, foldedBy = null) => {
             initialBet: round.initialBet, additionalBet: matchedCommonBet(round) - round.initialBet, totalBet: confirmedBet(round, id),
             foldResult: foldedBy ? round.hands[id][0].result : null,
             ...(event && { event }), ...(round.abilityUsed?.[id] && { ability: round.abilityUsed[id] }),
+            ...(round.specialUsed?.[id] && { specialAbility: round.specialUsed[id] }),
+            ...(round.erased?.[id] && { erasedCard: publicCard(round.erased[id], false, event) }),
+            ...(round.nullified?.[id] && { nullifiedCard: publicCard(round.nullified[id], false, event) }),
             ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned })
         };
     });
@@ -259,7 +267,7 @@ export const act = (state, id, action, now, target) => {
     const index = round.turn.index ?? 0;
     const hand = round.hands[id][index];
     if (action === "stand") {
-        const total = score(hand.cards, targetScore, round.event).total;
+        const total = scoreHand(hand, targetScore, round.event).total;
         hand.done = true;
         hand.bust = total > targetScore;
         recordEvent(round, "HAND_STOOD", now, {
@@ -270,6 +278,6 @@ export const act = (state, id, action, now, target) => {
     const card = drawCard(round);
     hand.cards.push(card);
     hand.extraDrawn = true;
-    recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: score(hand.cards, targetScore, round.event).total, natural: false });
+    recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: scoreHand(hand, targetScore, round.event).total, natural: false });
     return [];
 };

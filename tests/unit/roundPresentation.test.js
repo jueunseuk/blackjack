@@ -113,3 +113,20 @@ it("이미 정산된 라운드 복원과 새 라운드 전환에는 이전 모�
     const next = roomWith({ id: "new-round", events: [event(1, "ROUND_STARTED")] }, 1100);
     expect(advancePresentation(restored, next, 0)).toMatchObject({ id: "new-round", stage: "betting", sequence: 1, hands: {}, hold: null, move: null });
 });
+
+it("소거는 공개 후보 강조, 서버가 확정한 카드 퇴장, 핸드 정리 순으로 재생한다", () => {
+    const cards = [back(ace), back(queen), seven];
+    const initial = snapshotPresentation(roomWith({ phase: "PLAYER_TURN", hands: { [opponentId]: [{ cards, done: true }] } }));
+    const updated = roomWith({ phase: "PLAYER_TURN", hands: { [opponentId]: [{ cards: cards.slice(0, 2), done: true }] }, events: [
+        event(1, "ABILITY_USED", { playerId, ability: "erase", removedCard: seven, targetIds: [seven.id],
+            changes: [{ playerId: opponentId, handIndex: 0, cards: cards.slice(0, 2) }] })
+    ] });
+    const emphasized = advancePresentation(initial, updated, 0);
+    expect(emphasized).toMatchObject({ move: { kind: "erase-candidates", targetIds: [seven.id] }, hands: initial.hands });
+    const removing = advancePresentation(emphasized, updated, emphasized.hold.deadline);
+    expect(removing).toMatchObject({ move: { kind: "erase-removing", cardId: seven.id }, hands: initial.hands });
+    const removed = advancePresentation(removing, updated, removing.hold.deadline);
+    expect(removed).toMatchObject({ move: { kind: "ability-erase" }, hands: updated.game.round.hands });
+    expect(removed.hands[opponentId][0]).not.toHaveProperty("score");
+    expect(snapshotPresentation(updated)).toMatchObject({ hold: null, move: null, hands: updated.game.round.hands });
+});

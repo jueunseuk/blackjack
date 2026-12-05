@@ -1,34 +1,23 @@
 import { randomUUID } from "node:crypto";
 
 import { BLACKJACK_TARGET, isChipAmount } from "../../shared/settings.js";
-import { abilityView, chooseCard, dealAbilities, useAbility } from "../game/abilities.js";
+import { abilityView, chooseCard, dealAbilities, hasOwnedSpecial, useAbility } from "../game/abilities.js";
 import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet } from "../game/betting.js";
 import { act, actionsFor, COMMON_BET_RULES_VERSION, deal, DEFAULTS, FIXED_TARGET_RULES_VERSION, IDS, isAmount, isSupportedAction, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
-import { publicEvents, recordEvent } from "../game/events.js";
+import { publicCard, publicEvents, recordEvent } from "../game/events.js";
 import { usesLegacyHands } from "../game/legacyHands.js";
 import { roundTarget, STRATEGY_RULES_VERSION } from "../game/roundRules.js";
+import { authenticate, demand, RoomError } from "./roomAuth.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
 const HEARTBEAT = 5_000;
 const SCHEMA = 6;
 
-export class RoomError extends Error {
-    constructor(code, message, status = 409) {
-        super(message);
-        this.code = code;
-        this.status = status;
-    }
-}
-
-const demand = (condition, code, message, status) => {
-    if (!condition) throw new RoomError(code, message, status);
-};
-
 const statistics = (chips) => ({
     peak: chips, lastPlayedAt: null, games: 0, rounds: 0, hands: 0, wins: 0, losses: 0, pushes: 0,
     blackjacks: 0, perfectHands: 0, busts: 0, foldWins: 0, foldLosses: 0, wagered: 0, profit: 0, refills: 0, refillChips: 0, chipAdjustment: 0,
-    goldEarned: 0, abilitiesUsed: 0, eventRounds: 0, luckyChips: 0
+    goldEarned: 0, abilitiesUsed: 0, specialAbilitiesUsed: 0, eventRounds: 0, luckyChips: 0
 });
 
 const initial = (chips, now) => ({
@@ -92,12 +81,9 @@ const reconcile = (state, now) => {
     return changed;
 };
 
-const authenticate = (state, actor) => {
-    demand(IDS.includes(actor?.id) && actor.sid && state.seats[actor.id]?.sid === actor.sid, "UNAUTHORIZED", "다시 입장해 주세요.", 401);
-    return actor.id;
-};
+const effectCards = (cards, event) => Object.fromEntries(Object.entries(cards).map(([owner, card]) => [owner, publicCard(card, false, event)]));
 
-const view = (state, id, names, now, gold) => {
+const view = (state, id, names, now, gold, inventories) => {
     const { game } = state;
     const round = game?.round;
     const targetScore = game ? roundTarget(game) : null;
@@ -107,12 +93,13 @@ const view = (state, id, names, now, gold) => {
         : state.notice;
     return {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
+        specialAbilities: inventories[id].specialAbilities,
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
             const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, perfectHands = 0, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips,
-                goldEarned = 0, abilitiesUsed = 0, eventRounds = 0, luckyChips = 0 } = state.players[key];
+                goldEarned = 0, abilitiesUsed = 0, specialAbilitiesUsed = 0, eventRounds = 0, luckyChips = 0 } = state.players[key];
             return { id: key, name: names[key], connected: connected(state, key, now), ready: !!state.ready[key], chips, peak, registeredAt, lastPlayedAt, games, rounds, hands, wins, losses, pushes, blackjacks, perfectHands, busts, foldWins, foldLosses, wagered, profit, refills, refillChips,
-                gold: gold[key], goldEarned, abilitiesUsed, eventRounds, luckyChips };
+                gold: gold[key], goldEarned, abilitiesUsed, specialAbilitiesUsed, eventRounds, luckyChips };
         }),
         game: game ? {
             id: game.id, settings: game.settings, paused: !!missing.length,
@@ -122,8 +109,10 @@ const view = (state, id, names, now, gold) => {
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id), targetScore, event: round.event ?? null,
                 ...(usesLegacyHands(round) && { individualBets: !!round.individualBets }),
                 ...(round.goldReward && { goldReward: round.goldReward }),
+                ...(round.erased && { erased: effectCards(round.erased, round.event) }),
+                ...(round.nullified && { nullified: effectCards(round.nullified, round.event) }),
                 hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id, targetScore)])) },
-            betting: bettingLimits(state, id), abilities: abilityView(game, id, !!missing.length),
+            betting: bettingLimits(state, id), abilities: abilityView(game, id, !!missing.length, inventories[id]),
             actions: missing.length ? [] : actionsFor(state, id)
         } : null
     };
@@ -165,7 +154,7 @@ const resetStatistics = (state, initialChips) => {
     }
 };
 
-const execute = (state, id, cmd, body, now, { initialChips, deckFactory, randomStarter, randomRound, randomAbility }, prepare) => {
+const execute = (state, id, cmd, body, now, { initialChips, deckFactory, randomStarter, randomRound, randomAbility, randomEffect }, prepare, inventories) => {
     const game = state.game;
     const round = game?.round;
     const player = state.players[id];
@@ -190,11 +179,13 @@ const execute = (state, id, cmd, body, now, { initialChips, deckFactory, randomS
         demand(state.host === id, "FORBIDDEN", "방장만 시작할 수 있습니다.", 403);
         demand(canStart(state, now), "CANNOT_START", "두 플레이어의 접속 상태, 준비와 칩을 확인해 주세요.");
         delete state.notice;
+        const settings = normalizeSettings(state.settings);
+        const normalItems = prepare(() => dealAbilities(settings, randomAbility), "normal-items");
+        const specialAvailable = hasOwnedSpecial(inventories);
         state.game = prepare(() => {
-            const settings = normalizeSettings(state.settings);
-            const inventories = dealAbilities(settings, randomAbility);
-            return { id: randomUUID(), settings, startedAt: now, inventories, round: newRound(1, now, undefined, randomStarter, { settings, inventories, random: randomRound }) };
-        });
+            const round = newRound(1, now, undefined, randomStarter, { settings, inventories: normalItems, random: randomRound, specialAvailable });
+            return { id: randomUUID(), settings, startedAt: now, inventories: normalItems, round };
+        }, specialAvailable);
     } else if (cmd === "refill") {
         lobbyOnly(state);
         demand(player.chips < state.settings.min, "REFILL_UNAVAILABLE", "최소 베팅 금액 미만일 때 충전할 수 있습니다.");
@@ -233,27 +224,34 @@ const execute = (state, id, cmd, body, now, { initialChips, deckFactory, randomS
             if (body.action === "bet" || body.action === "raise") requireBetAmount(state, id, body.amount);
             return act(state, id, body.action, now, body.amount);
         } else if (cmd === "ability" || cmd === "choose") {
-            const reason = cmd === "ability" ? useAbility(game, id, body, now) : chooseCard(game, id, body.cardId, now);
+            const reason = cmd === "ability" ? useAbility(game, id, body, now, { inventory: inventories[id], random: randomEffect, prepare })
+                : chooseCard(game, id, body.cardId, now);
             demand(!reason, "INVALID_ABILITY", reason);
-            if (cmd === "ability") player.abilitiesUsed = (player.abilitiesUsed ?? 0) + 1;
+            if (cmd === "ability") {
+                const counter = body.specialId === undefined ? "abilitiesUsed" : "specialAbilitiesUsed";
+                player[counter] = (player[counter] ?? 0) + 1;
+            }
         } else if (cmd === "next") {
             requireRound(round, "ROUND_RESULT");
             demand(canAfford(state), "INSUFFICIENT_CHIPS", "대기실로 돌아가 칩을 충전해 주세요.");
             if (!round.agreed[id]) recordEvent(round, "NEXT_AGREED", now, { playerId: id });
             round.agreed[id] = true;
-            if (IDS.every((key) => round.agreed[key])) game.round = prepare(() => newRound(round.number + 1, now, round, randomStarter, {
-                settings: game.settings, inventories: game.inventories, random: randomRound
-            }));
+            if (IDS.every((key) => round.agreed[key])) {
+                const specialAvailable = !usesLegacyHands(round) && hasOwnedSpecial(inventories);
+                game.round = prepare(() => newRound(round.number + 1, now, round, randomStarter, {
+                    settings: game.settings, inventories: game.inventories, random: randomRound, specialAvailable
+                }), specialAvailable);
+            }
         }
     }
     return [];
 };
 
-export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, authorizeReset }) => {
-    const dependencies = { initialChips, deckFactory, randomStarter, randomRound, randomAbility };
+export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, authorizeReset }) => {
+    const dependencies = { initialChips, deckFactory, randomStarter, randomRound, randomAbility, randomEffect };
     const transact = async (operation, project = view) => {
         for (let attempt = 0; attempt < 12; attempt++) {
-            const { before, gold } = await repository.readSnapshot();
+            const { before, gold, inventories } = await repository.readSnapshot();
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
             if (![1, 2, 3, 4, 5, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
@@ -267,7 +265,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             let outcome;
             let failure;
             try {
-                outcome = await operation(state, now);
+                outcome = await operation(state, now, inventories);
             } catch (error) {
                 if (!(error instanceof RoomError) && !(error instanceof RangeError && error.message === "DECK_EMPTY")) throw error;
                 failure = error instanceof RoomError ? error : new RoomError("DECK_EMPTY", "카드를 더 뽑을 수 없습니다. 다시 시도해 주세요.", 503);
@@ -280,11 +278,11 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const reward = entries.length && state.game.round.goldReward ? { ...state.game.round.goldReward, roundId: state.game.round.id } : null;
             if (JSON.stringify(state) !== before) {
                 state.revision++;
-                if (!await repository.commit(before, JSON.stringify(state), entries, reward)) continue;
+                if (!await repository.commit(before, JSON.stringify(state), entries, reward, outcome?.assets)) continue;
                 if (reward) gold[reward.playerId] += reward.amount;
             }
             if (failure) throw failure;
-            return project(state, outcome.id, names, now, gold);
+            return project(state, outcome.id, names, now, gold, inventories);
         }
         throw new RoomError("RETRY", "요청이 많습니다. 잠시 후 다시 시도해 주세요.", 503);
     };
@@ -318,13 +316,16 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                 authenticate(before ? JSON.parse(before) : { seats: {} }, actor);
                 throw new RoomError("UNSUPPORTED_ACTION", "지원하지 않는 게임 행동입니다.", 400);
             }
-            let prepared;
-            const prepare = (build) => prepared ??= build();
-            return transact(async (state, now) => {
+            const prepared = new Map();
+            const prepare = (build, key = null) => {
+                if (!prepared.has(key)) prepared.set(key, build());
+                return prepared.get(key);
+            };
+            return transact(async (state, now, inventories) => {
                 const id = authenticate(state, actor);
                 demand(connected(state, id, now), "PAUSED", "연결을 복구한 후 다시 시도해 주세요.");
-                demand(!["gold", "goldCoins", "goldEarned", "goldReward"].some((field) => Object.hasOwn(body, field)),
-                    "INVALID_BODY", "골드 코인은 완료된 라운드 보상으로만 받을 수 있습니다.", 400);
+                demand(!["gold", "goldCoins", "goldEarned", "goldReward", "inventory", "inventories", "specialAbilities"].some((field) => Object.hasOwn(body, field)),
+                    "INVALID_BODY", "골드 잔액과 영구 보관함은 서버가 거래를 통해 관리합니다.", 400);
                 const ending = cmd === "end";
                 const game = ending ? state.game ?? state.lastGame : state.game;
                 if (ending) demand(game && game.id === body.gameId, "STALE_GAME", "이미 끝났거나 다른 게임입니다.");
@@ -348,7 +349,8 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                     demand(authorizeReset, "FORBIDDEN", "입장 암호를 확인할 수 없습니다.", 403);
                     await authorizeReset(id, body.password);
                 }
-                const history = execute(state, id, cmd, body, now, dependencies, prepare);
+                const history = execute(state, id, cmd, body, now, dependencies, prepare, inventories);
+                const assets = cmd === "ability" && body.specialId !== undefined ? { id, inventory: inventories[id] } : undefined;
                 state.version++;
                 state.updatedAt = now;
                 state.lanes[lane] = state.version;
@@ -357,7 +359,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                 for (const [key, version] of Object.entries(state.receipts)) {
                     if (version < state.version - 128) delete state.receipts[key];
                 }
-                return { id, history };
+                return { id, history, assets };
             });
         },
         history: async (actor, offset) => {

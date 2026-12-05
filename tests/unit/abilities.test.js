@@ -23,7 +23,7 @@ const fixture = (ranks, { a = ["undo"], b = [], event = null, target = 21 } = {}
         expect(actionsFor(state, id)).toContain(name);
         return act(state, id, name, round.events.length);
     };
-    const ability = (id, type, cardId, otherCardId) => useAbility(game, id, { abilityId: id + type, cardId, otherCardId }, round.events.length);
+    const ability = (id, type, cardId, otherCardId, options) => useAbility(game, id, { abilityId: id + type, cardId, otherCardId }, round.events.length, options);
     return { game, round, state, action, ability };
 };
 
@@ -39,6 +39,61 @@ it.each([1, 3, 10])("같은 종류를 포함해 %i개씩 독립 지급하고 인
     expect(inventories[one].map(({ type }) => type)).toEqual(Array(abilityCount).fill("undo"));
     expect(inventories[two].map(({ type }) => type)).toEqual(Array(abilityCount).fill("redraw"));
     expect(new Set(Object.values(inventories).flat().map(({ id }) => id)).size).toBe(abilityCount * 2);
+});
+
+it("여덟 무작위 지급 위치가 여덟 종류에 일대일 대응한다", () => {
+    let index = 0;
+    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 8 }, (bound) => {
+        expect(bound).toBe(8);
+        return index++ % bound;
+    });
+    expect(Object.values(items).map((inventory) => inventory.map(({ type }) => type))).toEqual(Array(2).fill(Object.keys(ABILITIES)));
+});
+
+it("소거는 상대 공개 카드만 무작위로 제거해 버스트와 행운의 숫자를 다시 계산한다", () => {
+    const { game, round, action, ability } = fixture(["8", "6", "9", "8", "7", "-1"], { b: ["erase"], event: { type: "luckyNumber", luckyNumber: 7 } });
+    expect(ability(two, "erase")).toMatch(/차례/);
+    action(one, "hit");
+    action(one, "hit");
+    action(one, "stand");
+    const [hand] = round.hands[one];
+    const [first, second, lucky, last] = hand.cards;
+    expect(hand.bust).toBe(true);
+    expect(abilityView(game, two, false).items[0].targetIds).toEqual([lucky.id, last.id]);
+    expect(ability(two, "erase", first.id)).toMatch(/무작위/);
+    round.specialUsed[two] = "insurance";
+    expect(ability(two, "erase", undefined, undefined, { random: (bound) => { expect(bound).toBe(2); return 0; } })).toBeNull();
+    expect(hand.cards).toEqual([first, second, last]);
+    expect(hand).toMatchObject({ done: true, bust: false });
+    expect(round.turn).toEqual({ id: two });
+    expect(round.discard).toEqual([lucky]);
+    expect(round.deck).toHaveLength(0);
+    const event = publicEvents(round, two).at(-1);
+    expect(event).toMatchObject({ ability: "erase", removedCard: { id: lucky.id }, targetIds: [lucky.id, last.id] });
+    expect(event.changes[0]).not.toHaveProperty("score");
+    expect(event.changes[0].cards.slice(0, 2).every(({ isHidden }) => isHidden)).toBe(true);
+    const [winner] = action(two, "stand");
+    expect(winner.hands[0]).toMatchObject({ result: "WIN", paid: 200 });
+    expect(winner.hands[0]).not.toHaveProperty("luckyBonus");
+});
+
+it("소거는 공개 카드가 없으면 소모하지 않고 공개 복제 카드를 실제 버림 더미에 추가하지 않는다", () => {
+    const { game, round, action, ability } = fixture(["4", "6", "7", "8", "2"], { a: ["copy"], b: ["erase"] });
+    action(one, "hit");
+    const [hand] = round.hands[one];
+    const original = hand.cards.at(-1);
+    expect(ability(one, "copy", original.id)).toBeNull();
+    const copy = hand.cards.at(-1);
+    action(one, "stand");
+    const cards = hand.cards.splice(2);
+    expect(ability(two, "erase")).toMatch(/공개 카드/);
+    expect(game.inventories[two]).toHaveLength(1);
+    hand.cards.push(...cards);
+    expect(ability(two, "erase", undefined, undefined, { random: () => 1 })).toBeNull();
+    expect(hand.cards.at(-1)).toBe(original);
+    expect(hand.cards).not.toContain(copy);
+    expect(round.discard).toEqual([]);
+    expect(game.inventories[two]).toEqual([]);
 });
 
 it("되돌리기는 공개 카드만 제거하고 에이스를 재계산하며 내추럴 자격을 되살리지 않는다", () => {

@@ -1,0 +1,94 @@
+import { expect, test } from "@playwright/test";
+
+const documents = {
+    introduction: "게임 소개", "getting-started": "게임 시작", gameplay: "게임 진행", cards: "카드와 점수", results: "승패 판정",
+    betting: "베팅 방법", payout: "배당 및 정산", events: "랜덤 이벤트", abilities: "특수 능력", "special-abilities": "스페셜 능력",
+    chips: "칩", gold: "골드 코인", shop: "상점 이용 안내", inventory: "내 보관함", faq: "자주 묻는 질문"
+};
+const heading = (page, title) => page.getByRole("heading", { name: title, level: 1, exact: true });
+const action = (page, name) => page.getByRole("button", { name, exact: true });
+
+test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기록과 모바일 탐색을 지원한다", async ({ page }) => {
+    test.setTimeout(55_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/guide");
+    await expect(page).toHaveURL(/guide\/introduction$/);
+    for (const [path, title] of Object.entries(documents)) {
+        await page.goto(`/guide/${path}`);
+        await expect(heading(page, title)).toBeVisible();
+        const selected = page.getByRole("navigation", { name: "가이드 문서" }).getByRole("link", { name: title, exact: true });
+        await expect(selected).toHaveAttribute("aria-current", "page");
+    }
+    await page.goto("/guide/unknown-document");
+    await expect(page).toHaveURL(/guide\/introduction$/);
+    const pager = page.getByRole("navigation", { name: "이전·다음 문서" });
+    await pager.getByRole("link", { name: /다음 문서.*게임 시작/ }).click();
+    await expect(heading(page, "게임 시작")).toBeVisible();
+    await page.goBack();
+    await expect(heading(page, "게임 소개")).toBeVisible();
+    await page.goForward();
+    await expect(heading(page, "게임 시작")).toBeVisible();
+    await pager.getByRole("link", { name: /이전 문서.*게임 소개/ }).click();
+    await expect(page).toHaveURL(/guide\/introduction$/);
+
+    await page.setViewportSize({ width: 360, height: 820 });
+    await expect(page.getByRole("navigation", { name: "가이드 문서" })).toBeHidden();
+    const select = page.getByLabel("가이드 문서 선택");
+    await select.selectOption("special-abilities");
+    await expect(heading(page, "스페셜 능력")).toBeVisible();
+    await expect(page.locator("article article")).toHaveCount(3);
+    await action(page, "정밀 보정 도움말").click();
+    await expect(page.getByRole("dialog", { name: "정밀 보정 도움말" })).toContainText("보정값");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.reload();
+    await expect(select).toHaveValue("special-abilities");
+    for (const width of [360, 390, 430, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 810 });
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+    await page.goto("/guide/abilities");
+    await expect(page.locator("article article")).toHaveCount(8);
+    await page.goto("/guide/faq");
+    const faq = page.getByText("능력을 살 때 게임이 종료되나요?", { exact: true });
+    await faq.click();
+    await expect(page.getByText(/상점과 가이드에서도 게임이 이어집니다/)).toBeVisible();
+});
+
+test("게임 중 능력 도움말에서 가이드로 이동해도 현재 라운드를 이어간다", async ({ browser, baseURL, request }) => {
+    expect((await request.post("/__browser/reset?scenario=premium")).ok()).toBe(true);
+    const first = await browser.newContext({ baseURL, viewport: { width: 1024, height: 800 }, reducedMotion: "reduce" });
+    const second = await browser.newContext({ baseURL, reducedMotion: "reduce" });
+    const a = await first.newPage();
+    const b = await second.newPage();
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        for (const [page, id] of [[a, "PLAYER_ONE"], [b, "PLAYER_TWO"]]) {
+            await page.getByLabel("플레이어 프로필").selectOption(id);
+            await page.getByLabel("방 암호").fill("browser-fixture");
+            await action(page, "테이블 입장").click();
+            await expect(page).toHaveURL(/lobby$/);
+        }
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await action(a, "+100").click();
+        await action(a, "베팅 제안").click();
+        await action(b, "수락 · 100칩").click();
+        await action(a, "스페셜 능력").click();
+        await action(a, "정밀 보정 도움말").click();
+        const dialog = a.getByRole("dialog", { name: "정밀 보정 도움말" });
+        const before = (await (await a.request.get("/api/game/state")).json()).data;
+        await dialog.getByRole("link", { name: "게임 가이드에서 보기" }).click();
+        await expect(a).toHaveURL(/guide\/special-abilities$/);
+        await a.getByRole("link", { name: "Blackjack" }).click();
+        await a.getByRole("link", { name: "게임 이어하기" }).click();
+        await expect(action(a, "히트")).toBeEnabled();
+        const returned = (await (await a.request.get("/api/game/state")).json()).data;
+        expect(returned.game.round.id).toBe(before.game.round.id);
+        expect(returned.specialAbilities).toEqual(before.specialAbilities);
+    } finally {
+        await first.close();
+        await second.close();
+    }
+});

@@ -589,6 +589,74 @@ test("교환은 테이블의 실제 공개 카드만 선택하고 먼저 스탠�
     }
 });
 
+test("능력 카드로 보정값과 공개 대상을 골라 소거하고 다음 라운드에서 보험을 정산한다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(75_000);
+    expect((await request.post("/__browser/reset?scenario=premium")).ok()).toBe(true);
+    const desktop = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } });
+    const mobile = await browser.newContext({ baseURL, viewport: { width: 360, height: 800 }, hasTouch: true, reducedMotion: "reduce" });
+    const a = await desktop.newPage();
+    const b = await mobile.newPage();
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await bet(a, b);
+        await expect(action(a, "히트")).toBeEnabled();
+        await action(b, "스페셜 능력").tap();
+        await expect(action(b, "무효화")).toBeDisabled();
+        await action(b, "무효화 도움말").tap();
+        const help = b.getByRole("dialog", { name: "무효화 도움말" });
+        await expect(help).toContainText("자신의 카드 조작 차례");
+        await b.keyboard.press("Escape");
+        await expect(help).toBeHidden();
+        await action(a, "스페셜 능력").click();
+        await action(a, "정밀 보정").click();
+        await expect(action(a, "능력 사용")).toBeDisabled();
+        await action(a, "−3").click();
+        await expect(a.getByText("예상 점수 17점")).toBeVisible();
+        await action(a, "능력 사용").click();
+        await expect(seat(a)).toContainText("정밀 보정 −3점");
+        await action(a, "히트").click();
+        await expect(seat(a)).toContainText("21점");
+        await action(a, "스탠드").click();
+        await action(b, "무효화").tap();
+        await expect(action(b, "비공개 카드 선택 불가")).toHaveCount(2);
+        await seat(b, "상대 자리").getByRole("button", { name: "4 ♠ 카드 선택" }).tap();
+        await action(b, "능력 사용").tap();
+        await expect(seat(b, "상대 자리").getByRole("img", { name: "4 ♠ · 무효화 · 0점" })).toBeVisible();
+        await expect(seat(b, "상대 자리")).toContainText("점수 비공개");
+        await action(b, "특수 능력").tap();
+        await action(b, "소거 ×3").tap();
+        await expect(seat(b, "상대 자리").locator("[data-erase-target]")).toHaveCount(1);
+        await action(b, "능력 사용").tap();
+        await expect(seat(a).getByRole("img", { name: /4 ♠/ })).toHaveCount(0);
+        await expect(b.getByRole("button", { name: "소거 ×2", exact: true })).toBeDisabled();
+        for (const width of [360, 390, 430, 768, 1024, 1440]) await fits(b, width);
+        await action(b, "스탠드").click();
+        await expect(action(a, "다음 라운드")).toBeEnabled();
+        await b.setViewportSize({ width: 360, height: 800 });
+        await nextRound(a, b, 2);
+        await bet(b, a);
+        await action(b, "스페셜 능력").tap();
+        await action(b, "패배 보험").tap();
+        await action(b, "능력 사용").tap();
+        await expect(seat(b)).toContainText("패배 보험 활성화");
+        await b.reload();
+        await expect(seat(b)).toContainText("패배 보험 활성화");
+        await action(b, "스탠드").tap();
+        await action(a, "스탠드").click();
+        await expect(seat(b)).toContainText("보험 반환 +50칩");
+        await expect(seat(b)).toContainText("순손익 −50칩");
+    } finally {
+        await desktop.close();
+        await mobile.close();
+    }
+});
+
 test("두 브라우저에서 이전 다중 핸드를 이어서 플레이하고 그대로 전적에 표시한다", async ({ browser, baseURL, request }) => {
     test.setTimeout(50_000);
     expect((await request.post("/__browser/reset?scenario=legacy")).ok()).toBe(true);
@@ -822,7 +890,6 @@ test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운�
         await expect(seat(b)).toContainText("OVER 21");
         await action(b, "스탠드").click();
         await action(a, "스탠드").click();
-        await expect(step(b)).toContainText("결과 확인");
         await expect(step(a)).toContainText("카드 공개");
         await two.setOffline(true);
         await timeshift(a, 31_000);
@@ -832,6 +899,7 @@ test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운�
         await expect(action(a, "다음 라운드")).toBeDisabled();
         await two.setOffline(false);
         await b.reload();
+        await expect(step(b)).toContainText("결과 확인");
         await expect(seat(b)).toContainText("버스트");
         await expect(seat(a)).toContainText("블랙잭");
         await expect(action(a, "다음 라운드")).toBeEnabled();

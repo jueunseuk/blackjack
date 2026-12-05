@@ -12,7 +12,8 @@ import { GameProgress } from "@/components/game/GameProgress";
 import { GameTable } from "@/components/game/GameTable";
 import { HelpButton } from "@/components/game/HelpButton";
 import { whyActionIsDisabled } from "@/components/game/actionDetails";
-import { ABILITIES, APP_NAME, CARD_ACTIONS } from "@/constants/app";
+import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { APP_NAME, CARD_ACTIONS } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { actionFeedback, guidanceFor, roundLog, turnStatusFor } from "@/game/roundMessages";
 import { eventsFor } from "@/game/roundPresentation";
@@ -38,10 +39,10 @@ export const GamePage = () => {
     const disabled = busy || status !== "online" || game.paused || isPlaying;
     const { abilities } = game;
     const selected = selection?.roundId === round.id ? selection : null;
-    const item = selected && abilities?.items.find((entry) => entry.id === selected.abilityId);
+    const item = selected && [...(abilities?.items ?? []), ...(abilities?.special.items ?? [])].find((entry) => entry.id === selected.abilityId);
     const selecting = Boolean(item);
-    const targeting = item?.cardIds && !item.reason && !disabled ? {
-        mine: { ids: item.cardIds, selected: selected.cardId },
+    const targeting = item && !item.reason && !disabled ? {
+        ...(item.cardIds && { mine: { ids: item.cardIds, selected: selected.cardId } }),
         ...(item.otherCardIds && { theirs: { ids: item.otherCardIds, selected: selected.otherCardId } })
     } : null;
     const targetCards = item ? {
@@ -49,6 +50,7 @@ export const GamePage = () => {
         theirs: frame.hands[other.id]?.flatMap(({ cards }) => cards).find(({ id }) => id === selected.otherCardId)
     } : {};
     const isSettled = frame.stage === "result" && !frame.hold;
+    const usedAbilities = [...Object.entries(abilities?.used ?? {}), ...Object.entries(abilities?.special.used ?? {})];
     const shownEvents = eventsFor(round).filter((event) => event.sequence <= frame.sequence && (!frame.hold || event.sequence !== frame.hold.event.sequence
         || !["CARD_DRAWN", "CARD_REVEALED", "ROUND_SETTLED"].includes(event.type)));
     const guidance = guidanceFor(frame, game, me, other, status, !canContinue);
@@ -102,8 +104,9 @@ export const GamePage = () => {
         const field = mine ? "cardId" : "otherCardId";
         return { ...previous, [field]: previous[field] === cardId ? undefined : cardId };
     });
-    const handleUseAbility = async ({ abilityId, cardId, otherCardId }) => {
-        if (await command("game/ability/use", { gameId: game.id, abilityId, cardId, otherCardId })) setSelection(null);
+    const handleUseAbility = async ({ abilityId, cardId, otherCardId, adjustment }, ability) => {
+        const key = ability.category === SPECIAL_ABILITY ? { specialId: ability.id } : { abilityId };
+        if (await command("game/ability/use", { gameId: game.id, ...key, cardId, otherCardId, adjustment })) setSelection(null);
     };
     const handleChoose = (cardId) => command("game/ability/choose", { gameId: game.id, cardId });
 
@@ -132,22 +135,25 @@ export const GamePage = () => {
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused || status !== "online"} guidance={guidance}
             starterId={round.starterId} settings={game.settings} targetScore={targetScore} goldReward={round.goldReward}
-            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} />
+            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} insurance={abilities?.special.used} previewTargets={item?.targetIds} />
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
             offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}
-        {game.settings.abilities && abilities && frame.stage !== "result" && <GameAbilities view={abilities} me={me} other={other} selected={selected} item={item}
-            targetCards={targetCards} disabled={disabled} instant={skipMotion} onSelect={handleSelectAbility} onCancel={() => setSelection(null)}
-            onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {["player", "wager", "reveal"].includes(frame.stage) && <Controls>
             {feedback && <ControlMessage aria-live="polite">{feedback}</ControlMessage>}
             {frame.stage !== "wager" && <GameActions actions={availableActions} onAction={handleAction} onHelp={setHelp} />}
             {frame.stage !== "reveal" && <Wagering key={`${round.id}:${frame.stage}:${frame.offer?.amount}`} frame={frame} me={me} other={other} limits={game.betting}
                 actions={game.actions} disabled={disabled || selecting} onAction={handleAction} onFold={(event) => handleOpenConfirmation(event, "fold")} onHelp={setHelp} />}
         </Controls>}
+        {abilities && frame.stage !== "result" && <GameAbilities key={round.id} view={abilities} me={me} other={other} selected={selected} item={item}
+            targetCards={targetCards} hand={activeHand} round={round} settings={game.settings} disabled={disabled} busy={busy} instant={skipMotion}
+            onSelect={handleSelectAbility} onAdjust={(adjustment) => setSelection((previous) => ({ ...previous, adjustment }))}
+            onCancel={() => setSelection(null)} onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {isSettled && <Controls><Stack>
-            {abilities && Object.keys(abilities.used).length > 0 && <Muted as="small">
-                {Object.entries(abilities.used).map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITIES[type].name}`).join(" / ")}
+            {usedAbilities.length > 0 && <Muted as="small">
+                {usedAbilities.map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name}`).join(" / ")}
             </Muted>}
+            {round.erased && <Muted as="small">소거 {Object.values(round.erased).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
+            {round.nullified && <Muted as="small">무효화 {Object.values(round.nullified).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
             <Row><Button $primary disabled={disabled || !canContinue || round.agreed[me.id]} onClick={() => command("game/next")}>{round.agreed[me.id] ? "상대 동의 대기" : "다음 라운드"}</Button>
                 <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button>
                 <HelpButton label="특별 배당과 보상 도움말" description="특별 배당과 행운의 숫자 추가 보상을 확인합니다." onClick={() => setHelp({ rule: "payout" })} /></Row>

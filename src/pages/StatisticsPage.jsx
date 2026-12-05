@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
+import { ABILITY_CATALOG } from "../../shared/abilities.js";
 import { api, errorText } from "@/apis/client";
-import { ABILITIES, BLACKJACK_TARGET, eventTitle, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
+import { signedChips } from "@/components/game/ChipAmount";
+import { BLACKJACK_TARGET, eventTitle, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { Button, Muted, Notice, Panel, Stack } from "@/styles/theme";
 
@@ -12,7 +14,7 @@ const metrics = [
     ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["perfectHands", "퍼펙트 핸드"], ["busts", "버스트"],
     ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
     ["refills", "충전 횟수"], ["refillChips", "누적 충전량"], ["gold", "보유 골드 코인"], ["goldEarned", "기록 초기화 후 골드 획득"],
-    ["abilitiesUsed", "특수 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
+    ["abilitiesUsed", "특수 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
 ];
 const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
@@ -66,13 +68,20 @@ const History = ({ players, generation, historyCount }) => {
                 {row.negativeCards === false && " · 마이너스 카드 미사용"}
                 {row.negativeCards === true && row.negativeCardCounts && ` · 덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${row.negativeCardCounts[rank]}장`).join(" · ")}`}
             </Muted>
-            {(row.event || row.ability || row.goldenBlessing || row.goldEarned) && <Muted>
-                {[row.event && eventTitle(row.event), row.ability && `${ABILITIES[row.ability].name} 사용`, row.goldenBlessing && "골드 보상 2배",
+            {(row.event || row.ability || row.specialAbility || row.goldenBlessing || row.goldEarned) && <Muted>
+                {[row.event && eventTitle(row.event), row.ability && `${ABILITY_CATALOG[row.ability].name} 사용`,
+                    row.specialAbility && `${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
                     row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
             </Muted>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
             {row.hands.map((hand, index) => Boolean(hand.luckyBonus) && <Muted as="small" key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
+            {row.hands.map((hand, index) => (hand.precision || hand.insuranceRefund) && <Muted as="small" key={`effects-${index}`}>
+                {hand.precision ? `정밀 보정 ${signedChips(hand.precision)}점` : `패배 보험 +${formatChips(hand.insuranceRefund)}칩`}
+            </Muted>)}
+            {(row.erasedCard || row.nullifiedCard) && <Muted as="small">
+                {[row.erasedCard && `소거 ${row.erasedCard.rank}${row.erasedCard.suit}`, row.nullifiedCard && `무효화 ${row.nullifiedCard.rank}${row.nullifiedCard.suit}`].filter(Boolean).join(" · ")}
+            </Muted>}
         </Record>)}
         {page > 0 && <Button onClick={() => handlePage(Math.max(0, page - 20))}>이전 기록 페이지</Button>}
         {result?.next != null && <Button onClick={() => handlePage(result.next)}>다음 기록 페이지</Button>}

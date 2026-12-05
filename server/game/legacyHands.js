@@ -12,5 +12,3 @@ export const legacyTurn = (round, order) => {
     }
     return null;
 };
-
-export const legacyCardHandIndex = (round, id, cardId) => round.hands[id].findIndex(({ cards }) => cards.some((card) => card.id === cardId));

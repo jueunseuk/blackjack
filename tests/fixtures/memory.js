@@ -1,27 +1,40 @@
 import { IDS } from "../../server/game/betting.js";
 
-export const memoryRepository = (initialGold = {}) => {
+export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
     let current = null;
     const results = new Map();
     const limits = new Map();
     const gold = Object.fromEntries(IDS.map((id) => [id, initialGold[id] ?? 0]));
+    const inventories = Object.fromEntries(IDS.map((id) => [id, structuredClone(initialInventories[id] ?? { specialAbilities: {} })]));
     const paid = new Set();
+    const receipts = new Map();
+    const purchases = new Map();
     return {
         read: async () => current,
-        readSnapshot: async () => ({ before: current, gold: { ...gold } }),
+        readSnapshot: async (lookup) => ({ before: current, gold: { ...gold }, inventories: structuredClone(inventories),
+            receipt: lookup ? structuredClone(receipts.get(`${lookup.id}:${lookup.requestId}`) ?? null) : null }),
         readGold: async () => ({ ...gold }),
-        commit: async (before, after, entries, reward) => {
+        commit: async (before, after, entries, reward, assets) => {
             if (current !== before) return false;
             if (reward && paid.has(reward.roundId)) throw new Error("GOLD_SETTLEMENT_CONFLICT");
+            const receiptKey = assets?.receipt && `${assets.id}:${assets.receipt.requestId}`;
+            if (receiptKey && receipts.has(receiptKey)) return false;
             current = after;
             for (const { generation = 0, index, record } of entries) results.set(`${generation}:${index}`, record);
             if (reward) {
                 gold[reward.playerId] += reward.amount;
                 paid.add(reward.roundId);
             }
+            if (assets) inventories[assets.id] = structuredClone(assets.inventory);
+            if (receiptKey) {
+                gold[assets.id] = assets.gold;
+                receipts.set(receiptKey, structuredClone(assets.receipt));
+                purchases.set(receiptKey, assets.receipt.time);
+            }
             return true;
         },
         clearHistory: () => results.clear(),
+        clearPurchases: () => purchases.clear(),
         history: async (indexes, generation) => {
             if (!current || (JSON.parse(current).historyGeneration ?? 0) !== generation) return null;
             return indexes.map((index) => results.get(`${generation}:${index}`));

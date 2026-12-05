@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 
 import { abilityView, chooseCard, dealAbilities, useAbility } from "../../server/game/abilities.js";
 import { act, actionsFor, deal, IDS, makeDeck, newRound } from "../../server/game/engine.js";
-import { chooseRoundRules, score } from "../../server/game/roundRules.js";
+import { cardPoints, chooseRoundRules, score, scoreHand } from "../../server/game/roundRules.js";
+import { PRECISION_VALUES } from "../../shared/abilities.js";
 import { GAME_DEFAULTS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 import { ABILITIES, EVENTS } from "../../shared/strategy.js";
 
@@ -76,7 +77,7 @@ const exerciseRound = (target, sample, metrics, stats, random) => {
         const candidate = ability.length ? ability[random(ability.length)] : null;
         if (ifEligible(candidate, action, total, target, random) || (candidate?.type === "goldenBlessing" && random(4) === 0)) {
             const { id: abilityId, type, cardIds, otherCardIds } = candidate;
-            const message = useAbility(game, id, { abilityId, cardId: cardIds?.[0], otherCardId: otherCardIds?.[0] }, actions);
+            const message = useAbility(game, id, { abilityId, cardId: cardIds?.[0], otherCardId: otherCardIds?.[0] }, actions, { random });
             if (message) throw new Error(message);
             stats.abilities[type].used++;
             if (type === "choice") {
@@ -143,4 +144,109 @@ it("한 덱의 독립 게임 4,200회에서 정산, 극단 점수, 보상과 능
     console.log(JSON.stringify({ ...stats, abilities: undefined, events: undefined,
         평균총칩증감: Number((stats.chipChange / (targetValues.length * roundsPerTarget)).toFixed(2)),
         마이너스복구합계: targets.reduce((sum, { 마이너스복구 }) => sum + 마이너스복구, 0) }));
+}, 15_000);
+
+it("새 능력의 4,200회 시뮬레이션에서 점수 변화, 보험 반환, 골드 빈도와 칩 장부를 확인한다", () => {
+    const random = rng(25803);
+    const settings = { ...GAME_DEFAULTS, decks: 1 };
+    const stats = table(["precision", "nullify", "erase", "insurance"], () => ({ applied: 0, sum: 0, paid: 0 }));
+    const types = ["precision", "nullify", "insurance"];
+    let rounds = 0;
+    let both = 0;
+    let gold = 0;
+    let rewarded = 0;
+    let negativeWithPrecision = 0;
+    let goldenNullified = 0;
+    for (const target of targetValues) {
+        for (let sample = 0; sample < 200; sample++) {
+            const inventories = dealAbilities(settings, random);
+            const owned = Object.fromEntries(IDS.map((id, index) => [id, {
+                specialAbilities: { [types[(sample + index) % types.length]]: 1 }
+            }]));
+            const round = newRound(1, 0, undefined, random, {
+                settings, inventories, specialAvailable: true, random: (bound) => bound === 21 ? target - 15 : random(bound)
+            });
+            const game = { id: "special-simulation", settings, inventories, round };
+            const state = { game, players: table(IDS, initialPlayer) };
+            round.initialBet = 100;
+            round.bets = table(IDS, () => 100);
+            deal(state, 0, makeDeck(settings, random));
+            if (sample % 5 === 0) {
+                const starter = round.starterId;
+                act(state, starter, "bet", 0, 170);
+                act(state, IDS.find((id) => id !== starter), "call", 0);
+            }
+            let results;
+            while (round.phase === "PLAYER_TURN") {
+                const { id } = round.turn;
+                const otherId = IDS.find((other) => other !== id);
+                const [hand] = round.hands[id];
+                const [other] = round.hands[otherId];
+                const total = (item) => scoreHand(item, target, round.event).total;
+                while (total(hand) < target - 4 && actionsFor(state, id).includes("hit")) act(state, id, "hit", 0);
+                const view = abilityView(game, id, false, owned[id]);
+                const choice = view.special.items.find(({ reason }) => !reason);
+                if (choice) {
+                    const ownBefore = total(hand);
+                    const otherBefore = total(other);
+                    const adjustment = choice.type === "precision" ? PRECISION_VALUES.map((value) => ({
+                        value, total: score(hand.cards, target, round.event, value).total
+                    })).filter(({ total: adjusted }) => adjusted <= target && (ownBefore > target || adjusted > ownBefore))
+                        .sort((a, b) => b.total - a.total)[0]?.value : undefined;
+                    if (choice.type !== "precision" || adjustment !== undefined) {
+                        const card = choice.otherCardIds && other.cards.filter(({ id: cardId }) => choice.otherCardIds.includes(cardId))
+                            .sort((a, b) => cardPoints(b, round.event) - cardPoints(a, round.event))[0];
+                        const failure = useAbility(game, id, { specialId: choice.type, adjustment, otherCardId: card?.id }, 0, { inventory: owned[id] });
+                        if (failure) throw new Error(failure);
+                        stats[choice.type].applied++;
+                        if (choice.type === "precision") {
+                            stats.precision.sum += total(hand) - ownBefore;
+                            negativeWithPrecision += Number(hand.cards.some(({ rank }) => rank.startsWith("-")));
+                        }
+                        if (choice.type === "nullify") {
+                            stats.nullify.sum += total(other) - otherBefore;
+                            goldenNullified += Number(round.event?.type === "goldenCard" && card.rank === "7");
+                        }
+                    }
+                }
+                const regular = view.items.find(({ type, reason }) => type === "erase" && !reason)
+                    ?? view.items.find(({ type, reason }) => type === "goldenBlessing" && !reason && random(5) === 0);
+                if (regular) {
+                    const otherBefore = total(other);
+                    const failure = useAbility(game, id, { abilityId: regular.id }, 0, { random });
+                    if (failure) throw new Error(failure);
+                    both += Number(Boolean(round.specialUsed[id]));
+                    if (regular.type === "erase") {
+                        stats.erase.applied++;
+                        stats.erase.sum += total(other) - otherBefore;
+                    }
+                }
+                results = act(state, id, "stand", 0);
+            }
+            const payouts = results.reduce((sum, record) => sum + record.hands[0].paid, 0);
+            const debits = results.reduce((sum, record) => sum + record.totalBet, 0);
+            const balances = Object.values(state.players).reduce((sum, player) => sum + player.chips, 0);
+            if (balances !== 2000 - debits + payouts) throw new Error("chip ledger mismatch");
+            for (const { hands: [hand] } of results) {
+                if (hand.insuranceRefund) {
+                    stats.insurance.sum += hand.insuranceRefund;
+                    stats.insurance.paid++;
+                    if (!["LOSE", "BUST"].includes(hand.result) || hand.insuranceRefund !== Math.floor(hand.bet / 2)) throw new Error("insurance payout mismatch");
+                }
+            }
+            gold += round.goldReward?.amount ?? 0;
+            rewarded += Number(Boolean(round.goldReward));
+            rounds++;
+        }
+    }
+    expect(rounds).toBe(4200);
+    expect(Object.values(stats).every(({ applied }) => applied > 100)).toBe(true);
+    expect(stats.insurance.paid).toBeGreaterThan(100);
+    expect(both).toBeGreaterThan(0);
+    expect(negativeWithPrecision).toBeGreaterThan(0);
+    expect(goldenNullified).toBeGreaterThan(0);
+    const mean = (a, b) => Number((a / b).toFixed(2));
+    console.log("SPECIAL_BALANCE", JSON.stringify({ rounds, both, negativeWithPrecision, goldenNullified, gold, rewarded,
+        goldPerRound: mean(gold, rounds), insurancePerPayout: mean(stats.insurance.sum, stats.insurance.paid),
+        abilities: Object.fromEntries(Object.entries(stats).map(([type, { applied, sum, paid }]) => [type, { applied, paid, average: mean(sum, applied) }])) }));
 }, 15_000);

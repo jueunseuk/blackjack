@@ -1,4 +1,5 @@
-import { ABILITIES, formatChips } from "@/constants/app";
+import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { formatChips } from "@/constants/app";
 
 const ending = (reason, targetScore) => {
     if (reason === "bust") return `이 핸드가 ${targetScore}점을 넘은 채 종료되어 버스트가 확정됐어요.`;
@@ -12,7 +13,7 @@ export const actionFeedback = (event, me, other, targetScore) => {
     switch (event.type) {
         case "CARD_DRAWN": return mine ? "카드를 한 장 더 받았어요." : `${name}님이 카드를 한 장 더 받았어요.`;
         case "HAND_STOOD": return mine ? ending(event.reason, targetScore) ?? "현재 점수로 승부해요." : `${name}님이 스탠드를 선택했어요.`;
-        case "ABILITY_USED": return `${mine ? me.name : name}님이 ${ABILITIES[event.ability].name} 능력을 사용했어요.`;
+        case "ABILITY_USED": return `${mine ? me.name : name}님이 ${ABILITY_CATALOG[event.ability].name} 능력을 사용했어요.`;
         case "CHOICE_SELECTED": return `${mine ? me.name : name}님이 후보 중 한 장을 골랐어요.`;
         case "WAGER_CALLED": return "공통 베팅이 확정됐어요. 원래 카드 조작 차례부터 이어집니다.";
         default: return "";
@@ -39,7 +40,8 @@ export const roundLog = (events, me, other, targetScore, multipleHands) => event
         HAND_DOUBLED: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 더블 다운했어요${hand}.`,
         HAND_SPLIT: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 두 핸드로 스플릿했어요.`,
         HAND_FINISHED: () => ownEnding ?? `${name}님이 핸드의 행동을 마쳤어요${hand}.`,
-        ABILITY_USED: () => `${name}님이 ${ABILITIES[event.ability].name} 능력을 사용했어요.`,
+        ABILITY_USED: () => `${name}님이 ${ABILITY_CATALOG[event.ability].name} 능력을 사용했어요.` +
+            (event.removedCard ? ` ${event.removedCard.rank}${event.removedCard.suit} 카드가 제거됐어요.` : ""),
         CHOICE_SELECTED: () => `${name}님이 후보 중 한 장을 골랐어요.`,
         ROUND_FOLDED: () => `${name}님이 이번 라운드를 폴드했어요.`,
         CARD_REVEALED: () => !mine && `${name}님의 비공개 카드 한 장을 공개했어요${hand}.`,

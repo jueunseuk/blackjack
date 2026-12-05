@@ -150,7 +150,7 @@ test("게임 중 수정 잠금, 암호 재검증, 기록 동기화와 전체 초
 
         await button(a, "전체 초기화").click();
         const full = a.getByRole("dialog", { name: "게임 기록과 보유 칩을 초기화하시겠습니까?" });
-        await expect(full).toContainText("보유한 골드 코인은 유지됩니다.");
+        await expect(full).toContainText("골드 코인과 구매한 스페셜 능력은 유지됩니다.");
         await full.getByLabel("입장 암호 다시 입력").fill("browser-fixture");
         await button(full, "전체 초기화").click();
         await expect(a.getByRole("status").filter({ hasText: "게임 기록과 보유 칩을 초기화했습니다." })).toBeVisible();

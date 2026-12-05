@@ -130,7 +130,7 @@ export const SettingsPage = () => {
             </> : <>
                 <p>두 플레이어의 모든 전적과 게임 결과가 삭제됩니다. 삭제된 기록은 복구할 수 없습니다.</p>
                 <Muted>{confirmation.type === "all" ? `두 플레이어의 보유 칩이 ${formatChips(settings.initialChips)}칩으로 돌아가며 게임방 설정은 유지됩니다.` : "현재 보유 칩과 게임방 설정은 유지됩니다."}</Muted>
-                <Muted>{confirmation.type === "all" ? "게임 기록과 보유 칩은 초기화되지만, 보유한 골드 코인은 유지됩니다." : "보유한 골드 코인은 유지됩니다."}</Muted>
+                <Muted>{confirmation.type === "all" ? "게임 기록과 보유 칩은 초기화되지만, 골드 코인과 구매한 스페셜 능력은 유지됩니다." : "골드 코인과 구매한 스페셜 능력은 유지됩니다."}</Muted>
             </>}
         </ConfirmModal>}
         {toast && <Toast role="status"><Check size={18} aria-hidden="true" />{toast}</Toast>}

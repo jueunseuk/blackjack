@@ -10,10 +10,11 @@ export const recordEvent = (round, type, at, fields = {}) => {
 };
 
 export const publicCard = (card, visible, event) => {
-    const { id, rank, suit, initial, reversed, copy } = card;
+    const { id, rank, suit, initial, reversed, copy, nullified } = card;
     if (initial && !visible) return { id, isHidden: true };
     const points = cardPoints(card, event);
-    return { id, rank, suit, ...(points !== baseCardPoints(card) && { points }), ...(reversed && { reversed }), ...(copy && { copy }) };
+    return { id, rank, suit, ...(points !== baseCardPoints(card) && { points }), ...(reversed && { reversed }),
+        ...(copy && { copy }), ...(nullified && { nullified: true }) };
 };
 
 const eventFields = {
@@ -53,12 +54,16 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
     const own = playerId === actorId;
     if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
         if (event.sourceId) view.sourceId = event.sourceId;
+        if (event.removedCard) {
+            view.removedCard = publicCard(event.removedCard, false, round.event);
+            view.targetIds = event.targetIds;
+        }
         view.changes = event.changes.map((change) => {
             const visible = change.playerId === actorId;
             return {
                 playerId: change.playerId, handIndex: change.handIndex,
                 cards: change.cards.map((item) => publicCard(item, visible, round.event)),
-                ...(visible && { score: change.score, bust: change.bust, natural: change.natural })
+                ...(visible && { score: change.score, bust: change.bust, natural: change.natural, ...(change.precision && { precision: change.precision }) })
             };
         });
     }

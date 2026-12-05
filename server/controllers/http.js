@@ -3,7 +3,9 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import { isChipAmount } from "../../shared/settings.js";
 import { IDS } from "../game/engine.js";
 import { redisRepository } from "../repositories/redis.js";
-import { createRoom, RoomError } from "../services/room.js";
+import { createRoom } from "../services/room.js";
+import { RoomError } from "../services/roomAuth.js";
+import { createShop, shopCatalog } from "../services/shop.js";
 
 const WEEK = 7 * 24 * 60 * 60;
 const isUuid = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
@@ -57,7 +59,7 @@ const readBody = async (req) => {
     }
 };
 
-export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility } = {}) => {
+export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect } = {}) => {
     let storage = repository;
     const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
     return async (req, res) => {
@@ -74,6 +76,7 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
             const url = new URL(req.url, "http://localhost");
             const path = (url.pathname === "/api/index" ? url.searchParams.get("endpoint") || "" : url.pathname.slice(5)).replace(/^\/+|\/+$/g, "");
             const route = `${req.method} ${path}`;
+            if (route === "GET shop/catalog") return send(200, { success: true, data: { products: shopCatalog() } });
             if (route === "GET auth/profiles") {
                 if (!storage && env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) storage = redisRepository(env);
                 const gold = await storage?.readGold().catch(() => null);
@@ -95,7 +98,7 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 if (await storage.limit(hash(`reset:${id}`).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "암호 확인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
                 if (!equals(password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
             })();
-            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, randomRound, randomAbility, authorizeReset });
+            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, authorizeReset });
             let data;
             if (route === "POST auth/join") {
                 const body = await readBody(req);
@@ -116,6 +119,9 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 data = await room.read(actor, true);
             } else if (route === "GET settings") {
                 data = await room.settings(actor);
+            } else if (route === "GET shop/inventory" || route === "POST shop/purchase") {
+                const shop = createShop({ repository: storage, names, clock });
+                data = route === "GET shop/inventory" ? await shop.inventory(actor) : await shop.purchase(actor, await readBody(req));
             } else if (route === "GET statistics/history") {
                 const offset = Number(url.searchParams.get("offset") ?? 0);
                 if (!Number.isSafeInteger(offset) || offset < 0) throw badBody();
@@ -125,7 +131,11 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 const command = COMMANDS[route];
                 if (typeof body.requestId !== "string" || !/^[\da-f-]{36}$/i.test(body.requestId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0 || !(body.roundId === null || typeof body.roundId === "string")) throw badBody();
                 if (["end", "ability", "choose"].includes(command) && (!isUuid(body.gameId) || !isUuid(body.roundId))) throw badBody();
-                if (command === "ability" && (!isUuid(body.abilityId) || [body.cardId, body.otherCardId].some((value) => value !== undefined && !isUuid(value)))) throw badBody();
+                if (command === "ability") {
+                    const normal = isUuid(body.abilityId) && body.specialId === undefined;
+                    const special = body.abilityId === undefined && typeof body.specialId === "string";
+                    if ((!normal && !special) || [body.cardId, body.otherCardId].some((value) => value !== undefined && !isUuid(value))) throw badBody();
+                }
                 if (command === "choose" && !isUuid(body.cardId)) throw badBody();
                 data = await room.command(actor, command, body);
                 if (command === "leave") res.setHeader("Set-Cookie", cookie("", 0, secure));

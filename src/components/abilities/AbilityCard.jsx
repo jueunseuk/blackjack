@@ -1,0 +1,118 @@
+import { useEffect, useRef } from "react";
+import { ArrowLeftRight, Coins, Copy, Crosshair, Eraser, GitFork, RefreshCw, Repeat2, Shield, Undo2 } from "lucide-react";
+import styled, { css, keyframes } from "styled-components";
+
+import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { HelpButton } from "@/components/game/HelpButton";
+import { formatChips } from "@/constants/app";
+import { motion } from "@/styles/theme";
+
+const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
+    erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield };
+const motifs = {
+    undo: "M37 53a25 25 0 1 1 39 0M38 17l-7 12 13-1M58 4v7m23 7-4 5m7 25 6 2",
+    redraw: "M43 11l-8 45 29 5m10-50 8 45-27 5M24 34l8 7-9 5m72-14-8-7 9-5",
+    choice: "M62 54V42L38 19m23 23 22-23M34 11h16v23H34zM76 11h16v23H76z",
+    reverse: "M16 34h31m26 0h31M34 23v22m19-35L43 62m33-51L65 62",
+    swap: "M19 23h82l-11-9M100 45H19l11 9M32 17v36m54-36v36",
+    copy: "M33 22h31v40H33zM45 12h31v40H45zM57 4h31v40H57z",
+    erase: "M41 12h35v21l-11 8 9 11H41zM80 25h6m-4 14h12m-13 12h7m5-28h5",
+    goldenBlessing: "M60 1v10m0 47v10M13 35h24m46 0h24M32 9l13 11m29 29 13 11m0-51L74 20M45 49 32 60",
+    precision: "M11 35h98M60 5v60M20 30v10m11-8v6m11-8v10m36-10v10m11-8v6m11-8v10",
+    nullify: "M44 7h32v49H44zM23 45h17m40 0h17M35 54h6m38 0h6",
+    insurance: "M60 7l27 8v19c0 13-13 24-27 30-14-6-27-17-27-30V15zM25 49h13m44 0h13M27 55h15m36 0h15"
+};
+const rarity = { common: "일반", rare: "희귀", epic: "영웅", legendary: "전설" };
+const rarityColor = { rare: "#9abfff", epic: "#d3aaff", legendary: "#f8d992" };
+
+const CardArt = ({ type }) => {
+    const Icon = icons[type];
+    return <Artwork aria-hidden="true">
+        <svg viewBox="0 0 120 70" fill="none">
+            <path d="M8 35 60 3l52 32-52 32Z" fill="currentColor" opacity=".07" />
+            <ellipse cx="60" cy="35" rx="39" ry="26" stroke="currentColor" strokeDasharray="2 4" opacity=".35" />
+            <path d={motifs[type]} stroke="currentColor" strokeWidth="1.25" opacity=".56" />
+        </svg>
+        {Icon ? <Icon size={28} strokeWidth={1.65} /> : <Zero>0</Zero>}
+    </Artwork>;
+};
+
+export const AbilityCard = ({ type, count, reason, selected = false, pending = false, consumed = false, onSelect, onInfo }) => {
+    const ability = ABILITY_CATALOG[type];
+    const special = ability.category === SPECIAL_ABILITY;
+    const hold = useRef(null);
+    const opened = useRef(false);
+    useEffect(() => () => window.clearTimeout(hold.current?.timer), []);
+    const handleInfo = () => onInfo?.({ ability: type, reason });
+    const clearHold = () => {
+        window.clearTimeout(hold.current?.timer);
+        hold.current = null;
+    };
+    const handlePressStart = (event) => {
+        opened.current = false;
+        if (event.pointerType !== "touch" || !onInfo) return;
+        const { clientX, clientY } = event;
+        hold.current = { clientX, clientY, timer: window.setTimeout(() => {
+            hold.current = null;
+            opened.current = true;
+            handleInfo();
+        }, 520) };
+    };
+    const handlePressMove = (event) => {
+        if (hold.current && Math.hypot(hold.current.clientX - event.clientX, hold.current.clientY - event.clientY) > 10) clearHold();
+    };
+    const handleSelect = () => {
+        if (!opened.current) onSelect();
+        opened.current = false;
+    };
+    const action = onSelect ? {
+        as: "button", type: "button", "aria-label": ability.name + (count > 1 ? ` ×${formatChips(count)}` : ""), "aria-pressed": selected,
+        "aria-busy": pending || undefined, disabled: !!reason || pending || consumed, onClick: handleSelect,
+        onPointerDown: handlePressStart, onPointerMove: handlePressMove, onPointerUp: clearHold, onPointerCancel: clearHold, onPointerLeave: clearHold,
+        onContextMenu: (event) => { if (opened.current) event.preventDefault(); }
+    } : {};
+    return <Card $color={ability.color} $rim={rarityColor[ability.rarity] ?? ability.color} $special={special} $selected={selected} $consumed={consumed}>
+        <Face {...action} $interactive={!!onSelect}>
+            <Meta><span>{special ? "SPECIAL" : "ABILITY"}</span>{count != null && <Count>×{formatChips(count)}</Count>}</Meta>
+            <CardArt type={type} />
+            <Name><strong>{ability.name}</strong><small>{ability.english}</small></Name>
+            <Description>{ability.short}</Description>
+        </Face>
+        <Foot><small>{consumed ? "사용 완료" : rarity[ability.rarity]}</small>
+            {onInfo && <HelpButton above label={`${ability.name} 도움말`} description={reason ?? ability.short} onClick={handleInfo} />}</Foot>
+    </Card>;
+};
+
+const resolved = keyframes`from { box-shadow: 0 0 0 2px var(--ability); } to { box-shadow: 0 4px 12px #0004; }`;
+const Card = styled.article`
+    --ability: ${({ $color }) => $color}; --rim: ${({ $rim }) => $rim};
+    isolation: isolate; display: grid; grid-template-rows: 1fr auto; min-width: 0; height: 100%;
+    border: 1px solid ${({ $special, $selected, theme }) => $selected ? "var(--ability)" : $special ? "color-mix(in srgb,var(--rim) 65%,transparent)" : theme.border};
+    border-radius: 12px; overflow: visible; background: ${({ theme }) => theme.raised};
+    background-image: radial-gradient(ellipse at 50% 32%, color-mix(in srgb,var(--ability) 20%,transparent), transparent 72%);
+    box-shadow: 0 4px 12px #0004; transition: transform ${motion.button}ms ${motion.ease};
+    ${({ $special }) => $special && css`outline: 1px solid color-mix(in srgb,var(--rim) 27%,transparent); outline-offset: -4px;`}
+    ${({ $selected }) => $selected && css`box-shadow: 0 0 0 2px color-mix(in srgb,var(--ability) 40%,transparent);`}
+    ${({ $consumed }) => $consumed && css`animation: ${resolved} ${motion.card}ms ${motion.ease} both;`}
+    @media (hover: hover) { &:has(button:not(:disabled):hover) { transform: translateY(-3px); } }
+`;
+const Face = styled.div`
+    display: grid; align-content: start; min-width: 0; gap: 3px; padding: 9px 10px 1px;
+    text-align: left; color: inherit; background: none; border: 0; border-radius: 12px; line-height: 1.25;
+    ${({ $interactive }) => $interactive && css`user-select: none; -webkit-touch-callout: none; touch-action: pan-x pan-y; &:disabled { opacity: .6; }`}
+`;
+const Meta = styled.span`display: flex; justify-content: space-between; align-items: center; gap: 4px; color: var(--rim); font-size: .62rem; font-weight: 750; letter-spacing: .08em;`;
+const Count = styled.span`letter-spacing: 0; color: ${({ theme }) => theme.text}; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;`;
+const Artwork = styled.span`
+    position: relative; display: grid; place-items: center; height: 50px; color: var(--ability);
+    svg:first-child { width: 100%; max-width: 124px; height: 100%; }
+    > :nth-child(2) { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 4px #151821); }
+`;
+const Zero = styled.b`font: 750 1.6rem/1 system-ui;`;
+const Name = styled.span`display: grid; gap: 2px; strong { font-size: .94rem; } small { color: var(--ability); font-size: .6875rem; }`;
+const Description = styled.span`color: ${({ theme }) => theme.muted}; font-size: .73rem; overflow-wrap: anywhere;`;
+const Foot = styled.footer`
+    display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding-inline: 10px 3px;
+    color: var(--rim); small { font-size: .68rem; font-weight: 700; }
+    button { background: transparent; border: 0; }
+`;

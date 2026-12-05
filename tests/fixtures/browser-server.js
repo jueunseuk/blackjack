@@ -23,14 +23,17 @@ const scenarios = {
         roundDecks: [["K", "8", "7", "6", "5", "3", "-1"], ["7", "A", "7", "7", "2"]],
         rules: [10, 0, 2, 3, 13, 0, 1], abilities: [2, 4, 0, 6, 5, 3]
     },
-    swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] }
+    swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] },
+    shop: { gold: { PLAYER_ONE: 16 } },
+    premium: { roundDecks: [["K", "8", "Q", "9", "4"], ["K", "7", "Q", "8"]], abilities: [6, 6, 6, 7, 7, 7],
+        inventories: { PLAYER_ONE: { specialAbilities: { precision: 1 } }, PLAYER_TWO: { specialAbilities: { nullify: 1, insurance: 1 } } } }
 };
 
 let offset;
 let repository;
-const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [] } = {}) => {
+const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {} } = {}) => {
     offset = 0;
-    repository = memoryRepository();
+    repository = memoryRepository(gold, inventories);
     let roll = 0;
     let inventory = 0;
     return createHandler({
@@ -40,6 +43,7 @@ const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities 
         randomStarter: () => 0,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
         randomAbility: () => abilities[inventory++] ?? 6,
+        randomEffect: () => 0,
         deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };

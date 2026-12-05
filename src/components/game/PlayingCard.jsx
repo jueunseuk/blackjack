@@ -5,12 +5,12 @@ import { motion } from "@/styles/theme";
 export const PlayingCard = ({ card, movement }) => {
     const hidden = card.isHidden === true;
     const negative = !hidden && card.rank.startsWith("-");
-    const effect = !hidden && [card.copy && "복제", card.reversed && "반전", card.points != null && `${card.points}점`].filter(Boolean).join(" · ");
+    const effect = !hidden && [card.copy && "복제", card.reversed && "반전", card.nullified && "무효화", card.points != null && `${card.points}점`].filter(Boolean).join(" · ");
     return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}${effect ? ` · ${effect}` : ""}`}
         title={effect || undefined} $movement={movement} $hidden={hidden} $negative={negative} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true">{card.rank}<br />{card.suit}</Corner>}
         <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>
-        {effect ? <Effect aria-hidden="true">{card.points != null ? `${card.points}점` : "복제"}</Effect> : negative && <OppositeCorner aria-hidden="true">{card.rank}</OppositeCorner>}
+        {effect ? <Effect aria-hidden="true" $nullified={card.nullified}>{card.points != null ? `${card.points}점` : "복제"}</Effect> : negative && <OppositeCorner aria-hidden="true">{card.rank}</OppositeCorner>}
     </Card>;
 };
 
@@ -19,11 +19,15 @@ const arrive = keyframes`from { opacity: 0; transform: translate(var(--deal-x, 1
 const flipAway = keyframes`from { transform: perspective(350px) rotateY(0); } to { transform: perspective(350px) rotateY(90deg); }`;
 const flipIn = keyframes`from { transform: perspective(350px) rotateY(-90deg); } to { transform: perspective(350px) rotateY(0); }`;
 const pulse = keyframes`from { box-shadow: 0 0 0 3px #e9b85caa; } to { box-shadow: 0 2px 4px #0003; }`;
+const erase = keyframes`from { opacity: 1; } 60% { opacity: .45; filter: saturate(.1); } to { opacity: 0; transform: translateY(-8px) scale(.72); }`;
+const zero = keyframes`from { box-shadow: 0 0 0 4px #b597fccc; filter: saturate(.3); } to { box-shadow: 0 2px 4px #0003; }`;
 const movementStyles = {
     CARD_DEALT: css`animation: ${arrive} ${motion.deal}ms ${motion.travel} both;`,
     CARD_DRAWN: css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
     "ability-draw": css`animation: ${arrive} ${motion.card}ms ${motion.travel} both;`,
     "ability-reverse": css`animation: ${pulse} ${motion.card}ms ${motion.ease} both;`,
+    "ability-nullify": css`animation: ${zero} ${motion.card}ms ${motion.ease} both;`,
+    "erase-removing": css`animation: ${erase} ${motion.card}ms ${motion.ease} both;`,
     "flip-away": css`animation: ${flipAway} ${motion.flip / 2}ms ease-in both;`,
     "flip-in": css`animation: ${flipIn} ${motion.flip / 2}ms ${motion.ease} both;`
 };
@@ -40,6 +44,7 @@ const Corner = styled.span`position: absolute; left: 10%; top: 8%; font: 700 .76
 const OppositeCorner = styled.span`position: absolute; right: 10%; bottom: 8%; color: #285476; font: 700 .76rem/.9 system-ui;`;
 const Effect = styled.span`
     position: absolute; bottom: 2px; inset-inline: 1px; padding: 1px; border-radius: 3px;
-    background: #f6dda4; color: #542e00; font: 750 .62rem/1.1 system-ui; text-align: center;
+    background: ${({ $nullified }) => $nullified ? "#d8c4f8" : "#f6dda4"}; color: ${({ $nullified }) => $nullified ? "#412571" : "#542e00"};
+    font: 750 .62rem/1.1 system-ui; text-align: center;
 `;
 const Mark = styled.span`font-size: clamp(1.35rem, 4vw, 2.25rem); line-height: 1;`;
