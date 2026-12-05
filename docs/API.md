@@ -24,10 +24,13 @@
 | POST | settings/reset/statistics | 입장 암호 `password` |
 | POST | settings/reset/all | 입장 암호 `password` |
 | GET | shop/catalog | 인증 없이 판매 상품의 공개 정의와 서버 가격 조회 |
+| GET | shop/cosmetics | 아기 동물 카탈로그 공개 조회 |
 | GET | shop/inventory | 인증된 프로필의 칩, 골드, 스페셜 능력 수량과 적립 상태 |
 | POST | shop/purchase | `productId`, `quantity`, `unitPrice`, `requestId` |
 | POST | shop/exchange | 골드 양의 정수 수량 `quantity`와 `requestId` |
 | POST | shop/rescue | `requestId` |
+| POST | shop/animal | 동물 ID `productId`, 확인 가격 `unitPrice`, `requestId` |
+| POST | shop/equip | 다섯 문양의 `styles`, `expectedStyleVersion`, `requestId` |
 
 방과 게임 변경 명령에는 `requestId`(UUID), `expectedVersion`, `roundId`를 보냅니다. 대기실과 서비스 설정 변경의 `roundId`는 `null`입니다. 상점 거래는 표의 필드를 사용하며 요청 ID는 UUID입니다. POST와 PATCH는 동일 Origin의 브라우저에서 JSON Content-Type과 `X-Blackjack-Request: 1` 헤더를 보내야 합니다. 응답은 성공 시 `{success:true,data}`, 실패 시 `{success:false,error:{code,message}}`입니다. 응답에는 `Cache-Control: no-store`가 적용됩니다.
 
@@ -78,3 +81,7 @@ Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받�
 구매는 `insurance`, `nullify`, `surgicalRemoval`, `precision`, `steal`의 서버 가격을 확인합니다. 확인 가격이 달라지면 `PRICE_CHANGED`, 미판매 상품에는 `PRODUCT_UNAVAILABLE`, 잘못된 구매에는 `INVALID_PURCHASE`를 반환합니다. 기존 주문의 입력이 변경되면 `PURCHASE_CONFLICT`, 교환 수량이나 거래 종류가 바뀌면 `TRANSACTION_CONFLICT`입니다. 보유 골드가 부족하면 `INSUFFICIENT_GOLD`를 반환합니다.
 
 교환 비율과 보너스는 서버가 계산합니다. 잘못된 수량은 `INVALID_EXCHANGE`, 안전한 정수 범위를 넘어서는 칩 지급은 `CHIP_OVERFLOW`를 반환합니다. 구제는 실제 칩이 10칩 미만일 때 100칩까지 채웁니다. 미정산 라운드는 `RESCUE_ACTIVE_ROUND`, 잔액 조건을 충족하지 못하면 `RESCUE_UNAVAILABLE`을 반환합니다.
+
+동물 구매와 장착도 `{receipt,wallet}`을 반환합니다. 인증된 방과 지갑의 `cosmetics`에는 `ownedAnimals`, `equippedCardStyles`, `styleVersion`이 들어갑니다. 이미 소장한 동물에 새 주문을 보내면 `ANIMAL_OWNED`, 미소유 동물은 `ANIMAL_NOT_OWNED`, 유효하지 않은 문양 설정은 `INVALID_CARD_STYLES`, 이전 버전의 편집은 `STALE_CARD_STYLES`가 반환됩니다.
+
+`round.cardStyles`에는 라운드 생성 시점의 양쪽 문양별 장착이 들어갑니다. 이전 라운드에서 필드가 없으면 기본 디자인을 사용합니다. 전적의 `cardStyles`는 기록의 소유자 설정입니다. 숨은 카드는 기존 `{id,isHidden:true}`를 유지합니다.

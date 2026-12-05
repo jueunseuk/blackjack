@@ -3,11 +3,13 @@ import { Coins, Crosshair, Spade } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
 import { ABILITY_CATALOG } from "../../../shared/abilities.js";
+import { cardStyleSlot } from "../../../shared/cosmetics.js";
 import { ChipAmount, signedChips } from "@/components/game/ChipAmount";
 import { GoldAmount, GoldAward } from "@/components/game/GoldAmount";
 import { HelpButton } from "@/components/game/HelpButton";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { BLACKJACK_TARGET, deckComposition, RESULTS, formatChips } from "@/constants/app";
+import { cardExpression } from "@/game/cardExpression";
 import { breakpoint, motion, Muted, Panel } from "@/styles/theme";
 
 const scoreStatus = (hand, targetScore) => {
@@ -32,7 +34,7 @@ const resultExplanation = (hand, opponentHands, targetScore) => {
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
 const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy", "ability-forcedDraw"];
-const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget }) => {
+const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget, animal, expression, instant }) => {
     let movement = move?.cardId === card.id ? move.kind : undefined;
     if (move?.changedIds?.includes(card.id)) {
         if (abilityDraws.includes(move.kind)) movement = "ability-draw";
@@ -48,15 +50,17 @@ const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, o
     const randomTarget = move?.kind === "random-candidates" && move.targetIds?.includes(card.id);
     const resolved = (move?.kind === "random-selected" && move.selectedIds?.includes(card.id)) || movement === "erase-removing";
     const reservation = scheduled && `${ABILITY_CATALOG[scheduled.type].name} 예정 · 최종 정산에서 결정`;
+    const animate = instant ? undefined : movement || resolved || move?.kind === "outcomes" || move?.changedIds?.includes(card.id)
+        ? `${move.sequence}:${movement ?? move.kind}` : selected === card.id ? "selected" : undefined;
     return <CardSlot {...selection} data-table-card={card.id} data-erase-target={candidate ? "true" : undefined}
         data-ability-candidate={randomTarget || undefined} data-ability-target={resolved || undefined} data-safe-target={scheduled?.type}
         $target={target}>
-        <PlayingCard card={card} movement={movement} />
+        <PlayingCard card={card} movement={movement} animal={animal} expression={expression} animate={animate} />
         {reservation && <TargetMark aria-label={reservation} title={reservation}><Crosshair size={12} aria-hidden="true" />예정</TargetMark>}
     </CardSlot>;
 };
 
-const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp, insured, preview, pending }) => {
+const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp, insured, preview, pending, cardStyles }) => {
     const active = activeId === player.id;
     const hands = frame.hands[player.id] ?? [];
     const multipleHands = hands.length > 1;
@@ -77,6 +81,7 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
                 {multipleHands && <strong>{label}{isActive && " · 진행 중"}</strong>}
                 <HandCards>{hand.cards.map((card) => <DealtCard key={card.id} card={card} move={frame.move} targeting={!!targeting}
                     ids={targeting?.ids} selected={targeting?.selected} preview={preview}
+                    animal={cardStyles?.[cardStyleSlot(card)]} expression={cardExpression(card, hand, { mine, stage: frame.stage, targetScore })} instant={instant}
                     scheduled={pending?.find(({ cardId }) => cardId === card.id)} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
                 <HandScore $adjusting={mine && frame.move?.kind === "ability-precision"}><strong>{score}</strong>{flag && <ScoreFlag $flag={flag}>{flag}</ScoreFlag>}
                     {hand.result && <Result $result={hand.result} $animate={!instant && frame.move?.kind === "outcomes"}>{RESULTS[hand.result]}</Result>}</HandScore>
@@ -114,7 +119,7 @@ const BetTotals = ({ frame, me, other, instant }) => {
     </Totals>;
 };
 
-export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp, insurance, previewTargets, pending }) => {
+export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp, insurance, previewTargets, pending, cardStyles }) => {
     const table = useRef(null);
     const deck = useRef(null);
     const positions = useRef(new Map());
@@ -157,7 +162,7 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
     return <Table ref={table} aria-label="블랙잭 테이블">
         <PlayerHands player={other} opponent={me} frame={frame} instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
             targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
-            insured={insurance?.[other.id] === "insurance"} preview={previewTargets} pending={pending} />
+            insured={insurance?.[other.id] === "insurance"} preview={previewTargets} pending={pending} cardStyles={cardStyles?.[other.id]} />
         <DeckArea aria-label="카드 덱">
             <DeckIcon ref={deck} aria-hidden="true"><Spade size={18} /></DeckIcon>
             <DeckDetails>
@@ -167,7 +172,7 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
         </DeckArea>
         <PlayerHands player={me} opponent={other} frame={frame} mine instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
             targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp}
-            insured={insurance?.[me.id] === "insurance"} preview={previewTargets} pending={pending} />
+            insured={insurance?.[me.id] === "insurance"} preview={previewTargets} pending={pending} cardStyles={cardStyles?.[me.id]} />
         {frame.initialBet != null && !["betting", "dealing"].includes(frame.stage) && <BetTotals frame={frame} me={me} other={other} instant={instant} />}
     </Table>;
 });

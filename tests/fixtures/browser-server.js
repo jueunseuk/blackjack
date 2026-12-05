@@ -25,6 +25,14 @@ const scenarios = {
     },
     swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] },
     shop: { gold: { PLAYER_ONE: 26 } },
+    animals: { gold: { PLAYER_ONE: 45, PLAYER_TWO: 30 } },
+    animalGame: {
+        roundDecks: [["8", "8", "7", "8", "2", "5"]], abilities: [0, 1, 2, 4, 4, 4],
+        inventories: {
+            PLAYER_ONE: { specialAbilities: {}, cosmetics: { ownedAnimals: ["RABBIT", "KITTEN"], equippedCardStyles: { SPADE: "RABBIT" } } },
+            PLAYER_TWO: { specialAbilities: {}, cosmetics: { ownedAnimals: ["CHICK"], equippedCardStyles: { SPADE: "CHICK" } } }
+        }
+    },
     market: { gold: { PLAYER_ONE: 200 } },
     relief: { initialChips: "100" },
     targeted: { roundDecks: [["K", "8", "Q", "9", "4"], ["5", "7", "6", "7", "3"]],
@@ -83,6 +91,6 @@ const server = await createServer({
             });
         }
     }],
-    server: { host: "127.0.0.1", port: 4175, strictPort: true }
+    server: { host: "127.0.0.1", port: Number(process.env.BLACKJACK_BROWSER_PORT ?? 4175), strictPort: true }
 });
 await server.listen();

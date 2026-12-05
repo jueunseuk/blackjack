@@ -72,6 +72,7 @@ export const SettingsPage = () => {
             requirePassword danger busy={busy} blocked={blocked} error={mutationError} onConfirm={handleConfirm} onDismiss={() => setConfirmation(null)}>
             <p>두 플레이어의 게임 기록과 통계가 삭제됩니다. {confirmation.type === "all" && "게임방 설정이 기본값으로 돌아갑니다."}</p>
             <Muted>보유 칩, 골드 코인, 구매한 스페셜 능력과 무료 칩 적립 시간은 보존됩니다.</Muted>
+            <Muted>소장한 동물과 문양별 카드 장착 설정도 보존됩니다.</Muted>
         </ConfirmModal>}
         {toast && <Toast role="status"><Check size={18} aria-hidden="true" />{toast}</Toast>}
     </Stack>;

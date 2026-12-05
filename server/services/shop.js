@@ -1,5 +1,6 @@
 import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
+import { buyAnimal, cosmeticsFor, equipStyles, sameStyles } from "./cosmetics.js";
 import { accrueChips, balancesCanRescue, chipCreditLimit, creditChips, economyView } from "./economy.js";
 import { authenticate, demand, RoomError } from "./roomAuth.js";
 
@@ -8,10 +9,13 @@ export const shopCatalog = () => Object.values(SPECIAL_ABILITIES).filter(sells);
 
 const walletFor = (state, id, name, { gold, inventories }, observedAt) => ({
     id, name, gold: gold[id], chips: state.players[id].chips, specialAbilities: inventories[id].specialAbilities,
-    revision: state.revision, observedAt, economy: economyView(state, id)
+    cosmetics: cosmeticsFor(inventories[id]), revision: state.revision, observedAt, economy: economyView(state, id)
 });
 
-const fieldsByKind = { purchase: ["productId", "quantity", "unitPrice"], exchange: ["quantity"], rescue: [] };
+const fieldsByKind = {
+    purchase: ["productId", "quantity", "unitPrice"], exchange: ["quantity"], rescue: [],
+    animal: ["productId", "unitPrice"], equip: ["styles", "expectedStyleVersion"]
+};
 const validId = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
 
 const applyPurchase = (state, id, snapshot, { productId, quantity, unitPrice }) => {
@@ -69,7 +73,8 @@ export const createShop = ({ repository, names, clock }) => {
             let failure;
             try {
                 if (receipt) {
-                    demand((receipt.kind ?? "purchase") === kind && fields.every((field) => receipt[field] === body[field]),
+                    demand((receipt.kind ?? "purchase") === kind && fields.every((field) =>
+                        field === "styles" ? sameStyles(receipt.styles, body.styles) : receipt[field] === body[field]),
                         kind === "purchase" && (receipt.kind ?? "purchase") === "purchase" ? "PURCHASE_CONFLICT" : "TRANSACTION_CONFLICT", "이미 다른 거래에 사용한 요청입니다.");
                 } else if (kind) {
                     const { gold, inventory, details } = apply(state, id, snapshot, body);
@@ -97,6 +102,8 @@ export const createShop = ({ repository, names, clock }) => {
     return {
         inventory: (actor) => transact(actor),
         purchase: (actor, body) => transact(actor, "purchase", body, applyPurchase),
+        animal: (actor, body) => transact(actor, "animal", body, buyAnimal),
+        equip: (actor, body) => transact(actor, "equip", body, equipStyles),
         exchange: (actor, body) => transact(actor, "exchange", body, applyExchange),
         rescue: (actor, body) => transact(actor, "rescue", body, applyRescue)
     };

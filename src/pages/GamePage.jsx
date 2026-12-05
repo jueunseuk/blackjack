@@ -141,7 +141,7 @@ export const GamePage = () => {
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused || status !== "online"} guidance={guidance}
             starterId={round.starterId} settings={game.settings} targetScore={targetScore} goldReward={round.goldReward}
-            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} insurance={abilities?.special.used} previewTargets={item?.targetIds} pending={pending} />
+            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} insurance={abilities?.special.used} previewTargets={item?.targetIds} pending={pending} cardStyles={round.cardStyles} />
         {pending.length > 0 && <PendingEffects role="status">{pending.map(({ type, playerId }) => `${playerId === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name} 예정`).join(" / ")} · 최종 정산에서 결정</PendingEffects>}
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
             offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}

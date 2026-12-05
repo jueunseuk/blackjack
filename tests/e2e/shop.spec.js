@@ -31,7 +31,7 @@ test("상점에서 수량을 확인해 구매하고 게임과 내 보관함에 �
         await category(a, "내 보관함").click();
         await expect(a.getByText("보유한 스페셜 능력이 없습니다.")).toBeVisible();
         await category(a, "꾸미기").click();
-        await expect(a.getByRole("heading", { name: "꾸미기 준비 중" })).toBeVisible();
+        await expect(a.getByRole("heading", { name: "아기 동물 컬렉션" })).toBeVisible();
         await category(a, "칩 충전").click();
         await a.reload();
         await expect(a.getByRole("heading", { name: "골드 코인 교환" })).toBeVisible();
