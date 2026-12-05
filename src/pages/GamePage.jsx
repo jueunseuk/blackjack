@@ -4,13 +4,15 @@ import styled, { keyframes } from "styled-components";
 
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Betting, Wagering } from "@/components/game/Betting";
+import { GameAbilities } from "@/components/game/GameAbilities";
 import { GameActions } from "@/components/game/GameActions";
 import { GameHelp } from "@/components/game/GameHelp";
 import { GameLog } from "@/components/game/GameLog";
 import { GameProgress } from "@/components/game/GameProgress";
 import { GameTable } from "@/components/game/GameTable";
+import { HelpButton } from "@/components/game/HelpButton";
 import { whyActionIsDisabled } from "@/components/game/actionDetails";
-import { APP_NAME } from "@/constants/app";
+import { ABILITIES, APP_NAME, CARD_ACTIONS } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { actionFeedback, guidanceFor, roundLog, turnStatusFor } from "@/game/roundMessages";
 import { eventsFor } from "@/game/roundPresentation";
@@ -21,33 +23,48 @@ export const GamePage = () => {
     const { room, status, busy, command } = useRoom();
     const { game } = room;
     const { round } = game;
-    const { targetScore } = game.settings;
+    const { targetScore } = round;
     const me = room.players.find((player) => player.id === room.id);
     const other = room.players.find((player) => player.id !== room.id);
     const { frame, isPlaying, skipMotion } = useRoundPresentation(room, status);
     const [help, setHelp] = useState(null);
     const [confirmation, setConfirmation] = useState(null);
     const [confirmError, setConfirmError] = useState("");
+    const [selection, setSelection] = useState(null);
     const dialog = useRef(null);
     const leave = useRef(null);
     const menuHelp = useRef(null);
     const canContinue = room.players.every((player) => player.chips >= game.settings.min);
     const disabled = busy || status !== "online" || game.paused || isPlaying;
+    const { abilities } = game;
+    const selected = selection?.roundId === round.id ? selection : null;
+    const item = selected && abilities?.items.find((entry) => entry.id === selected.abilityId);
+    const selecting = Boolean(item);
+    const targeting = item?.cardIds && !item.reason && !disabled ? {
+        mine: { ids: item.cardIds, selected: selected.cardId },
+        ...(item.otherCardIds && { theirs: { ids: item.otherCardIds, selected: selected.otherCardId } })
+    } : null;
+    const targetCards = item ? {
+        mine: frame.hands[me.id]?.flatMap(({ cards }) => cards).find(({ id }) => id === selected.cardId),
+        theirs: frame.hands[other.id]?.flatMap(({ cards }) => cards).find(({ id }) => id === selected.otherCardId)
+    } : {};
     const isSettled = frame.stage === "result" && !frame.hold;
     const shownEvents = eventsFor(round).filter((event) => event.sequence <= frame.sequence && (!frame.hold || event.sequence !== frame.hold.event.sequence
         || !["CARD_DRAWN", "CARD_REVEALED", "ROUND_SETTLED"].includes(event.type)));
     const guidance = guidanceFor(frame, game, me, other, status, !canContinue);
-    const lastAction = shownEvents.findLast((event) => event.playerId && (event.type.startsWith("HAND_") || ["CARD_DRAWN", "WAGER_CALLED"].includes(event.type)));
+    const lastAction = shownEvents.findLast((event) => event.playerId && (event.type.startsWith("HAND_") || ["CARD_DRAWN", "WAGER_CALLED", "ABILITY_USED", "CHOICE_SELECTED"].includes(event.type)));
     const feedback = frame.stage === "player" ? actionFeedback(lastAction, me, other, targetScore) : "";
     const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index] : null;
     const disabledReason = game.paused ? "게임이 일시 정지되었어요." : status !== "online" ? "서버 연결을 확인하고 있어요."
         : busy ? "이전 요청을 처리하고 있어요." : isPlaying ? "카드 배분 또는 진행 전환을 표시하고 있어요."
+        : abilities?.choice ? "선택 능력의 카드 선택을 먼저 완료해 주세요."
+        : selecting ? "선택한 능력을 사용하거나 카드 선택을 취소해 주세요."
         : frame.stage === "wager" ? "베팅 협의가 끝나면 카드 조작을 재개할 수 있어요."
         : frame.stage !== "player" ? "현재 단계에서는 플레이어가 행동할 수 없어요."
         : round.turn?.id !== me.id ? "현재 상대방의 차례입니다." : "";
     const availableActions = disabledReason ? [] : game.actions;
-    const helpReason = help?.action && !availableActions.includes(help.action)
-        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, chips: me.chips, settings: game.settings, deckRemaining: round.deckRemaining }) : null;
+    const helpReason = CARD_ACTIONS.includes(help?.action) && !availableActions.includes(help.action)
+        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, chips: me.chips, settings: game.settings, deckRemaining: round.deckRemaining, event: round.event }) : help?.reason;
     const helpDetail = useMemo(() => help?.action ? { action: help.action, reason: helpReason } : help, [help, helpReason]);
     const canEnd = status === "online" && me.connected;
     const folding = confirmation?.action === "fold";
@@ -80,6 +97,15 @@ export const GamePage = () => {
     };
 
     const handleAction = (action, amount) => command("game/action", { action, amount });
+    const handleSelectAbility = (abilityId) => setSelection({ roundId: round.id, abilityId });
+    const handleTarget = (mine, cardId) => setSelection((previous) => {
+        const field = mine ? "cardId" : "otherCardId";
+        return { ...previous, [field]: previous[field] === cardId ? undefined : cardId };
+    });
+    const handleUseAbility = async ({ abilityId, cardId, otherCardId }) => {
+        if (await command("game/ability/use", { gameId: game.id, abilityId, cardId, otherCardId })) setSelection(null);
+    };
+    const handleChoose = (cardId) => command("game/ability/choose", { gameId: game.id, cardId });
 
     return <GameLayout>
         <Top>
@@ -90,7 +116,7 @@ export const GamePage = () => {
                 <MenuButton ref={leave} aria-label="게임 나가기" aria-haspopup="dialog" disabled={busy} onClick={() => dialog.current.showModal()}><LogOut size={18} aria-hidden="true" /><span>나가기</span></MenuButton>
             </Menu>
         </Top>
-        <GameHelp settings={game.settings} detail={helpDetail} onClose={() => setHelp(null)} fallbackFocus={menuHelp} />
+        <GameHelp settings={game.settings} round={round} detail={helpDetail} onClose={() => setHelp(null)} fallbackFocus={menuHelp} />
         <Dialog ref={dialog} onClose={() => leave.current?.focus()} aria-labelledby="leave-title"><Stack>
             <h2 id="leave-title">테이블에서 나갈까요?</h2><Muted>{round.phase === "ROUND_RESULT" ? "정산된 결과는 전적에서 볼 수 있어요." : "진행 중인 라운드는 일시 정지돼요. 재접속 유예 시간은 10분이에요."}</Muted>
             <Row><Button autoFocus onClick={() => dialog.current.close()}>계속 플레이</Button><Button $primary disabled={busy} onClick={async () => { if (await command("game/leave")) dialog.current?.close(); }}>나가기</Button></Row>
@@ -101,21 +127,30 @@ export const GamePage = () => {
             <p>{folding ? "폴드하면 현재 라운드에서 패배하고 확정된 베팅 칩을 잃게 됩니다."
                 : "현재 게임이 즉시 종료되며, 다시 이어서 진행할 수 없습니다. 진행 중인 라운드의 베팅 칩은 반환되고, 이전에 완료된 게임 기록은 유지됩니다."}</p>
         </ConfirmModal>}
-        <GameProgress stage={frame.stage} turn={turnStatusFor(frame, game, me.id, status)} targetScore={targetScore} />
+        <GameProgress stage={frame.stage} turn={turnStatusFor(frame, game, me.id, status)} round={round} observedAt={room.observedAt}
+            blessing={abilities?.goldenBlessing} onHelp={setHelp} />
         {game.paused && <PausedTime>재접속 기한 {new Date(game.reconnectUntil).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</PausedTime>}
         <GameTable key={`table:${round.id}`} frame={frame} me={me} other={other} instant={skipMotion} paused={game.paused || status !== "online"} guidance={guidance}
-            starterId={round.starterId} settings={game.settings} />
+            starterId={round.starterId} settings={game.settings} targetScore={targetScore} goldReward={round.goldReward}
+            targeting={targeting} onTarget={handleTarget} onHelp={setHelp} />
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
             offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}
+        {game.settings.abilities && abilities && frame.stage !== "result" && <GameAbilities view={abilities} me={me} other={other} selected={selected} item={item}
+            targetCards={targetCards} disabled={disabled} instant={skipMotion} onSelect={handleSelectAbility} onCancel={() => setSelection(null)}
+            onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {["player", "wager", "reveal"].includes(frame.stage) && <Controls>
             {feedback && <ControlMessage aria-live="polite">{feedback}</ControlMessage>}
             {frame.stage !== "wager" && <GameActions actions={availableActions} onAction={handleAction} onHelp={setHelp} />}
             {frame.stage !== "reveal" && <Wagering key={`${round.id}:${frame.stage}:${frame.offer?.amount}`} frame={frame} me={me} other={other} limits={game.betting}
-                actions={game.actions} disabled={disabled} onAction={handleAction} onFold={(event) => handleOpenConfirmation(event, "fold")} />}
+                actions={game.actions} disabled={disabled || selecting} onAction={handleAction} onFold={(event) => handleOpenConfirmation(event, "fold")} onHelp={setHelp} />}
         </Controls>}
         {isSettled && <Controls><Stack>
+            {abilities && Object.keys(abilities.used).length > 0 && <Muted as="small">
+                {Object.entries(abilities.used).map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITIES[type].name}`).join(" / ")}
+            </Muted>}
             <Row><Button $primary disabled={disabled || !canContinue || round.agreed[me.id]} onClick={() => command("game/next")}>{round.agreed[me.id] ? "상대 동의 대기" : "다음 라운드"}</Button>
-                <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button></Row>
+                <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button>
+                <HelpButton label="특별 배당과 보상 도움말" description="특별 배당과 행운의 숫자 추가 보상을 확인합니다." onClick={() => setHelp({ rule: "payout" })} /></Row>
         </Stack></Controls>}
         <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore)} />
         <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={(event) => handleOpenConfirmation(event, "end")}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>

@@ -3,6 +3,7 @@ import { Coins, Spade } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
 import { ChipAmount, signedChips } from "@/components/game/ChipAmount";
+import { GoldAmount, GoldAward } from "@/components/game/GoldAmount";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { BLACKJACK_TARGET, deckComposition, RESULTS, formatChips } from "@/constants/app";
 import { breakpoint, motion, Muted, Panel } from "@/styles/theme";
@@ -28,17 +29,31 @@ const resultExplanation = (hand, opponentHands, targetScore) => {
 };
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
-const DealtCard = ({ card, move }) => {
-    const movement = move?.cardId === card.id ? move.kind : undefined;
-    return <CardSlot data-table-card={card.id}><PlayingCard card={card} movement={movement} /></CardSlot>;
+const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy"];
+const DealtCard = ({ card, move, targeting, ids, selected, onTarget }) => {
+    let movement = move?.cardId === card.id ? move.kind : undefined;
+    if (move?.changedIds?.includes(card.id)) {
+        if (abilityDraws.includes(move.kind)) movement = "ability-draw";
+        if (move.kind === "ability-reverse") movement = move.kind;
+    }
+    const target = targeting && ids.includes(card.id);
+    const selection = targeting ? {
+        as: "button", type: "button", disabled: !target, "aria-pressed": selected === card.id,
+        "aria-label": card.isHidden ? "비공개 카드 선택 불가" : `${card.rank} ${card.suit} 카드 선택`,
+        onClick: () => onTarget(card.id)
+    } : {};
+    return <CardSlot {...selection} data-table-card={card.id} $target={target}><PlayingCard card={card} movement={movement} /></CardSlot>;
 };
 
-const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards }) => {
+const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetScore, hasNegativeCards, targeting, onTarget, goldReward, onHelp }) => {
     const active = activeId === player.id;
     const hands = frame.hands[player.id] ?? [];
     return <Seat $mine={mine} $active={active} $quiet={Boolean(activeId) && !active} aria-label={mine ? "내 자리" : "상대 자리"}>
         <SeatHead><h2>{player.name}{mine && <small>나</small>}</h2>{active && <Turn>TURN{frame.stage === "player" ? "" : " · 베팅"}</Turn>}</SeatHead>
-        <SeatMeta><Coins size={15} aria-hidden="true" /><ChipAmount value={frame.balances[player.id]} instant={instant} /><span>{player.connected ? "접속 중" : "미접속"}</span></SeatMeta>
+        <SeatMeta><Coins size={15} aria-hidden="true" /><ChipAmount value={frame.balances[player.id]} instant={instant} />
+            <GoldAmount value={frame.gold[player.id]} onHelp={() => onHelp({ rule: "gold" })} /><span>{player.connected ? "접속 중" : "미접속"}</span></SeatMeta>
+        {goldReward?.playerId === player.id && frame.showPayout && (!frame.hold || frame.move?.kind === "balances") &&
+            <GoldAward amount={goldReward.amount} animate={!instant && frame.move?.kind === "balances"} />}
         {hands.length ? <Hands $split={hands.length > 1}>{hands.map((hand, index) => {
             const isActive = frame.stage === "player" && active && frame.turn?.index === index && !hand.done;
             const label = `핸드 ${index + 1}`;
@@ -48,12 +63,14 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
             const score = frame.stage === "reveal" ? "최종 점수 확인 대기" : hiddenScore ? "점수 비공개" : hand.score == null ? "점수 확인 중" : `${hand.score}점`;
             return <Hand key={index} role="group" aria-label={label} aria-current={isActive ? "true" : undefined} $active={isActive}>
                 {hand.split && <strong>{label}{isActive && " · 진행 중"}</strong>}
-                <HandCards>{hand.cards.map((card) => <DealtCard key={card.id} card={card} move={frame.move} />)}</HandCards>
+                <HandCards>{hand.cards.map((card) => <DealtCard key={card.id} card={card} move={frame.move} targeting={!!targeting}
+                    ids={targeting?.ids} selected={targeting?.selected} onTarget={(cardId) => onTarget(mine, cardId)} />)}</HandCards>
                 <HandScore><strong>{score}</strong>{flag && <ScoreFlag $flag={flag}>{flag}</ScoreFlag>}
                     {hand.result && <Result $result={hand.result} $animate={!instant && frame.move?.kind === "outcomes"}>{RESULTS[hand.result]}</Result>}</HandScore>
                 {over && hasNegativeCards && <Muted as="small">현재 {hand.score}점입니다. 마이너스 카드를 획득하면 목표 점수인 {targetScore}점 이하로 점수를 낮출 수 있습니다.</Muted>}
                 <small><ChipAmount value={hand.bet} instant={instant} label="베팅" /> 베팅</small>
                 {hand.result && <small>{resultExplanation(hand, frame.hands[opponent.id], targetScore)}</small>}
+                {frame.showPayout && Boolean(hand.luckyBonus) && <small>기본 수익 {signedChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</small>}
                 {frame.showPayout && <small>{formatChips(hand.paid)}칩 지급 · 순손익 {signedChips(hand.paid - hand.bet)}칩</small>}
                 {["player", "wager"].includes(frame.stage) && hand.done && <small>{(mine ? notes[hand.reason] : null) ?? "행동 완료"}</small>}
             </Hand>;
@@ -73,7 +90,7 @@ const BetTotals = ({ frame, me, other, instant }) => {
     </Totals>;
 };
 
-export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings }) => {
+export const GameTable = memo(({ frame, me, other, instant, paused, guidance, starterId, settings, targetScore, goldReward, targeting, onTarget, onHelp }) => {
     const table = useRef(null);
     const deck = useRef(null);
     const positions = useRef(new Map());
@@ -84,13 +101,20 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
         const nodes = [...table.current.querySelectorAll("[data-table-card]")];
         const next = new Map(nodes.map((node) => {
             const { left, top, width, height } = node.getBoundingClientRect();
-            if (!instant && node.dataset.tableCard === frame.move?.cardId && ["CARD_DEALT", "CARD_DRAWN"].includes(frame.move.kind)) {
-                node.style.setProperty("--deal-x", `${source.left + source.width / 2 - left - width / 2}px`);
-                node.style.setProperty("--deal-y", `${source.top + source.height / 2 - top - height / 2}px`);
+            const movingId = node.dataset.tableCard;
+            const dealt = movingId === frame.move?.cardId && ["CARD_DEALT", "CARD_DRAWN"].includes(frame.move.kind);
+            const abilityDraw = frame.move?.changedIds?.includes(movingId) && abilityDraws.includes(frame.move.kind);
+            if (!instant && (dealt || abilityDraw)) {
+                const original = positions.current.get(frame.move.sourceId);
+                const x = original ? origin.left + original.x : source.left + (source.width - width) / 2;
+                const y = original ? origin.top + original.y : source.top + (source.height - height) / 2;
+                node.style.setProperty("--deal-x", `${x - left}px`);
+                node.style.setProperty("--deal-y", `${y - top}px`);
             }
             return [node.dataset.tableCard, { x: left - origin.left, y: top - origin.top }];
         }));
-        const movements = instant || frame.move?.kind !== "HAND_SPLIT" ? [] : nodes.flatMap((node) => {
+        const rearranged = ["HAND_SPLIT", "ability-swap", "ability-undo"].includes(frame.move?.kind);
+        const movements = instant || !rearranged ? [] : nodes.flatMap((node) => {
             const key = node.dataset.tableCard;
             const before = positions.current.get(key);
             const after = next.get(key);
@@ -107,7 +131,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
         ? frame.offer?.responderId ?? starterId : null;
     const hasNegativeCards = deckComposition(settings).negative > 0;
     return <Table ref={table} aria-label="블랙잭 테이블">
-        <PlayerHands player={other} opponent={me} frame={frame} instant={instant} activeId={activeId} targetScore={settings.targetScore} hasNegativeCards={hasNegativeCards} />
+        <PlayerHands player={other} opponent={me} frame={frame} instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
+            targeting={targeting?.theirs} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} />
         <DeckArea aria-label="카드 덱">
             <DeckIcon ref={deck} aria-hidden="true"><Spade size={18} /></DeckIcon>
             <DeckDetails>
@@ -115,7 +140,8 @@ export const GameTable = memo(({ frame, me, other, instant, paused, guidance, st
                 {(frame.stage === "betting" || frame.stage === "dealing") && starterId && <small>먼저 행동 · {starterId === me.id ? me.name : other.name}</small>}
             </DeckDetails>
         </DeckArea>
-        <PlayerHands player={me} opponent={other} frame={frame} mine instant={instant} activeId={activeId} targetScore={settings.targetScore} hasNegativeCards={hasNegativeCards} />
+        <PlayerHands player={me} opponent={other} frame={frame} mine instant={instant} activeId={activeId} targetScore={targetScore} hasNegativeCards={hasNegativeCards}
+            targeting={targeting?.mine} onTarget={onTarget} goldReward={goldReward} onHelp={onHelp} />
         {frame.initialBet != null && !["betting", "dealing"].includes(frame.stage) && <BetTotals frame={frame} me={me} other={other} instant={instant} />}
     </Table>;
 });
@@ -147,7 +173,15 @@ const Totals = styled.section`
     padding: 6px 8px; font-size: .8125rem; color: ${({ theme }) => theme.muted};
     strong { color: ${({ theme }) => theme.text}; } small { display: block; font-size: inherit; }
 `;
-const CardSlot = styled.span`display: inline-flex; width: var(--card-width); flex: 0 0 auto;`;
+const CardSlot = styled.span`
+    display: inline-flex; width: var(--card-width); flex: 0 0 auto;
+    &:is(button) { padding: 0; border: 0; background: none; border-radius: 6px; }
+    &:is(button):disabled { opacity: .5; }
+    ${({ $target }) => $target && css`
+        cursor: pointer; outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 1px;
+        &[aria-pressed="true"] { outline: 3px solid ${({ theme }) => theme.warning}; }
+    `}
+`;
 const Seat = styled.section`${highlight} grid-area: ${({ $mine }) => $mine ? "mine" : "other"}; padding: 6px 8px;`;
 const SeatHead = styled.div`
     display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 27px;

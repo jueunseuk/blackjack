@@ -6,6 +6,7 @@ import styled from "styled-components";
 import { isChipAmount, MAX_CHIPS } from "../../shared/settings.js";
 import { api, errorText } from "@/apis/client";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { GoldAmount } from "@/components/game/GoldAmount";
 import { formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { breakpoint, Button, Input, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";
@@ -98,9 +99,10 @@ export const SettingsPage = () => {
             <Panel aria-labelledby="chip-settings-title">
                 <Stack as="form" onSubmit={handleSave} noValidate>
                     <Row><Coins size={19} aria-hidden="true" /><h2 id="chip-settings-title">보유 칩 관리</h2></Row>
-                    <PlayerGrid>{players.map(({ id, name, chips: current }) => <Player key={id}>
+                    <PlayerGrid>{players.map(({ id, name, chips: current, gold }) => <Player key={id}>
                         <legend>{name}</legend>
                         <Muted>현재 보유 칩 <strong>{formatChips(current)}</strong></Muted>
+                        <GoldAmount value={gold} />
                         <label>변경할 보유 칩
                             <Input type="text" inputMode="numeric" value={values[id]} aria-label={`${name} 변경할 보유 칩`}
                                 aria-describedby="chip-range" aria-invalid={values[id] !== "" && !isChipAmount(chips[id])}
@@ -128,6 +130,7 @@ export const SettingsPage = () => {
             </> : <>
                 <p>두 플레이어의 모든 전적과 게임 결과가 삭제됩니다. 삭제된 기록은 복구할 수 없습니다.</p>
                 <Muted>{confirmation.type === "all" ? `두 플레이어의 보유 칩이 ${formatChips(settings.initialChips)}칩으로 돌아가며 게임방 설정은 유지됩니다.` : "현재 보유 칩과 게임방 설정은 유지됩니다."}</Muted>
+                <Muted>{confirmation.type === "all" ? "게임 기록과 보유 칩은 초기화되지만, 보유한 골드 코인은 유지됩니다." : "보유한 골드 코인은 유지됩니다."}</Muted>
             </>}
         </ConfirmModal>}
         {toast && <Toast role="status"><Check size={18} aria-hidden="true" />{toast}</Toast>}

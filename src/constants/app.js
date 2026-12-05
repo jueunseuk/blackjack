@@ -1,4 +1,5 @@
-export { BET_STEP, BLACKJACK_TARGET, deckComposition, GAME_DEFAULTS as DEFAULTS, MAX_NATURAL_TARGET, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
+export { ABILITY_COUNT_RANGE, BET_STEP, BLACKJACK_TARGET, deckComposition, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
+export { ABILITIES, EVENTS, eventTitle, GOLD_HELP, HAND_LIMIT, LUCKY_PERCENT, LUCKY_CAP, TARGET_HELP } from "../../shared/strategy.js";
 
 export const APP_NAME = "Blackjack";
 export const ROOM_NAME = "프라이빗 테이블";

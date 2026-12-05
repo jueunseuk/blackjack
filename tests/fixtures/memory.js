@@ -1,15 +1,27 @@
-export const memoryRepository = () => {
+import { IDS } from "../../server/game/betting.js";
+
+export const memoryRepository = (initialGold = {}) => {
     let current = null;
     const results = new Map();
     const limits = new Map();
+    const gold = Object.fromEntries(IDS.map((id) => [id, initialGold[id] ?? 0]));
+    const paid = new Set();
     return {
         read: async () => current,
-        commit: async (before, after, entries) => {
+        readSnapshot: async () => ({ before: current, gold: { ...gold } }),
+        readGold: async () => ({ ...gold }),
+        commit: async (before, after, entries, reward) => {
             if (current !== before) return false;
+            if (reward && paid.has(reward.roundId)) throw new Error("GOLD_SETTLEMENT_CONFLICT");
             current = after;
             for (const { generation = 0, index, record } of entries) results.set(`${generation}:${index}`, record);
+            if (reward) {
+                gold[reward.playerId] += reward.amount;
+                paid.add(reward.roundId);
+            }
             return true;
         },
+        clearHistory: () => results.clear(),
         history: async (indexes, generation) => {
             if (!current || (JSON.parse(current).historyGeneration ?? 0) !== generation) return null;
             return indexes.map((index) => results.get(`${generation}:${index}`));

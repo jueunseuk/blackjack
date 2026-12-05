@@ -5,12 +5,12 @@ import { expect, it } from "vitest";
 import { createHandler } from "../../server/controllers/http.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
-const withApi = async (exercise) => {
+const withApi = async (exercise, overrides = {}) => {
     let now = 1000;
     const repository = memoryRepository();
     const env = { ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5), INITIAL_CHIPS: "1200" };
     const deckFactory = () => ["5", "8", "-2", "K", "-3", "7"].map((rank) => ({ id: `raw-${rank}`, rank, suit: "♠" })).reverse();
-    const server = createServer(createHandler({ env, repository, clock: () => now, deckFactory, randomStarter: () => 0 }));
+    const server = createServer(createHandler({ env, repository, clock: () => now, deckFactory, randomStarter: () => 0, randomRound: (max) => max === 21 ? 6 : max - 1, ...overrides }));
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const request = async (path, cookie, method = "GET", body, source = origin) => {
@@ -91,7 +91,7 @@ it("입장 암호, Origin, 쿠키, 인증된 세션 및 저장소 장애", async
         expect((await login("test-room")).status).toBe(409);
         for (let index = 0; index < 7; index++) await login("bad");
         expect((await login("bad")).status).toBe(429);
-        repository.read = async () => { throw new Error("private detail"); };
+        repository.readSnapshot = async () => { throw new Error("private detail"); };
         const failed = await fetch(origin + "/api/auth/session", { headers });
         expect(failed.status).toBe(503);
         expect(await failed.text()).not.toContain("private detail");
@@ -153,6 +153,51 @@ it("쓰기 실패는 부분 반영되지 않고 저장 후 응답 유실은 같�
     expect(retry.data.historyGeneration).toBe(1);
     expect(retry.data.players.map(({ chips }) => chips)).toEqual([1200, 1200]);
 }));
+
+it("골드 잔액은 공개 프로필에 읽기 전용으로 표시하고 수정 경로는 거절한다", () => withApi(async ({ join, request, command }) => {
+    const a = await join("PLAYER_ONE");
+    expect((await request("auth/profiles")).data).toEqual([
+        { id: "PLAYER_ONE", name: "Player 1", gold: 0 }, { id: "PLAYER_TWO", name: "Player 2", gold: 0 }
+    ]);
+    const settings = (await request("settings", a.cookie)).data;
+    const chips = { PLAYER_ONE: 300, PLAYER_TWO: 1200 };
+    const invalid = await command("settings/chips", a.cookie, settings, { chips, gold: 100 }, "PATCH");
+    expect(invalid).toMatchObject({ status: 400, error: { code: "INVALID_BODY" } });
+    expect((await command("settings/chips", a.cookie, settings, { chips: { ...chips, gold: 100 } }, "PATCH")).status).toBe(400);
+    expect((await command("settings/reset/all", a.cookie, settings, { password: "test-room", goldReward: { amount: 500 } })).status).toBe(400);
+    expect((await command("settings/gold", a.cookie, settings, { gold: -20 }, "PATCH")).status).toBe(404);
+    expect((await request("settings", a.cookie)).data.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1200, 0], [1200, 0]]);
+}));
+
+it("Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대의 조회·로그에 후보나 미사용 능력을 싣지 않는다", () => withApi(async ({ request, start, command, commandBody }) => {
+    const { a, b, started } = await start();
+    const requestBet = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
+    const dealt = (await command("game/bet/accept", b.cookie, requestBet.data)).data;
+    const own = (await request("game/state", a.cookie)).data;
+    const [item, unused] = own.game.abilities.items;
+    const detail = { gameId: own.game.id, abilityId: item.id };
+    const body = commandBody(own, detail);
+    expect((await request("game/ability/use", null, "POST", body)).status).toBe(401);
+    expect((await request("game/ability/use", a.cookie, "POST", body, "https://different.invalid")).status).toBe(403);
+    expect(await command("game/ability/use", a.cookie, own, { ...detail, gameId: randomUUID() })).toMatchObject({ error: { code: "STALE_GAME" } });
+    expect(await command("game/ability/use", a.cookie, own, { ...detail, roundId: randomUUID() })).toMatchObject({ error: { code: "STALE_ROUND" } });
+    expect(await command("game/ability/use", b.cookie, dealt, detail)).toMatchObject({ error: { code: "INVALID_ABILITY" } });
+    const pending = (await request("game/ability/use", a.cookie, "POST", body)).data;
+    const { options } = pending.game.abilities.choice;
+    expect(options.map(({ rank }) => rank)).toEqual(["-3", "7"]);
+    expect((await request("game/ability/use", a.cookie, "POST", body)).data.game.abilities).toEqual(pending.game.abilities);
+    for (const route of ["room", "game/state", "statistics", "auth/session"]) {
+        const response = await request(route, b.cookie);
+        expect(response.data.game.abilities.choice).toEqual({ playerId: a.data.id });
+        for (const id of [item.id, unused.id, ...options.map(({ id }) => id)]) expect(JSON.stringify(response)).not.toContain(id);
+    }
+    const picked = (await command("game/ability/choose", a.cookie, pending, { gameId: own.game.id, cardId: options[0].id })).data;
+    expect(picked.game.abilities.choice).toBeNull();
+    const opponent = (await request("game/state", b.cookie)).data;
+    expect(JSON.stringify(opponent)).not.toContain(options[1].id);
+    expect(opponent.game.round.events.at(-1).changes[0]).not.toHaveProperty("score");
+    expect(opponent.game.round.hands[a.data.id][0].cards.at(-1)).toEqual(options[0]);
+}, { randomAbility: () => 2 }));
 
 it("게임과 베팅 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 마이너스 카드를 전달하지 않음", () => withApi(async ({ request, join, start, command }) => {
     const { a, b, started } = await start();
