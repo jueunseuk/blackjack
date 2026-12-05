@@ -10,7 +10,7 @@
 | POST | room/ready, room/start | 준비에 `ready` 사용 |
 | POST | game/bet/propose | `amount`는 초기 제안 또는 상향 제안의 목표 금액 |
 | POST | game/bet/accept, game/bet/cancel | 현재 초기 제안 수락 또는 협의 취소 |
-| POST | game/action | `action`은 `hit`, `stand`, `double`, `split`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
+| POST | game/action | `action`은 `hit`, `stand`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
 | POST | game/ability/use | `gameId`, `abilityId`. 복제는 `cardId`, 교환은 `cardId`와 `otherCardId` 필요 |
 | POST | game/ability/choose | `gameId`, 후보 중 하나의 `cardId` |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
@@ -28,7 +28,9 @@
 
 ## 플레이어별 게임 응답
 
-게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 베팅 협의 상태에서는 `offer`에 `playerId`, `responderId`, `amount`를 제공합니다. `bets`에는 선수별 차감된 누적 공통 베팅, `initialBet`에는 수락한 최초 금액, `individualBets`에는 개별 베팅 시작 여부를 담습니다. `game.betting`은 다음 목표 금액의 허용 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
+게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 규칙 버전 6의 카드 조작 `turn`은 `{id}`이며, 배분 후 `hands`에는 플레이어별 핸드가 한 개씩 있습니다. 베팅 협의에서는 `offer`의 `responderId`가 응답 차례입니다. `bets`는 플레이어별 누적 공통 차감액, `initialBet`은 수락한 최초 금액, 공개 핸드의 `bet`은 확정 원금입니다. 이전 라운드는 저장된 `turn.index`와 `individualBets`를 제공할 수 있습니다. `game.betting`은 제안 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
+
+제거된 `double`과 `split`을 포함한 미지원 행동은 인증 확인 후 HTTP 400 `UNSUPPORTED_ACTION`으로 반환합니다. 이 요청으로 카드, 칩, 골드, 능력 또는 차례가 변경되는 일은 없습니다.
 
 이벤트는 라운드별 증가하는 `sequence`, `type`, 서버 시각 `at`을 제공합니다. 초기 합의는 `INITIAL_BET_AGREED`, 공통 추가 베팅은 `WAGER_OFFERED`, `WAGER_RAISED`, `WAGER_CALLED`로 표시합니다. 폴드 시 미수락 차액이 있으면 `WAGER_REFUNDED`가 먼저 기록되고, `ROUND_FOLDED`가 카드 공개와 최종 정산에 앞섭니다. 게임을 조회할 때 마지막 `revision`과 두 접속 상태의 비트 문자열 `presence`를 보내면 변경이 없는 응답은 `unchanged`가 됩니다.
 
@@ -40,7 +42,7 @@
 
 기록 조회 응답은 `{historyGeneration, rows, next}`를 반환합니다. 정산 기록에는 기존 베팅, 핸드와 목표 점수 및 덱 구성에 더해 적용된 `event`, 사용한 `ability`, 핸드별 `luckyBonus`와 `goldEarned`가 기록될 수 있습니다. 골드가 지급되면 라운드 응답에 `goldReward`가 표시됩니다. 이전 기록에서 목표와 개수가 누락된 경우 각각 21점과 종류별 4장을 반환합니다.
 
-`room/settings`에서 `eventChance`는 0·10·30·50·100 중 하나이며 기본 30입니다. `abilities`는 기본 `true`, `abilityCount`는 1~10 정수이며 기본 3입니다. `negativeCardCounts`에는 `"-1"`, `"-2"`, `"-3"`의 0~6 정수가 필요합니다. 기본값은 각 4이며 `negativeCards` 기본값은 `true`입니다. `targetScore`는 서버가 라운드마다 정하는 읽기 전용 값입니다.
+`room/settings`에서 `eventChance`는 0·10·30·50·100 중 하나이며 기본 30입니다. `abilities`는 기본 `true`, `abilityCount`는 1~10 정수이며 기본 3입니다. `negativeCardCounts`에는 `"-1"`, `"-2"`, `"-3"`의 0~6 정수가 필요합니다. 기본값은 각 4이며 `negativeCards` 기본값은 `true`입니다. `targetScore`는 서버가 라운드마다 정하는 읽기 전용 값입니다. 이전 클라이언트가 전송한 `double`·`split` 설정은 저장에서 제외합니다.
 
 공개가 허용된 핸드의 `natural`은 최초 두 장으로 목표를 달성한 상태입니다. 목표가 21점이면 내추럴 블랙잭에 해당합니다. 정산 결과는 특별 배당으로 이긴 경우 `BLACKJACK` 또는 `PERFECT_HAND`입니다. 초기 수락과 콜의 차감액은 서버가 현재 제안에서 계산합니다. 모든 베팅 명령은 현재 상태 버전과 라운드 ID가 일치해야 하며 같은 요청 ID로 재전송할 수 있습니다.
 

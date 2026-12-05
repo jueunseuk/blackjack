@@ -5,7 +5,6 @@ import { ABILITIES, ABILITY_COUNT_RANGE, BET_STEP, deckComposition, DEFAULTS, EV
 import { Button, Input, Muted, Row, Select, Stack, breakpoint } from "@/styles/theme";
 
 const numbers = [["min", "최소 베팅", 10, 100], ["max", "최대 베팅", 100, 1000]];
-const toggles = [["double", "더블 다운"], ["split", "스플릿"]];
 
 const percent = (count, total) => (count / total * 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) + "%";
 
@@ -95,10 +94,6 @@ export const Settings = ({ settings, editable, disabled, save }) => {
                 </Select></label>
             </FieldGrid>
         </Fields>
-        <Fields disabled={fieldsDisabled}>
-            <legend>추가 행동</legend>
-            <Row>{toggles.map(([key, label]) => <Toggle key={key}><input type="checkbox" checked={values[key]} onChange={(event) => handleChange(key, event.target.checked)} />{label}</Toggle>)}</Row>
-        </Fields>
         {editable && <Row><Button type="submit" disabled={disabled}>설정 저장</Button><Button type="button" disabled={disabled} onClick={() => setDraft(DEFAULTS)}>기본값 불러오기</Button></Row>}
     </Stack>;
 };
@@ -113,7 +108,6 @@ const FieldGrid = styled.div`
     @media (min-width: ${breakpoint.tablet}) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 `;
 const FieldNote = styled(Muted)`grid-column: 1 / -1;`;
-const Toggle = styled.label`display: flex; align-items: center; min-height: 44px; input { width: 20px; height: 20px; accent-color: ${({ theme }) => theme.primary}; }`;
 const Counts = styled.div`
     grid-column: 1 / -1; display: grid; gap: 6px 10px;
     h3 { grid-column: 1 / -1; font-size: .875rem; }

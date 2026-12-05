@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { expect, it } from "vitest";
 
 import { createHandler } from "../../server/controllers/http.js";
+import { DEFAULTS } from "../../server/game/engine.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
 const withApi = async (exercise, overrides = {}) => {
@@ -169,6 +170,31 @@ it("골드 잔액은 공개 프로필에 읽기 전용으로 표시하고 수정
     expect((await request("settings", a.cookie)).data.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1200, 0], [1200, 0]]);
 }));
 
+it("구버전 설정과 직접 보낸 더블 다운·스플릿은 게임에 영향을 주지 않는다", () => withApi(async ({ repository, request, join, command }) => {
+    const a = await join("PLAYER_ONE");
+    const b = await join("PLAYER_TWO");
+    const saved = await command("room/settings", a.cookie, b.data, { settings: { ...DEFAULTS, double: true, split: true } }, "PATCH");
+    expect(saved.data.settings).toEqual(DEFAULTS);
+    const first = await command("room/ready", a.cookie, saved.data, { ready: true });
+    const both = await command("room/ready", b.cookie, first.data, { ready: true });
+    const started = await command("room/start", a.cookie, both.data);
+    const offer = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
+    const dealt = (await command("game/bet/accept", b.cookie, offer.data)).data;
+    const before = await repository.read();
+    const gold = await repository.readGold();
+    for (const action of ["double", "split"]) {
+        const rejected = await command("game/action", a.cookie, dealt, { action, amount: 500 });
+        expect(rejected).toMatchObject({ status: 400, error: { code: "UNSUPPORTED_ACTION" } });
+    }
+    expect(await repository.read()).toBe(before);
+    expect(await repository.readGold()).toEqual(gold);
+    const round = JSON.parse(before).game.round;
+    expect(round.turn).toEqual({ id: a.data.id });
+    expect(Object.values(round.hands).map((hands) => hands.length)).toEqual([1, 1]);
+    expect(round).not.toHaveProperty("individualBets");
+    expect((await request("game/state", a.cookie)).data.game.actions).toEqual(["stand", "fold", "hit", "bet"]);
+}));
+
 it("Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대의 조회·로그에 후보나 미사용 능력을 싣지 않는다", () => withApi(async ({ request, start, command, commandBody }) => {
     const { a, b, started } = await start();
     const requestBet = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
@@ -210,7 +236,7 @@ it("게임과 베팅 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미�
         const hand = data.game.round.hands.PLAYER_ONE[0];
         const hidden = ownCards.map(({ id }) => ({ id, isHidden: true }));
         expect(hand.cards.slice(0, 2)).toEqual(hidden);
-        expect(Object.keys(hand).sort()).toEqual(["bet", "cards", "done", "split"]);
+        expect(Object.keys(hand).sort()).toEqual(["bet", "cards", "done"]);
         const deals = data.game.round.events.filter(({ playerId, type }) => playerId === "PLAYER_ONE" && type === "CARD_DEALT");
         expect(deals.map(({ card }) => card)).toEqual(hidden);
         expect(deals.every((event) => !Object.hasOwn(event, "score"))).toBe(true);

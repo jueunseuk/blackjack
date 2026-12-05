@@ -3,10 +3,11 @@ import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 
 import { createHandler } from "../../server/controllers/http.js";
+import { seedLegacyHands } from "./legacy.js";
 import { memoryRepository } from "./memory.js";
 
 const decks = [
-    ["8", "10", "8", "10", "6", "3", "5", "K", "4"],
+    ["8", "10", "8", "10", "5", "3"],
     ["A", "10", "K", "7", "K"],
     ["8", "10", "8", "7", "K", "5"]
 ];
@@ -17,6 +18,7 @@ const scenarios = {
     wagers: { roundDecks: wagerDecks },
     target: { roundDecks: targetDecks, target: 25 },
     perfect: { roundDecks: perfectDecks, target: 22 },
+    legacy: { roundDecks: [["8", "10", "8", "Q", "3", "K", "8", "3"]] },
     strategy: {
         roundDecks: [["K", "8", "7", "6", "5", "3", "-1"], ["7", "A", "7", "7", "2"]],
         rules: [10, 0, 2, 3, 13, 0, 1], abilities: [2, 4, 0, 6, 5, 3]
@@ -25,13 +27,15 @@ const scenarios = {
 };
 
 let offset;
+let repository;
 const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [] } = {}) => {
     offset = 0;
+    repository = memoryRepository();
     let roll = 0;
     let inventory = 0;
     return createHandler({
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01" },
-        repository: memoryRepository(),
+        repository,
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
@@ -46,7 +50,7 @@ const server = await createServer({
     plugins: [react(), {
         name: "blackjack-test-api",
         configureServer(vite) {
-            vite.middlewares.use((req, res, next) => {
+            vite.middlewares.use(async (req, res, next) => {
                 const url = new URL(req.url, "http://127.0.0.1");
                 if (req.method === "POST" && url.pathname === "/__browser/reset") {
                     const scenario = url.searchParams.get("scenario");
@@ -57,6 +61,14 @@ const server = await createServer({
                 if (req.method === "POST" && url.pathname === "/__browser/advance") {
                     offset += Number(url.searchParams.get("ms"));
                     res.statusCode = 204;
+                    return res.end();
+                }
+                if (req.method === "POST" && url.pathname === "/__browser/legacy-hands") {
+                    const before = await repository.read();
+                    const state = JSON.parse(before);
+                    state.schema = 5;
+                    seedLegacyHands(state, "PLAYER_ONE", { split: true, doubled: true, now: Date.now() + offset });
+                    res.statusCode = await repository.commit(before, JSON.stringify(state), []) ? 204 : 409;
                     return res.end();
                 }
                 return url.pathname.startsWith("/api/") ? handler(req, res) : next();

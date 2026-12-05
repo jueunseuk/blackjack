@@ -10,7 +10,7 @@ export const ABILITY_COUNT_RANGE = { min: 1, max: 10 };
 export const GAME_DEFAULTS = {
     decks: 6, negativeCards: true, negativeCardCounts: Object.freeze({ "-1": 4, "-2": 4, "-3": 4 }),
     eventChance: 30, abilities: true, abilityCount: 3,
-    min: 10, max: 500, payout: "3:2", double: true, split: true
+    min: 10, max: 500, payout: "3:2"
 };
 
 export const deckComposition = ({ decks, negativeCards, negativeCardCounts }) => {

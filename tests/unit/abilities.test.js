@@ -5,6 +5,7 @@ import { act, actionsFor, deal, newRound, publicHands } from "../../server/game/
 import { publicEvents } from "../../server/game/events.js";
 import { GAME_DEFAULTS } from "../../shared/settings.js";
 import { ABILITIES } from "../../shared/strategy.js";
+import { seedLegacyHands } from "../fixtures/legacy.js";
 
 const [one, two] = ["PLAYER_ONE", "PLAYER_TWO"];
 const fixture = (ranks, { a = ["undo"], b = [], event = null, target = 21 } = {}) => {
@@ -48,7 +49,7 @@ it("되돌리기는 공개 카드만 제거하고 에이스를 재계산하며 �
     expect(ability(one, "undo")).toBeNull();
     expect(round.discard).toEqual([last]);
     expect(round.deck).toHaveLength(0);
-    expect(round.turn).toEqual({ id: one, index: 0 });
+    expect(round.turn).toEqual({ id: one });
     expect(publicHands(round, one, one)[0]).toMatchObject({ score: 21, natural: false });
     expect(abilityView(game, one, false).items).toHaveLength(0);
     action(one, "stand");
@@ -173,7 +174,7 @@ it("제한된 선택의 5장에서는 되돌리기와 재추첨을 허용하고 
     const f = fixture(ranks, options);
     for (let index = 0; index < 3; index++) f.action(one, "hit");
     expect(actionsFor(f.state, one)).not.toContain("hit");
-    expect(actionsFor(f.state, one)).not.toContain("double");
+    expect(actionsFor(f.state, one)).toContain("stand");
     expect(f.ability(one, "choice")).toMatch(/최대 5장/);
     expect(f.ability(one, "copy")).toMatch(/최대 5장/);
     expect(abilityView(f.game, one, false).items.find(({ type }) => type === "redraw")).not.toHaveProperty("reason");
@@ -183,9 +184,9 @@ it("제한된 선택의 5장에서는 되돌리기와 재추첨을 허용하고 
     expect(f.round.turn.id).toBe(one);
 });
 
-it("스플릿 중 하나의 능력만 사용 가능하며 다음 핸드에서도 봉쇄 이유를 안내한다", () => {
-    const { game, round, action, ability } = fixture(["8", "7", "8", "6", "5", "4", "2"], { a: ["redraw", "reverse"] });
-    action(one, "split");
+it("저장된 스플릿은 다음 핸드에서도 라운드당 한 번의 능력 제한을 유지한다", () => {
+    const { state, game, round, action, ability } = fixture(["8", "7", "8", "6", "5", "4", "2"], { a: ["redraw", "reverse"] });
+    seedLegacyHands(state, one, { split: true });
     expect(ability(one, "redraw")).toBeNull();
     action(one, "stand");
     expect(round.turn).toEqual({ id: one, index: 1 });
@@ -208,6 +209,7 @@ it("선택은 후보 두 장을 고정하고 한 장만 공개한 뒤 다시 카
         a: ["choice", "redraw"], b: ["copy"], target: 25, event: { type: "limitedChoice" }
     });
     expect(ability(one, "choice")).toBeNull();
+    expect(round.choice).not.toHaveProperty("handIndex");
     const { options } = abilityView(game, one, false).choice;
     expect(options.map((card) => card.rank)).toEqual(["7", "-1"]);
     expect(abilityView(game, two, false).choice).toEqual({ playerId: one });

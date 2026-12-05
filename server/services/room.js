@@ -3,14 +3,15 @@ import { randomUUID } from "node:crypto";
 import { BLACKJACK_TARGET, isChipAmount } from "../../shared/settings.js";
 import { abilityView, chooseCard, dealAbilities, useAbility } from "../game/abilities.js";
 import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet } from "../game/betting.js";
-import { act, actionsFor, COMMON_BET_RULES_VERSION, deal, DEFAULTS, FIXED_TARGET_RULES_VERSION, IDS, isAmount, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
+import { act, actionsFor, COMMON_BET_RULES_VERSION, deal, DEFAULTS, FIXED_TARGET_RULES_VERSION, IDS, isAmount, isSupportedAction, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
 import { publicEvents, recordEvent } from "../game/events.js";
-import { roundTarget } from "../game/roundRules.js";
+import { usesLegacyHands } from "../game/legacyHands.js";
+import { roundTarget, STRATEGY_RULES_VERSION } from "../game/roundRules.js";
 
 export const OFFLINE = 30_000;
 export const RECONNECT = 600_000;
 const HEARTBEAT = 5_000;
-const SCHEMA = 5;
+const SCHEMA = 6;
 
 export class RoomError extends Error {
     constructor(code, message, status = 409) {
@@ -40,7 +41,7 @@ const allConnected = (state, now) => IDS.every((id) => connected(state, id, now)
 const canAfford = (state) => IDS.every((id) => state.players[id].chips >= state.settings.min);
 const canStart = (state, now) => !state.game && allConnected(state, now) && IDS.every((id) => state.ready[id]) && canAfford(state) && validSettings(state.settings);
 const disconnectAt = (seat) => seat.leftAt ?? seat.seen + OFFLINE;
-const gameSettings = (settings, rulesVersion) => rulesVersion === RULES_VERSION ? normalizeSettings(settings)
+const gameSettings = (settings, rulesVersion) => rulesVersion >= STRATEGY_RULES_VERSION ? normalizeSettings(settings)
     : { ...normalizeSettings(settings), targetScore: settings.targetScore ?? BLACKJACK_TARGET, eventChance: 0, abilities: false };
 
 const endGame = (state, now, reason, endedBy) => {
@@ -52,7 +53,7 @@ const endGame = (state, now, reason, endedBy) => {
 };
 
 const migrate = (state, now) => {
-    const legacyGame = state.game && ![COMMON_BET_RULES_VERSION, FIXED_TARGET_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
+    const legacyGame = state.game && ![COMMON_BET_RULES_VERSION, FIXED_TARGET_RULES_VERSION, STRATEGY_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
     if (state.schema === SCHEMA && !legacyGame) return false;
     state.schema = SCHEMA;
     state.historyGeneration ??= 0;
@@ -117,8 +118,9 @@ const view = (state, id, names, now, gold) => {
             id: game.id, settings: game.settings, paused: !!missing.length,
             reconnectUntil: missing.length ? Math.min(...missing.map((key) => disconnectAt(state.seats[key]) + RECONNECT)) : null,
             round: { id: round.id, number: round.number, createdAt: round.createdAt, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
-                offer: round.offer, initialBet: round.initialBet, individualBets: round.individualBets, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
+                offer: round.offer, initialBet: round.initialBet, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id), targetScore, event: round.event ?? null,
+                ...(usesLegacyHands(round) && { individualBets: !!round.individualBets }),
                 ...(round.goldReward && { goldReward: round.goldReward }),
                 hands: Object.fromEntries(IDS.map((key) => [key, publicHands(round, key, id, targetScore)])) },
             betting: bettingLimits(state, id), abilities: abilityView(game, id, !!missing.length),
@@ -254,7 +256,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const { before, gold } = await repository.readSnapshot();
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
-            if (![1, 2, 3, 4, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
+            if (![1, 2, 3, 4, 5, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
             const migrated = migrate(state, now);
             if (reconcile(state, now) || migrated) {
                 state.version++;
@@ -310,7 +312,12 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             return { id };
         }),
         settings: (actor) => transact((state) => ({ id: authenticate(state, actor) }), (state, _id, _names, _now, gold) => viewSettings(state, names, initialChips, gold)),
-        command: (actor, cmd, body) => {
+        command: async (actor, cmd, body) => {
+            if (cmd === "action" && !isSupportedAction(body.action)) {
+                const { before } = await repository.readSnapshot();
+                authenticate(before ? JSON.parse(before) : { seats: {} }, actor);
+                throw new RoomError("UNSUPPORTED_ACTION", "지원하지 않는 게임 행동입니다.", 400);
+            }
             let prepared;
             const prepare = (build) => prepared ??= build();
             return transact(async (state, now) => {

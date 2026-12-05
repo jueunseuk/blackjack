@@ -1,3 +1,4 @@
+import { usesLegacyHands } from "./legacyHands.js";
 import { baseCardPoints, cardPoints } from "./roundRules.js";
 
 const MAX_ROUND_EVENTS = 128;
@@ -28,10 +29,7 @@ const eventFields = {
     CARD_DEALT: ["playerId", "handIndex"],
     CARD_DRAWN: ["playerId", "handIndex"],
     TURN_CHANGED: ["playerId", "handIndex"],
-    HAND_FINISHED: ["playerId", "handIndex"],
     HAND_STOOD: ["playerId", "handIndex"],
-    HAND_SPLIT: ["playerId", "handIndex", "amount", "balance"],
-    HAND_DOUBLED: ["playerId", "handIndex", "amount", "balance"],
     ABILITY_USED: ["playerId", "handIndex", "ability"],
     CHOICE_SELECTED: ["playerId", "handIndex", "ability"],
     ROUND_FOLDED: ["playerId"],
@@ -39,12 +37,19 @@ const eventFields = {
     ROUND_SETTLED: [],
     NEXT_AGREED: ["playerId"]
 };
+const legacyEventFields = {
+    HAND_FINISHED: ["playerId", "handIndex"],
+    HAND_SPLIT: ["playerId", "handIndex", "amount", "balance"],
+    HAND_DOUBLED: ["playerId", "handIndex", "amount", "balance"]
+};
 
 export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((event) => {
     const { sequence, type, at, playerId, card, score, reason, natural } = event;
-    if (!Object.hasOwn(eventFields, type) || (type === "CARD_REVEALED" && round.phase !== "ROUND_RESULT")) return [];
+    const fields = Object.hasOwn(eventFields, type) ? eventFields[type]
+        : usesLegacyHands(round) && Object.hasOwn(legacyEventFields, type) ? legacyEventFields[type] : null;
+    if (!fields || (type === "CARD_REVEALED" && round.phase !== "ROUND_RESULT")) return [];
     const view = { sequence, type, at };
-    for (const field of eventFields[type]) view[field] = event[field];
+    for (const field of fields) view[field] = event[field];
     const own = playerId === actorId;
     if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
         if (event.sourceId) view.sourceId = event.sourceId;

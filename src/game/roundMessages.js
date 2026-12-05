@@ -2,7 +2,6 @@ import { ABILITIES, formatChips } from "@/constants/app";
 
 const ending = (reason, targetScore) => {
     if (reason === "bust") return `이 핸드가 ${targetScore}점을 넘은 채 종료되어 버스트가 확정됐어요.`;
-    if (reason === "double") return "더블 다운으로 마지막 카드 한 장을 받았어요.";
     return null;
 };
 
@@ -13,9 +12,6 @@ export const actionFeedback = (event, me, other, targetScore) => {
     switch (event.type) {
         case "CARD_DRAWN": return mine ? "카드를 한 장 더 받았어요." : `${name}님이 카드를 한 장 더 받았어요.`;
         case "HAND_STOOD": return mine ? ending(event.reason, targetScore) ?? "현재 점수로 승부해요." : `${name}님이 스탠드를 선택했어요.`;
-        case "HAND_DOUBLED": return mine ? "베팅을 두 배로 늘리고 마지막 카드 한 장을 받아요." : `${name}님이 더블 다운을 선택했어요.`;
-        case "HAND_SPLIT": return mine ? "카드를 두 핸드로 나눠 진행해요." : `${name}님이 스플릿을 선택했어요.`;
-        case "HAND_FINISHED": return mine ? ending(event.reason, targetScore) ?? "이 핸드의 행동을 마쳤어요." : `${name}님이 핸드의 행동을 마쳤어요.`;
         case "ABILITY_USED": return `${mine ? me.name : name}님이 ${ABILITIES[event.ability].name} 능력을 사용했어요.`;
         case "CHOICE_SELECTED": return `${mine ? me.name : name}님이 후보 중 한 장을 골랐어요.`;
         case "WAGER_CALLED": return "공통 베팅이 확정됐어요. 원래 카드 조작 차례부터 이어집니다.";
@@ -23,11 +19,11 @@ export const actionFeedback = (event, me, other, targetScore) => {
     }
 };
 
-export const roundLog = (events, me, other, targetScore) => events.flatMap((event) => {
+export const roundLog = (events, me, other, targetScore, multipleHands) => events.flatMap((event) => {
     const { type, playerId, amount, sequence } = event;
     const mine = playerId === me.id;
     const name = mine ? me.name : other.name;
-    const hand = event.handIndex == null ? "" : ` · 핸드 ${event.handIndex + 1}`;
+    const hand = multipleHands && event.handIndex != null ? ` · 핸드 ${event.handIndex + 1}` : "";
     const ownEnding = mine ? ending(event.reason, targetScore) : null;
     const messages = {
         ROUND_STARTED: () => `목표 점수 ${targetScore}점. 이번 라운드의 베팅을 시작했어요.`,

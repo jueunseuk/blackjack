@@ -4,6 +4,7 @@ import { ABILITIES, HAND_LIMIT } from "../../shared/strategy.js";
 import { IDS, opponentOf } from "./betting.js";
 import { drawCard } from "./cards.js";
 import { publicCard, recordEvent } from "./events.js";
+import { legacyCardHandIndex, usesLegacyHands } from "./legacyHands.js";
 import { handNatural, hasCardRoom, roundTarget, score } from "./roundRules.js";
 
 const types = Object.keys(ABILITIES);
@@ -11,7 +12,7 @@ export const dealAbilities = ({ abilities, abilityCount }, random = randomInt) =
     id, abilities ? Array.from({ length: abilityCount }, () => ({ id: randomUUID(), type: types[random(types.length)] })) : []
 ]));
 
-const activeHand = (round, id) => round.turn?.id === id ? round.hands[id][round.turn.index] : null;
+const activeHand = (round, id) => round.turn?.id === id ? round.hands[id][round.turn.index ?? 0] : null;
 const lastPublic = (hand) => hand.cards.findLast((card) => !card.initial);
 const realPublic = (cards) => cards.filter((card) => !card.initial && !card.copy).map(({ id }) => id);
 
@@ -44,7 +45,8 @@ const eligibility = (game, id, type) => {
         const cardIds = realPublic(hand.cards);
         if (!cardIds.length) return { reason: "활성 핸드에 선택할 수 있는 실제 공개 카드가 없습니다." };
         if (type === "copy") return { cardIds };
-        const otherCardIds = round.hands[opponentOf(id)].flatMap(({ cards }) => realPublic(cards));
+        const otherHands = round.hands[opponentOf(id)];
+        const otherCardIds = usesLegacyHands(round) ? otherHands.flatMap(({ cards }) => realPublic(cards)) : realPublic(otherHands[0].cards);
         if (!otherCardIds.length) return { reason: "상대 핸드에 교환할 수 있는 실제 공개 카드가 없습니다." };
         return { cardIds, otherCardIds };
     }
@@ -85,7 +87,7 @@ const replaceLast = (round, hand, previous, card) => {
 const exchange = (game, id, own, cardId, otherCardId) => {
     const { round } = game;
     const opponent = opponentOf(id);
-    const otherIndex = round.hands[opponent].findIndex((hand) => hand.cards.some((card) => card.id === otherCardId));
+    const otherIndex = usesLegacyHands(round) ? legacyCardHandIndex(round, opponent, otherCardId) : 0;
     const other = round.hands[opponent][otherIndex];
     const [give] = own.cards.splice(own.cards.findIndex((card) => card.id === cardId), 1);
     const [take] = other.cards.splice(other.cards.findIndex((card) => card.id === otherCardId), 1);
@@ -106,7 +108,7 @@ export const useAbility = (game, id, { abilityId, cardId, otherCardId }, now) =>
         (availability.otherCardIds && !availability.otherCardIds.includes(otherCardId))) return "현재 화면에서 사용할 수 있는 공개 카드를 다시 선택해 주세요.";
 
     const { round } = game;
-    const { index } = round.turn;
+    const index = round.turn.index ?? 0;
     const hand = activeHand(round, id);
     const last = lastPublic(hand);
     const changes = [];
@@ -114,7 +116,7 @@ export const useAbility = (game, id, { abilityId, cardId, otherCardId }, now) =>
         case "undo": replaceLast(round, hand, last); break;
         case "redraw": replaceLast(round, hand, last, drawCard(round)); break;
         case "choice":
-            round.choice = { playerId: id, handIndex: index, options: [drawCard(round), drawCard(round)] };
+            round.choice = { playerId: id, options: [drawCard(round), drawCard(round)], ...(usesLegacyHands(round) && { handIndex: index }) };
             break;
         case "reverse": hand.cards[hand.cards.indexOf(last)] = { ...last, reversed: !last.reversed }; break;
         case "swap": changes.push(exchange(game, id, hand, cardId, otherCardId)); break;
@@ -137,7 +139,8 @@ export const chooseCard = (game, id, cardId, now) => {
     const { round } = game;
     const pending = round.choice;
     const hand = activeHand(round, id);
-    if (round.phase !== "PLAYER_TURN" || pending?.playerId !== id || !hand || round.turn.index !== pending.handIndex) {
+    const index = round.turn?.index ?? 0;
+    if (round.phase !== "PLAYER_TURN" || pending?.playerId !== id || !hand || index !== (pending.handIndex ?? 0)) {
         return "본인이 선택 중인 카드가 없습니다.";
     }
     const selected = pending.options.find((option) => option.id === cardId);
@@ -146,6 +149,6 @@ export const chooseCard = (game, id, cardId, now) => {
     hand.extraDrawn = true;
     round.discard.push(pending.options.find((card) => card.id !== cardId));
     round.choice = null;
-    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability: "choice", handIndex: pending.handIndex, changes: [handChange(game, id, pending.handIndex)] });
+    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability: "choice", handIndex: index, changes: [handChange(game, id, index)] });
     return null;
 };

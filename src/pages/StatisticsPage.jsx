@@ -18,7 +18,7 @@ const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
     return total ? (wins / total * 100).toFixed(1) : 0;
 };
-const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략" };
+const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드" };
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -71,8 +71,8 @@ const History = ({ players, generation, historyCount }) => {
                     row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
             </Muted>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
-            {row.hands.map((hand, index) => <p key={index}>{hand.split && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
-            {row.hands.map((hand, index) => Boolean(hand.luckyBonus) && <Muted as="small" key={index}>핸드 {index + 1} · 기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
+            {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
+            {row.hands.map((hand, index) => Boolean(hand.luckyBonus) && <Muted as="small" key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
         </Record>)}
         {page > 0 && <Button onClick={() => handlePage(Math.max(0, page - 20))}>이전 기록 페이지</Button>}
         {result?.next != null && <Button onClick={() => handlePage(result.next)}>다음 기록 페이지</Button>}

@@ -27,7 +27,7 @@ export const GameActions = ({ actions, onAction, onHelp }) => <Grid role="group"
 
 const Grid = styled.div`
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
-    @media (min-width: ${breakpoint.tablet}) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    @media (min-width: ${breakpoint.tablet}) { gap: 8px; }
 `;
 const Choice = styled.div`display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px;`;
 const ActionButton = styled(Button)`

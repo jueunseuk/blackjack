@@ -170,7 +170,7 @@ test("공통 로고는 홈으로 이동하고 게임 종료와 재접속은 별�
         }
         await b.reload();
         await expect(b).toHaveURL(new URL("/", baseURL).href);
-        await expect(action(a, "스플릿")).toBeEnabled();
+        await expect(action(a, "히트")).toBeEnabled();
         expect((await heartbeat(b)).game.id).toBe(active.id);
         await b.getByRole("link", { name: "게임 이어하기" }).click();
         await expect(cards(b)).toHaveCount(2);
@@ -300,7 +300,8 @@ test("두 화면에서 초기 금액 협의, 21점 초과 복구, 벳·레이즈
         await expect(cards(a)).toHaveCount(6);
         await action(a, "Call · 콜 50칩").click();
         await expect(a.getByText("YOUR TURN · 내 차례", { exact: true })).toBeVisible();
-        await expect(a.getByRole("region", { name: "베팅 현황" })).toContainText("공통 220칩");
+        await expect(a.getByRole("region", { name: "베팅 현황" })).toContainText("확정 220칩");
+        await expect(a.getByRole("region", { name: "베팅 현황" })).toContainText("확정 추가 각 100칩");
         await fits(a, 320, 740);
         await fits(b, 1280);
 
@@ -588,7 +589,54 @@ test("교환은 테이블의 실제 공개 카드만 선택하고 먼저 스탠�
     }
 });
 
-test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운드의 정산을 확인한다", async ({ browser, baseURL, request }) => {
+test("두 브라우저에서 이전 다중 핸드를 이어서 플레이하고 그대로 전적에 표시한다", async ({ browser, baseURL, request }) => {
+    test.setTimeout(50_000);
+    expect((await request.post("/__browser/reset?scenario=legacy")).ok()).toBe(true);
+    const mobile = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 }, reducedMotion: "reduce" });
+    const desktop = await browser.newContext({ baseURL, viewport: { width: 1280, height: 850 }, reducedMotion: "reduce" });
+    const a = await mobile.newPage();
+    const b = await desktop.newPage();
+    try {
+        await Promise.all([a.goto("/join"), b.goto("/join")]);
+        await join(a, "PLAYER_ONE");
+        await expect(a).toHaveURL(/\/lobby$/);
+        await join(b, "PLAYER_TWO");
+        await expect(b).toHaveURL(/\/lobby$/);
+        await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
+        await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
+        await action(a, "게임 시작").click();
+        await bet(a, b);
+        await expect(cards(a)).toHaveCount(2);
+        await expect.poll(async () => (await request.post("/__browser/legacy-hands")).status()).toBe(204);
+        await Promise.all([a.reload(), b.reload()]);
+
+        const old = seat(a).getByRole("group", { name: "핸드 1", exact: true });
+        await expect(old).toContainText("행동 완료");
+        await expect(old).toContainText(/200\s*칩/);
+        const active = seat(a).getByRole("group", { name: "핸드 2", exact: true });
+        await expect(active).toHaveAttribute("aria-current", "true");
+        await expect(covered(b)).toHaveCount(2);
+        await expect(action(a, "더블 다운")).toHaveCount(0);
+        await expect(action(a, "스플릿")).toHaveCount(0);
+        await expect(action(a, "Bet · 추가 베팅")).toBeDisabled();
+        await fits(a, 320, 740);
+        await action(a, "히트").click();
+        await expect(active).toContainText("21점");
+        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["3", "8", "K", "3"]);
+        await action(a, "스탠드").click();
+        await action(b, "스탠드").click();
+        await expect(active).toContainText("200칩 지급");
+        await expect(seat(a)).toContainText("골드 코인 +1개");
+        await b.getByRole("link", { name: "전적", exact: true }).click();
+        await expect(b.getByText(/핸드 1 · 패배 · 19점/)).toContainText("베팅 200 · 지급 0 · 순손익 -200칩");
+        await expect(b.getByText(/핸드 2 · 승리 · 21점/)).toContainText("베팅 100 · 지급 200 · 순손익 100칩");
+    } finally {
+        await mobile.close();
+        await desktop.close();
+    }
+});
+
+test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운드의 정산을 확인한다", async ({ browser, baseURL, request }) => {
     test.setTimeout(80_000);
     expect((await request.post("/__browser/reset")).ok()).toBe(true);
     const one = await browser.newContext({ baseURL, viewport: { width: 320, height: 740 }, reducedMotion: "no-preference" });
@@ -606,6 +654,10 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(b).toHaveURL(/\/lobby$/);
         await expect(a.getByText("접속 중 · 준비 대기", { exact: true })).toHaveCount(2);
         await fits(a, 320, 740);
+        for (const label of ["더블 다운", "스플릿"]) {
+            await expect(a.getByLabel(label, { exact: true })).toHaveCount(0);
+            await expect(b.getByLabel(label, { exact: true })).toHaveCount(0);
+        }
         await a.getByLabel("카드 덱 수").selectOption("1");
         await action(a, "설정 저장").click();
         await expect(b.getByLabel("카드 덱 수")).toHaveValue("1");
@@ -628,12 +680,20 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         const rules = a.getByRole("dialog", { name: "현재 게임 설정" });
         await expect(rules).toContainText("3:2");
         await expect(rules).not.toContainText("소프트 17");
+        await expect(rules).not.toContainText(/더블 다운|스플릿/);
         await action(rules, "닫기").click();
 
         await startRecording(a);
         await startRecording(b);
         await bet(a, b);
-        await expect(action(a, "스플릿")).toBeEnabled();
+        await expect(action(a, "히트")).toBeEnabled();
+        for (const page of [a, b]) {
+            await expect(action(page, "스플릿")).toHaveCount(0);
+            await expect(action(page, "더블 다운")).toHaveCount(0);
+            const controls = page.getByRole("group", { name: "플레이어 행동" });
+            await expect(controls.getByRole("button")).toHaveCount(4);
+            await expect(seat(page).getByRole("group", { name: "핸드", exact: true })).toHaveCount(1);
+        }
         await expect(action(b, "히트")).toBeDisabled();
         await expect(step(a)).toContainText("플레이어 행동");
         await expect(a.getByRole("region", { name: "카드 덱" })).toBeVisible();
@@ -658,18 +718,8 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await action(otherTurnInfo, "닫기").click();
         await expect(cards(b)).toHaveCount(2);
 
-        await action(a, "스플릿").click();
-        await expect(seat(a).getByText("핸드 2", { exact: true })).toBeVisible();
-        await expect(action(a, "히트")).toBeEnabled();
-        await expect(seat(a).getByRole("group", { name: "핸드 1" })).toHaveAttribute("aria-current", "true");
-        await expect(cards(a)).toHaveCount(4);
+        await expect(seat(a).getByRole("group", { name: "핸드", exact: true })).toHaveAttribute("aria-current", "true");
         await expect(covered(b)).toHaveCount(2);
-        for (const [index, rank] of [[1, "6"], [2, "3"]]) {
-            const splitHand = seat(b, "상대 자리").getByRole("group", { name: `핸드 ${index}` });
-            await expect(splitHand.getByRole("img", { name: "비공개 카드" })).toHaveCount(1);
-            await expect(splitHand.getByRole("img", { name: `${rank} ♠` })).toBeVisible();
-        }
-        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["6", "3"]);
         await fits(a, 320, 740);
         await a.evaluate(() => window.scrollTo(0, 0));
         await expect(action(a, "히트")).toBeInViewport();
@@ -680,7 +730,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         }), { times: 1 });
         await action(a, "히트").click();
         await expect(a.getByRole("alert")).toContainText("테스트 서버가 잠시 응답하지 않습니다.");
-        await expect(cards(a)).toHaveCount(4);
+        await expect(cards(a)).toHaveCount(2);
         const existingCards = await seat(a).evaluateHandle((region) => Array.from(region.querySelectorAll('[role="img"]')));
         await seat(a).evaluate((region) => {
             window.enteringCards = [];
@@ -689,31 +739,21 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
             });
         });
         await action(a, "히트").click();
-        await expect(cards(a)).toHaveCount(5);
+        await expect(cards(a)).toHaveCount(3);
         expect(await a.evaluate((elements) => elements.every((element) => element.isConnected), existingCards)).toBe(true);
         await existingCards.dispose();
         await expect.poll(() => a.evaluate(() => window.enteringCards)).toEqual(["5 ♠"]);
         await expect(seat(b, "상대 자리").getByRole("img", { name: "5 ♠" })).toBeVisible();
-        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["6", "5", "3"]);
+        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["5"]);
+        await expect(seat(a)).toContainText("PERFECT 21");
         await expect(action(a, "히트")).toBeEnabled();
-        await expect(action(a, "더블 다운")).toBeDisabled();
-        await action(a, "더블 다운 도움말").click();
-        const doubleInfo = a.getByRole("dialog", { name: "더블 다운 도움말" });
-        await expect(doubleInfo).toContainText("이 핸드에 카드가 두 장일 때만 사용할 수 있습니다.");
-        await doubleInfo.getByRole("button", { name: "닫기", exact: true }).click();
 
         await action(a, "스탠드").click();
-        await expect(action(a, "더블 다운")).toBeEnabled();
-        await expect(seat(a).getByRole("group", { name: "핸드 2" })).toHaveAttribute("aria-current", "true");
-        await action(a, "더블 다운").click();
-        await expect(cards(a)).toHaveCount(6);
         await expect(action(b, "스탠드")).toBeEnabled();
-        await expect(seat(b, "상대 자리").getByRole("img", { name: "K ♠" })).toBeVisible();
         await expect(covered(b)).toHaveCount(2);
         await expect(seat(b, "상대 자리")).toContainText("행동 완료");
         await expect(seat(b, "상대 자리")).not.toContainText("21점");
-        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["6", "5", "3", "K"], true);
-        await expect(seat(a)).toContainText(/베팅.*200\s*칩|200\s*칩.*베팅/);
+        await verifyNetworkPrivacy(b, "PLAYER_ONE", ["5"], true);
         await expect(action(a, "히트")).toBeDisabled();
 
         await startRecording(a);
@@ -728,16 +768,16 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         expect([...new Set(revealed)]).toEqual([0, 1, 2]);
         const scores = resultFrames.findIndex(({ opponent }) => opponent.includes("20점"));
         const outcome = resultFrames.findIndex(({ opponent }) => opponent.includes("패배"));
-        const payout = resultFrames.findIndex(({ mine }) => mine.includes("400칩 지급"));
+        const payout = resultFrames.findIndex(({ mine }) => mine.includes("200칩 지급"));
         const balance = resultFrames.findIndex(({ mine }) => mine.includes("보유 칩 1,100칩"));
         expect(scores).toBeGreaterThanOrEqual(0);
         expect(outcome).toBeGreaterThan(scores);
         expect(payout).toBeGreaterThan(outcome);
         expect(balance).toBeGreaterThan(payout);
-        await expect(seat(a)).toContainText("패배");
         await expect(seat(a)).toContainText("승리");
+        await expect(seat(a)).toContainText("골드 코인 +1개");
         await expect(seat(a)).toContainText("1,100");
-        await expect(await openLog(a)).toContainText("더블 다운");
+        await expect(await openLog(a)).toContainText("카드를 한 장 받았어요");
 
         const latest = await a.request.get("/api/game/state");
         const snapshot = await latest.json();
@@ -763,7 +803,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await expect(seat(a)).toContainText("BLACKJACK");
         await expect(seat(b, "상대 자리")).not.toContainText("BLACKJACK");
         await expect(await openLog(a)).toContainText("베팅");
-        await expect(a.getByRole("list", { name: "현재 라운드 활동" })).not.toContainText("더블 다운");
+        await expect(a.getByRole("list", { name: "현재 라운드 활동" })).not.toContainText("카드를 한 장 받았어요");
         await expect(action(a, "히트")).toBeDisabled();
         await expect(action(b, "히트")).toBeEnabled();
 
@@ -798,7 +838,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
 
         await b.getByRole("link", { name: "전적", exact: true }).click();
         await expect(b.getByRole("heading", { name: "게임 전적" })).toBeVisible();
-        await expect(b.getByText(/핸드 1 · 패배/)).toBeVisible();
+        await expect(b.getByText(/패배 · 20점/)).toBeVisible();
         await fits(b, 1280);
         await b.goto("/game");
         await expect(step(b)).toContainText("결과 확인");
@@ -807,7 +847,7 @@ test("두 브라우저에서 카드 진행, 도움말, 복구 및 여러 라운�
         await bet(a, b);
         await expect(step(a)).toContainText("카드 배분");
         await setPageHidden(a, true);
-        await expect(action(a, "스플릿")).toBeEnabled();
+        await expect(action(a, "히트")).toBeEnabled();
         await setPageHidden(a, false);
         const balances = (await heartbeat(a)).players.map((player) => player.chips);
         await two.setOffline(true);

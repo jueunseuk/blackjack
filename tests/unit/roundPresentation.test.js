@@ -29,7 +29,8 @@ it("수신한 배분 이벤트를 중복 없이 재생하고 카드가 도착할
     const second = advancePresentation(dealt, updated, dealt.hold.deadline);
     expect(second.hands[playerId][0]).toMatchObject({ cards: [ace, seven], score: 11 });
     const ready = advancePresentation(second, updated, second.hold.deadline);
-    expect(ready).toMatchObject({ stage: "player", hold: null, turn: { id: playerId, index: 0 }, hands: { [playerId]: [{ score: 18 }] } });
+    expect(ready).toMatchObject({ stage: "player", hold: null, turn: { id: playerId }, hands: { [playerId]: [{ score: 18 }] } });
+    expect(ready.turn).not.toHaveProperty("index");
     expect(advancePresentation(ready, updated, second.hold.deadline)).toBe(ready);
 });
 
@@ -69,24 +70,24 @@ it("상대 카드의 공개와 최종 점수, 승패, 지급 칩, 보유 칩을 
     expect(next(balances)).toMatchObject({ hold: null, balances: { [playerId]: 1100 } });
 });
 
-it("스플릿과 공개 카드 추가를 재생할 때 상대방의 비공개 카드를 유지한다", () => {
-    const fields = { playerId: opponentId, handIndex: 0 };
-    const initial = snapshotPresentation(roomWith({ phase: "PLAYER_TURN", hands: {
-        [opponentId]: [{ cards: [back(ace), back(seven)], bet: 100 }]
+it("저장된 스플릿을 복원하고 다음 공개 카드를 재생해도 상대방의 최초 카드는 숨긴다", () => {
+    const fields = { playerId: opponentId, handIndex: 1 };
+    const original = [event(1, "HAND_SPLIT", { playerId: opponentId, handIndex: 0, amount: 100, balance: 800 })];
+    const initial = snapshotPresentation(roomWith({ phase: "PLAYER_TURN", events: original, turn: { id: opponentId, index: 1 }, hands: {
+        [opponentId]: [{ cards: [back(ace), queen], bet: 200, done: true }, { cards: [back(seven), { id: "4", rank: "-1", suit: "♠" }], bet: 100 }]
     } }));
-    const updated = roomWith({ events: [event(1, "HAND_SPLIT", { ...fields, amount: 100, balance: 800 }),
-        event(2, "CARD_DEALT", { ...fields, card: queen }), event(3, "HAND_FINISHED", fields)] });
-    const split = advancePresentation(initial, updated, 0);
-    expect(split.hands[opponentId].map(({ cards }) => cards)).toEqual([[back(ace)], [back(seven)]]);
-    const dealt = advancePresentation(split, updated, split.hold.deadline);
-    expect(dealt.move).toMatchObject({ kind: "CARD_DEALT", cardId: queen.id });
-    expect(dealt.hands[opponentId].map(({ cards }) => cards)).toEqual([[back(ace), queen], [back(seven)]]);
+    const nextCard = { id: "5", rank: "3", suit: "♠" };
+    const updated = roomWith({ events: [...original, event(2, "CARD_DRAWN", { ...fields, card: nextCard }), event(3, "HAND_STOOD", fields)] });
+    const dealt = advancePresentation(initial, updated, 0);
+    expect(dealt.move).toMatchObject({ kind: "CARD_DRAWN", cardId: nextCard.id });
+    expect(dealt.hands[opponentId].map(({ cards }) => cards[0])).toEqual([back(ace), back(seven)]);
     const ready = advancePresentation(dealt, updated, dealt.hold.deadline);
-    expect(ready.hands[opponentId][0]).toMatchObject({ done: true, score: null });
+    expect(ready.hands[opponentId][0]).toMatchObject({ done: true, bet: 200 });
+    expect(ready.hands[opponentId][1]).toMatchObject({ done: true, score: undefined, bet: 100 });
 });
 
 it("벳과 레이즈는 잔액만 움직이고 콜 후 기존 활성 핸드를 복원한다", () => {
-    const turn = { id: playerId, index: 0 };
+    const turn = { id: playerId };
     const hands = { [playerId]: [{ cards: [ace, queen], bet: 100, score: 21, natural: true }], [opponentId]: [{ cards: [back(seven)], bet: 100 }] };
     const initial = snapshotPresentation(roomWith({ phase: "PLAYER_TURN", turn, initialBet: 100, bets: { [playerId]: 100, [opponentId]: 100 }, hands }, 900));
     const latest = roomWith({ events: [

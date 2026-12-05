@@ -55,7 +55,7 @@ export const Wagering = ({ frame, me, other, limits, actions, disabled, onAction
     const canIncrease = actions.includes(choosingAction);
     const increaseLabel = responding ? "Raise · 레이즈" : "Bet · 추가 베팅";
     const limitReason = frame.individualBets
-        ? "더블 다운 또는 스플릿 이후에는 공통 베팅을 늘릴 수 없어요."
+        ? "개별 베팅이 확정된 이전 라운드에서는 공통 베팅을 더 늘릴 수 없어요."
         : responding ? "최대 베팅 또는 두 사람의 보유 칩 한도여서 더 올릴 수 없어요."
             : "최대 베팅 또는 두 사람의 보유 칩 한도에 도달했어요.";
 

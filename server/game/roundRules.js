@@ -3,6 +3,9 @@ import { randomInt } from "node:crypto";
 import { BLACKJACK_TARGET, deckComposition, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 import { EVENTS, GOLDEN_POINTS, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT, LUCKY_RANGE, NEGATIVE_MULTIPLIER } from "../../shared/strategy.js";
 
+export const STRATEGY_RULES_VERSION = 5;
+export const RULES_VERSION = 6;
+
 const chooseInteger = ({ min, max }, random) => min + random(max - min + 1);
 
 export const eventCandidates = (settings, inventories) => Object.keys(EVENTS).filter((type) => {
@@ -47,9 +50,9 @@ export const natural = (cards, targetScore = BLACKJACK_TARGET, event) => {
 export const handNatural = (hand, targetScore, event) => !hand.split && !hand.extraDrawn &&
     hand.cards.every(({ initial }) => initial) && natural(hand.cards, targetScore, event);
 
-export const luckyBonus = (hand, event) => {
+export const luckyBonus = (cards, bet, event) => {
     if (event?.type !== "luckyNumber") return 0;
     const rank = String(event.luckyNumber);
-    const count = new Set(hand.cards.filter((card) => !card.copy && card.rank === rank).map(({ id }) => id)).size;
-    return Math.floor(hand.bet * Math.min(count * LUCKY_PERCENT, LUCKY_CAP) / 100);
+    const count = new Set(cards.filter((card) => !card.copy && card.rank === rank).map(({ id }) => id)).size;
+    return Math.floor(bet * Math.min(count * LUCKY_PERCENT, LUCKY_CAP) / 100);
 };

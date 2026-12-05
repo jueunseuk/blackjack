@@ -60,8 +60,8 @@ const exerciseRound = (target, sample, metrics, stats, random) => {
     const seen = new Set();
     let actions = 0;
     while (round.phase === "PLAYER_TURN" && actions++ < 160) {
-        const { id, index } = round.turn;
-        const hand = round.hands[id][index];
+        const { id } = round.turn;
+        const [hand] = round.hands[id];
         const total = score(hand.cards, target, round.event).total;
         const available = actionsFor(state, id);
         const ability = abilityView(game, id, false).items.filter(({ reason }) => !reason);
@@ -72,9 +72,7 @@ const exerciseRound = (target, sample, metrics, stats, random) => {
         }
         if (!round.deck.length) stats.emptyDecisions++;
         const canHit = available.includes("hit") && (total < target - 4 || (total > target && hand.cards.length <= 5 && random(3) === 0));
-        const action = available.includes("split") && random(4) === 0 ? "split"
-            : available.includes("double") && total <= target - 6 && total >= target - 12 && random(5) === 0 ? "double"
-                : canHit ? "hit" : "stand";
+        const action = canHit ? "hit" : "stand";
         const candidate = ability.length ? ability[random(ability.length)] : null;
         if (ifEligible(candidate, action, total, target, random) || (candidate?.type === "goldenBlessing" && random(4) === 0)) {
             const { id: abilityId, type, cardIds, otherCardIds } = candidate;
@@ -92,12 +90,11 @@ const exerciseRound = (target, sample, metrics, stats, random) => {
             continue;
         }
         act(state, id, action, actions);
-        if (action === "hit" || action === "double") {
+        if (action === "hit") {
             const last = hand.cards.at(-1);
             if (total > target && last.rank.startsWith("-") && score(hand.cards, target, round.event).total <= target) metrics.recovered++;
             metrics.extraDraws++;
         }
-        if (action === "split") metrics.extraDraws += 2;
     }
     if (round.phase !== "ROUND_RESULT") throw new Error("simulation did not settle");
     const event = stats.events[round.event?.type ?? "none"];
@@ -115,6 +112,7 @@ const exerciseRound = (target, sample, metrics, stats, random) => {
         event.bonus += hand.luckyBonus ?? 0;
         if (round.event?.type === "limitedChoice" && hand.cards.length > 5) throw new Error("hand limit exceeded");
     }
+    if (!IDS.every((id) => round.hands[id].length === 1)) throw new Error("single hand per player expected");
     stats.chipChange += Object.values(state.players).reduce((sum, { chips }) => sum + chips, 0) - 2000;
     if (round.goldReward) stats.gold += round.goldReward.amount;
 };

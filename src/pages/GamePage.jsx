@@ -54,7 +54,7 @@ export const GamePage = () => {
     const guidance = guidanceFor(frame, game, me, other, status, !canContinue);
     const lastAction = shownEvents.findLast((event) => event.playerId && (event.type.startsWith("HAND_") || ["CARD_DRAWN", "WAGER_CALLED", "ABILITY_USED", "CHOICE_SELECTED"].includes(event.type)));
     const feedback = frame.stage === "player" ? actionFeedback(lastAction, me, other, targetScore) : "";
-    const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index] : null;
+    const activeHand = round.turn?.id === me.id ? round.hands[me.id][round.turn.index ?? 0] : null;
     const disabledReason = game.paused ? "게임이 일시 정지되었어요." : status !== "online" ? "서버 연결을 확인하고 있어요."
         : busy ? "이전 요청을 처리하고 있어요." : isPlaying ? "카드 배분 또는 진행 전환을 표시하고 있어요."
         : abilities?.choice ? "선택 능력의 카드 선택을 먼저 완료해 주세요."
@@ -64,7 +64,7 @@ export const GamePage = () => {
         : round.turn?.id !== me.id ? "현재 상대방의 차례입니다." : "";
     const availableActions = disabledReason ? [] : game.actions;
     const helpReason = CARD_ACTIONS.includes(help?.action) && !availableActions.includes(help.action)
-        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, chips: me.chips, settings: game.settings, deckRemaining: round.deckRemaining, event: round.event }) : help?.reason;
+        ? whyActionIsDisabled({ action: help.action, disabledReason, hand: activeHand, deckRemaining: round.deckRemaining, event: round.event }) : help?.reason;
     const helpDetail = useMemo(() => help?.action ? { action: help.action, reason: helpReason } : help, [help, helpReason]);
     const canEnd = status === "online" && me.connected;
     const folding = confirmation?.action === "fold";
@@ -152,7 +152,7 @@ export const GamePage = () => {
                 <Button disabled={busy || status !== "online"} onClick={() => command("game/lobby")}>대기실로 돌아가기</Button>
                 <HelpButton label="특별 배당과 보상 도움말" description="특별 배당과 행운의 숫자 추가 보상을 확인합니다." onClick={() => setHelp({ rule: "payout" })} /></Row>
         </Stack></Controls>}
-        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore)} />
+        <GameLog key={`log:${round.id}`} entries={roundLog(shownEvents, me, other, targetScore, Object.values(round.hands).some((hands) => hands.length > 1))} />
         <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={(event) => handleOpenConfirmation(event, "end")}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>
     </GameLayout>;
 };

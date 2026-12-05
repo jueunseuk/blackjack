@@ -1,17 +1,18 @@
 import { randomInt, randomUUID } from "node:crypto";
 
 import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
-import { bettingLimits, handBets, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
+import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
 import { drawCard, makeDeck, newCard } from "./cards.js";
 import { publicCard, recordEvent } from "./events.js";
-import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, score } from "./roundRules.js";
+import { legacyCommonBetClosed, legacyTurn, usesLegacyHands } from "./legacyHands.js";
+import { chooseRoundRules, handNatural, hasCardRoom, luckyBonus, natural, roundTarget, RULES_VERSION, score, STRATEGY_RULES_VERSION } from "./roundRules.js";
 
-export { DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, score };
+export { DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, RULES_VERSION, score };
 export { SUITS, RANKS } from "./cards.js";
 export const LEGACY_RULES_VERSION = 1;
 export const COMMON_BET_RULES_VERSION = 3;
 export const FIXED_TARGET_RULES_VERSION = 4;
-export const RULES_VERSION = 5;
+export const isSupportedAction = (action) => ["hit", "stand", "bet", "call", "raise", "fold"].includes(action);
 const inRange = (value, { min, max }) => Number.isInteger(value) && value >= min && value <= max;
 const validNegativeCounts = (counts) => !!counts && typeof counts === "object" && Object.keys(counts).length === NEGATIVE_RANKS.length &&
     NEGATIVE_RANKS.every((rank) => Object.hasOwn(counts, rank) && inRange(counts[rank], NEGATIVE_CARD_RANGE));
@@ -20,7 +21,7 @@ export const validSettings = (settings) => settings && [1, 2, 4, 6, 8].includes(
     !Object.hasOwn(settings, "targetScore") && validNegativeCounts(settings.negativeCardCounts) &&
     Number.isInteger(settings.eventChance) && Object.hasOwn(EVENT_PROBABILITIES, settings.eventChance) &&
     inRange(settings.abilityCount, ABILITY_COUNT_RANGE) &&
-    ["3:2", "6:5"].includes(settings.payout) && ["negativeCards", "double", "split", "abilities"].every((key) => typeof settings[key] === "boolean");
+    ["3:2", "6:5"].includes(settings.payout) && ["negativeCards", "abilities"].every((key) => typeof settings[key] === "boolean");
 export const normalizeSettings = (settings) => {
     const normalized = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, settings[key] ?? value]));
     return { ...normalized, negativeCardCounts: { ...DEFAULTS.negativeCardCounts, ...normalized.negativeCardCounts } };
@@ -28,6 +29,7 @@ export const normalizeSettings = (settings) => {
 
 const NATURAL_STRENGTH = Infinity;
 const BUST_STRENGTH = -Infinity;
+const isWin = (result) => ["WIN", "BLACKJACK", "PERFECT_HAND", "FOLD_WIN"].includes(result);
 const handStrength = (hand, targetScore, event) => {
     const total = score(hand.cards, targetScore, event).total;
     if (total > targetScore) return BUST_STRENGTH;
@@ -52,24 +54,23 @@ export const newRound = (number, now, previousRound, randomStarter = randomInt, 
     const rulesVersion = previousRound?.rulesVersion ?? RULES_VERSION;
     const round = {
         id: randomUUID(), number, rulesVersion, starterId, phase: "BETTING", turn: null, offer: null,
-        initialBet: null, bets: {}, individualBets: false, hands: {}, agreed: {}, createdAt: now
+        initialBet: null, bets: {}, hands: {}, agreed: {}, createdAt: now
     };
-    if (rulesVersion === RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random), {
+    if (rulesVersion >= STRATEGY_RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random), {
         abilityUsed: {}, discard: [], choice: null, goldenBlessing: false
     });
     recordEvent(round, "ROUND_STARTED", now);
     return round;
 };
 
-const handFor = (cards, bet, split = false) => ({ cards, bet, split, done: false });
-
 export const publicHands = (round, ownerId, actorId, targetScore = round.targetScore ?? BLACKJACK_TARGET) => {
     const settled = round.phase === "ROUND_RESULT";
     const visible = ownerId === actorId || settled;
     const { event } = round;
     return (round.hands[ownerId] ?? []).map((hand) => {
-        const { cards, bet, split, done } = hand;
-        const view = { cards: cards.map((card) => publicCard(card, visible, event)), bet, split, done };
+        const { cards, done } = hand;
+        const view = { cards: cards.map((card) => publicCard(card, visible, event)), bet: handStake(round, hand), done };
+        if (usesLegacyHands(round) && hand.split !== undefined) view.split = hand.split;
         if (visible) {
             const { total, soft } = score(cards, targetScore, event);
             Object.assign(view, { score: total, soft, natural: handNatural(hand, targetScore, event), bust: hand.bust ?? false });
@@ -82,15 +83,6 @@ export const publicHands = (round, ownerId, actorId, targetScore = round.targetS
     });
 };
 
-const finishHand = (round, playerId, handIndex, hand, now, action, targetScore) => {
-    const total = score(hand.cards, targetScore, round.event).total;
-    hand.done = true;
-    hand.bust = total > targetScore;
-    recordEvent(round, action === "stand" ? "HAND_STOOD" : "HAND_FINISHED", now, {
-        playerId, handIndex, score: total, reason: hand.bust ? "bust" : action
-    });
-};
-
 const settle = (state, now, foldedBy = null) => {
     const { game, players } = state;
     const { round, settings } = game;
@@ -99,11 +91,9 @@ const settle = (state, now, foldedBy = null) => {
     const targetScore = roundTarget(game);
     const naturalResult = targetScore === BLACKJACK_TARGET ? "BLACKJACK" : "PERFECT_HAND";
     const strengths = foldedBy ? [] : IDS.map((id) => round.hands[id].map((hand) => handStrength(hand, targetScore, event)));
-    const best = strengths.map((values) => Math.max(...values));
+    const best = strengths.map((values) => usesLegacyHands(round) ? Math.max(...values) : values[0]);
     const allBust = best.every((strength) => strength === BUST_STRENGTH);
-    const winner = foldedBy ? opponentOf(foldedBy) : best[0] === best[1] ? null : IDS[Number(best[1] > best[0])];
-    if (round.rulesVersion === RULES_VERSION && winner) round.goldReward = { playerId: winner, amount: round.goldenBlessing ? 2 : 1 };
-    const forfeited = foldedBy ? handBets(round, foldedBy) : 0;
+    const forfeited = foldedBy ? confirmedBet(round, foldedBy) : 0;
     round.phase = "ROUND_RESULT";
     round.settledAt = now;
     round.turn = null;
@@ -117,29 +107,28 @@ const settle = (state, now, foldedBy = null) => {
             }
         });
     }
-    const results = IDS.map((id, index) => {
+    for (const [index, id] of IDS.entries()) {
         const player = players[id];
-        const goldEarned = round.goldReward?.playerId === id ? round.goldReward.amount : 0;
         player.rounds++;
         player.lastPlayedAt = now;
         if (event) player.eventRounds = (player.eventRounds ?? 0) + 1;
-        if (goldEarned) player.goldEarned = (player.goldEarned ?? 0) + goldEarned;
         const foldResult = foldedBy ? foldedBy === id ? "FOLD_LOSS" : "FOLD_WIN" : null;
         for (const [handIndex, hand] of round.hands[id].entries()) {
+            const bet = handStake(round, hand);
             hand.done = true;
             if (foldResult) {
                 hand.result = foldResult;
-                hand.paid = id === foldedBy ? 0 : hand.bet + (handIndex === 0 ? forfeited : 0);
+                hand.paid = id === foldedBy ? 0 : bet + (handIndex === 0 ? forfeited : 0);
             } else {
                 const strength = strengths[index][handIndex];
                 hand.result = outcome(strength, best[1 - index], allBust, naturalResult);
-                const won = hand.result === "WIN" || hand.result === naturalResult;
-                const bonus = won ? luckyBonus(hand, event) : 0;
+                const won = isWin(hand.result);
+                const bonus = won ? luckyBonus(hand.cards, bet, event) : 0;
                 if (bonus) {
                     hand.luckyBonus = bonus;
                     player.luckyChips = (player.luckyChips ?? 0) + bonus;
                 }
-                hand.paid = payout(hand.result, hand.bet, settings.payout) + bonus;
+                hand.paid = payout(hand.result, bet, settings.payout) + bonus;
                 player.wins += Number(won);
                 player.losses += Number(["LOSE", "BUST"].includes(hand.result));
                 player.pushes += Number(hand.result === "PUSH");
@@ -151,8 +140,8 @@ const settle = (state, now, foldedBy = null) => {
             }
             player.chips += hand.paid;
             player.hands++;
-            player.wagered += hand.bet;
-            player.profit += hand.paid - hand.bet;
+            player.wagered += bet;
+            player.profit += hand.paid - bet;
         }
         if (foldResult === "FOLD_WIN") {
             player.wins++;
@@ -162,28 +151,35 @@ const settle = (state, now, foldedBy = null) => {
             player.foldLosses = (player.foldLosses ?? 0) + 1;
         }
         player.peak = Math.max(player.peak, player.chips - (player.chipAdjustment ?? 0));
+    }
+    const winner = IDS.find((id) => round.hands[id].some((hand) => isWin(hand.result)));
+    if (round.rulesVersion >= STRATEGY_RULES_VERSION && winner) {
+        const amount = round.goldenBlessing ? 2 : 1;
+        round.goldReward = { playerId: winner, amount };
+        players[winner].goldEarned = (players[winner].goldEarned ?? 0) + amount;
+    }
+    recordEvent(round, "ROUND_SETTLED", now);
+    return IDS.map((id) => {
+        const goldEarned = round.goldReward?.playerId === id ? round.goldReward.amount : 0;
         return {
             playerId: id, gameId: game.id, roundId: round.id, rulesVersion: round.rulesVersion, time: now,
-            hands: publicHands(round, id, id, targetScore), balance: player.chips, targetScore, decks, negativeCards, negativeCardCounts,
-            initialBet: round.initialBet, additionalBet: matchedCommonBet(round) - round.initialBet, totalBet: handBets(round, id), foldResult,
+            hands: publicHands(round, id, id, targetScore), balance: players[id].chips, targetScore, decks, negativeCards, negativeCardCounts,
+            initialBet: round.initialBet, additionalBet: matchedCommonBet(round) - round.initialBet, totalBet: confirmedBet(round, id),
+            foldResult: foldedBy ? round.hands[id][0].result : null,
             ...(event && { event }), ...(round.abilityUsed?.[id] && { ability: round.abilityUsed[id] }),
             ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned })
         };
     });
-    recordEvent(round, "ROUND_SETTLED", now);
-    return results;
 };
 
 const advance = (state, now) => {
     const { round } = state.game;
     const order = [round.starterId, opponentOf(round.starterId)];
-    for (const id of order) {
-        const index = round.hands[id].findIndex((hand) => !hand.done);
-        if (index !== -1) {
-            if (round.turn?.id !== id || round.turn?.index !== index) recordEvent(round, "TURN_CHANGED", now, { playerId: id, handIndex: index });
-            round.turn = { id, index };
-            return [];
-        }
+    const next = usesLegacyHands(round) ? legacyTurn(round, order) : { id: order.find((id) => !round.hands[id][0].done) };
+    if (next?.id) {
+        round.turn = next;
+        recordEvent(round, "TURN_CHANGED", now, { playerId: next.id, handIndex: next.index ?? 0 });
+        return [];
     }
     return settle(state, now);
 };
@@ -208,7 +204,7 @@ export const deal = (state, now, deck) => {
             });
         }
     }
-    for (const id of IDS) round.hands[id] = [handFor(cards[id], round.bets[id])];
+    for (const id of IDS) round.hands[id] = [{ cards: cards[id], done: false, ...(usesLegacyHands(round) && { bet: round.bets[id] }) }];
     round.phase = "PLAYER_TURN";
     return advance(state, now);
 };
@@ -217,12 +213,12 @@ export const refundBets = (state) => {
     const { round } = state.game;
     if (!["PLAYER_TURN", "WAGER_TURN"].includes(round.phase)) return;
     for (const id of IDS) {
-        state.players[id].chips += handBets(round, id) + (round.phase === "WAGER_TURN" ? unmatchedBet(round, id) : 0);
+        state.players[id].chips += confirmedBet(round, id) + (round.phase === "WAGER_TURN" ? unmatchedBet(round, id) : 0);
     }
 };
 
 export const actionsFor = (state, id) => {
-    const { round, settings } = state.game;
+    const { round } = state.game;
     if (round.choice) return [];
     const limits = bettingLimits(state, id);
     const canIncrease = limits.min <= limits.max;
@@ -235,22 +231,20 @@ export const actionsFor = (state, id) => {
         if (round.offer.responderId !== id) return [];
         const actions = ["fold"];
         if (state.players[id].chips >= limits.callAmount) actions.push("call");
-        if (!round.individualBets && canIncrease) actions.push("raise");
+        if (!legacyCommonBetClosed(round) && canIncrease) actions.push("raise");
         return actions;
     }
     if (round.phase !== "PLAYER_TURN" || round.turn?.id !== id) return [];
-    const hand = round.hands[id][round.turn.index];
-    const canAdd = hand.cards.length === 2 && !hand.extraDrawn && state.players[id].chips >= hand.bet;
+    const hand = round.hands[id][round.turn.index ?? 0];
     const canDraw = round.deck.length >= 1 && hasCardRoom(round, hand);
     const actions = ["stand", "fold"];
     if (canDraw) actions.push("hit");
-    if (canAdd && settings.double && canDraw) actions.push("double");
-    if (canAdd && settings.split && round.deck.length >= 2 && !hand.split && hand.cards[0].rank === hand.cards[1].rank) actions.push("split");
-    if (!round.individualBets && canIncrease) actions.push("bet");
+    if (!legacyCommonBetClosed(round) && canIncrease) actions.push("bet");
     return actions;
 };
 
 export const act = (state, id, action, now, target) => {
+    if (!isSupportedAction(action)) throw new RangeError("UNSUPPORTED_ACTION");
     const { round } = state.game;
     const targetScore = roundTarget(state.game);
     if (action === "fold") {
@@ -262,33 +256,20 @@ export const act = (state, id, action, now, target) => {
         placeCommonBet(state, id, action, target, now);
         return [];
     }
-    const { index } = round.turn;
+    const index = round.turn.index ?? 0;
     const hand = round.hands[id][index];
-    if (action === "split") {
-        round.individualBets = true;
-        state.players[id].chips -= hand.bet;
-        recordEvent(round, "HAND_SPLIT", now, { playerId: id, handIndex: index, amount: hand.bet, balance: state.players[id].chips });
-        round.hands[id] = hand.cards.map((card, handIndex) => {
-            const added = drawCard(round);
-            const nextHand = handFor([card, added], hand.bet, true);
-            recordEvent(round, "CARD_DEALT", now, { playerId: id, handIndex, card: added, score: score(nextHand.cards, targetScore, round.event).total });
-            return nextHand;
+    if (action === "stand") {
+        const total = score(hand.cards, targetScore, round.event).total;
+        hand.done = true;
+        hand.bust = total > targetScore;
+        recordEvent(round, "HAND_STOOD", now, {
+            playerId: id, handIndex: index, score: total, reason: hand.bust ? "bust" : "stand"
         });
-    } else if (action === "stand") {
-        finishHand(round, id, index, hand, now, action, targetScore);
-    } else {
-        if (action === "double") {
-            round.individualBets = true;
-            const amount = hand.bet;
-            state.players[id].chips -= amount;
-            hand.bet *= 2;
-            recordEvent(round, "HAND_DOUBLED", now, { playerId: id, handIndex: index, amount, balance: state.players[id].chips });
-        }
-        const card = drawCard(round);
-        hand.cards.push(card);
-        hand.extraDrawn = true;
-        recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: score(hand.cards, targetScore, round.event).total, natural: false });
-        if (action === "double") finishHand(round, id, index, hand, now, action, targetScore);
+        return advance(state, now);
     }
-    return advance(state, now);
+    const card = drawCard(round);
+    hand.cards.push(card);
+    hand.extraDrawn = true;
+    recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: score(hand.cards, targetScore, round.event).total, natural: false });
+    return [];
 };

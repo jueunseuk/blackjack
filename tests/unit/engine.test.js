@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { act, actionsFor, deal, DEFAULTS, IDS, isAmount, makeDeck, natural, NEGATIVE_RANKS, newRound, normalizeSettings, payout, publicHands, refundBets, RULES_VERSION, score, SUITS, validSettings } from "../../server/game/engine.js";
 import { publicEvents } from "../../server/game/events.js";
 import { deckComposition } from "../../shared/settings.js";
+import { seedLegacyHands } from "../fixtures/legacy.js";
 
 const [one, two] = IDS;
 const cards = (...ranks) => ranks.map((rank, index) => ({ id: `${rank}-${index}`, rank, suit: "♠" }));
@@ -158,28 +159,41 @@ describe("블랙잭 엔진", () => {
     it("첫 선행 플레이어를 난수로 선택하고 다음 라운드마다 교대한다", () => {
         const { round, state } = setup(["9", "8", "9", "8"], { starter: 1 });
         expect(round.starterId).toBe(two);
-        expect(round.turn).toEqual({ id: two, index: 0 });
+        expect(round.turn).toEqual({ id: two });
         play(state, "stand");
-        expect(round.turn).toEqual({ id: one, index: 0 });
+        expect(round.turn).toEqual({ id: one });
+        expect(actionsFor(state, two)).toEqual([]);
         const next = newRound(2, 10, round, () => 1);
         expect(next.starterId).toBe(one);
         expect(newRound(3, 20, next).starterId).toBe(two);
     });
 
-    it("더블 다운은 해당 핸드에만 추가 차감하고 카드 한 장으로 종료한다", () => {
+    it.each(["double", "split"])("%s 요청은 새 라운드의 카드, 베팅, 차례에 영향을 주지 않는다", (action) => {
+        const { state, round } = setup(["8", "10", "8", "7", "2", "3"]);
+        const before = structuredClone(state);
+        expect(actionsFor(state, one)).not.toContain(action);
+        expect(() => act(state, one, action, 1)).toThrow("UNSUPPORTED_ACTION");
+        expect(state).toEqual(before);
+        expect(Object.values(round.hands).map((hands) => hands.length)).toEqual([1, 1]);
+        expect(round.hands[one][0]).not.toHaveProperty("bet");
+        expect(round).not.toHaveProperty("individualBets");
+    });
+
+    it("저장된 더블 다운은 베팅과 종료 상태를 보존해 해당 핸드를 다시 열지 않는다", () => {
         const { state, round, players } = setup(["5", "10", "6", "8", "-3"]);
-        expect(play(state, "double")).toHaveLength(0);
+        seedLegacyHands(state, one, { doubled: true });
         expect(players[one].chips).toBe(800);
         expect(round.hands[one][0]).toMatchObject({ bet: 200, done: true });
         expect(round.hands[one][0].cards).toHaveLength(3);
         expect(round.hands[two][0]).toMatchObject({ bet: 100, done: false });
         expect(round.turn).toEqual({ id: two, index: 0 });
+        expect(actionsFor(state, one)).toEqual([]);
         expect(publicEvents(round, two).find(({ type }) => type === "CARD_DRAWN")).toMatchObject({ card: { rank: "-3" }, playerId: one });
     });
 
-    it("스플릿 각 핸드를 상대의 가장 강한 유효 핸드와 비교한다", () => {
+    it("저장된 스플릿은 각 핸드를 상대의 가장 강한 유효 핸드와 비교한다", () => {
         const { state, round, players } = setup(["10", "K", "10", "Q", "9", "A"]);
-        play(state, "split");
+        seedLegacyHands(state, one, { split: true });
         expect(actionsFor(state, one)).toEqual(["stand", "fold"]);
         expect(round.turn).toEqual({ id: one, index: 0 });
         expect(play(state, "stand", "stand", "stand")).toHaveLength(2);
@@ -190,7 +204,8 @@ describe("블랙잭 엔진", () => {
 
     it("상대가 전부 버스트하면 유효한 스플릿 핸드만 승리한다", () => {
         const { state, round, players } = setup(["8", "9", "8", "7", "K", "3", "K", "K"]);
-        play(state, "split", "hit", "stand", "stand", "hit", "stand");
+        seedLegacyHands(state, one, { split: true });
+        play(state, "hit", "stand", "stand", "hit", "stand");
         expect(results(round)).toEqual([["BUST", "WIN"], ["BUST"]]);
         expect(players[one]).toMatchObject({ chips: 1000, hands: 2, wins: 1, losses: 1, busts: 1 });
         expect(players[two]).toMatchObject({ chips: 900, losses: 1, busts: 1 });
@@ -198,7 +213,7 @@ describe("블랙잭 엔진", () => {
 
     it("스플릿 에이스는 일반 21에서 카드를 더 받거나 스탠드할 수 있다", () => {
         const { state, round } = setup(["A", "10", "A", "8", "K", "Q", "-3"]);
-        play(state, "split");
+        seedLegacyHands(state, one, { split: true });
         expect(round.turn).toEqual({ id: one, index: 0 });
         expect(publicHands(round, one, one)).toMatchObject([{ score: 21, natural: false, done: false }, { score: 21, natural: false, done: false }]);
         play(state, "hit", "stand", "stand", "stand");
@@ -210,7 +225,7 @@ describe("블랙잭 엔진", () => {
         for (const total of [23, 22, 19, 21, 23]) {
             expect(actionsFor(state, one)).toContain("hit");
             play(state, "hit");
-            expect(round.turn).toEqual({ id: one, index: 0 });
+            expect(round.turn).toEqual({ id: one });
             expect(publicHands(round, one, one)[0]).toMatchObject({ score: total, done: false, bust: false });
         }
         expect(actionsFor(state, one)).toContain("fold");
@@ -230,14 +245,17 @@ describe("블랙잭 엔진", () => {
         expect(results(round)).toEqual([["BUST"], ["WIN"]]);
     });
 
-    it("남은 카드가 한 장이면 스플릿만 막고 두 장 이상이면 같은 마이너스 카드를 나눈다", () => {
-        const { state } = setup(["-1", "9", "-1", "8", "2"]);
-        expect(actionsFor(state, one)).toEqual(expect.arrayContaining(["hit", "double", "stand", "fold"]));
-        expect(actionsFor(state, one)).not.toContain("split");
-        const different = setup(["-1", "9", "-2", "8", "2", "3"]);
-        expect(actionsFor(different.state, one)).not.toContain("split");
+    it("같은 마이너스 카드라도 단일 핸드에서 덱의 마지막 장까지 받을 수 있다", () => {
+        const { state, round } = setup(["-1", "9", "-1", "8", "2"]);
+        expect(actionsFor(state, one)).toEqual(["stand", "fold", "hit", "bet"]);
+        play(state, "hit");
+        expect(actionsFor(state, one)).toEqual(["stand", "fold", "bet"]);
+        expect(publicHands(round, one, one)).toMatchObject([{ score: 0, done: false }]);
+    });
+
+    it("저장된 마이너스 스플릿은 점수와 공개 범위를 보존한다", () => {
         const pair = setup(["-3", "9", "-3", "8", "-2", "3"]);
-        play(pair.state, "split");
+        seedLegacyHands(pair.state, one, { split: true });
         expect(publicHands(pair.round, one, one)).toMatchObject([{ score: -5, done: false }, { score: 0, done: false }]);
         expect(publicHands(pair.round, one, two).map(({ cards: hand }) => hand.map(({ rank }) => rank))).toEqual([[undefined, "-2"], [undefined, "3"]]);
     });
@@ -252,7 +270,7 @@ describe("블랙잭 엔진", () => {
 
     it("미정산 상태에서는 스플릿과 더블 다운의 추가 베팅도 모두 반환한다", () => {
         const { state, players } = setup(["8", "10", "8", "7", "K", "3", "A"]);
-        play(state, "split", "double");
+        seedLegacyHands(state, one, { split: true, doubled: true });
         expect(players[one].chips).toBe(700);
         refundBets(state);
         expect(players[one].chips).toBe(1000);
@@ -340,18 +358,19 @@ describe("라운드 목표 점수", () => {
         expect(players[one]).toMatchObject({ perfectHands: 1, blackjacks: 0, wins: 1 });
     });
 
-    it.each(["hit", "double"])("퍼펙트 핸드에서 %s를 하면 일반 배당을 적용한다", (action) => {
+    it.each([false, true])("퍼펙트 핸드에 추가 카드를 받으면 일반 배당을 적용한다(저장된 더블 다운=%s)", (doubled) => {
         const targetScore = 20;
         const { state, round } = setup(["K", "9", "Q", "7", "-1"], { settings: { targetScore } });
         expect(publicHands(round, one, one, targetScore)[0].natural).toBe(true);
-        const record = play(state, action, ...(action === "hit" ? ["stand", "stand"] : ["stand"]));
-        expect(record[0].hands[0]).toMatchObject({ natural: false, score: 19, result: "WIN", paid: action === "double" ? 400 : 200 });
+        if (doubled) seedLegacyHands(state, one, { doubled });
+        const record = play(state, ...(doubled ? ["stand"] : ["hit", "stand", "stand"]));
+        expect(record[0].hands[0]).toMatchObject({ natural: false, score: 19, result: "WIN", paid: doubled ? 400 : 200 });
     });
 
     it("스플릿 핸드는 사용자 지정 목표를 따르며 두 장으로 달성해도 일반 배당을 받는다", () => {
         const targetScore = 20;
         const { state, round } = setup(["10", "9", "10", "8", "J", "8"], { settings: { targetScore } });
-        play(state, "split");
+        seedLegacyHands(state, one, { split: true });
         expect(publicHands(round, one, one, targetScore)).toMatchObject([{ score: 20, natural: false }, { score: 18, natural: false }]);
         expect(play(state, "stand", "stand", "stand")[0].hands).toMatchObject([{ result: "WIN", paid: 200 }, { result: "WIN", paid: 200 }]);
     });
@@ -359,7 +378,8 @@ describe("라운드 목표 점수", () => {
     it("목표가 25점인 스플릿 에이스는 각 핸드의 점수를 독립적으로 계산한다", () => {
         const targetScore = 25;
         const { state, round } = setup(["A", "10", "A", "9", "K", "4", "4"], { settings: { targetScore } });
-        play(state, "split", "hit");
+        seedLegacyHands(state, one, { split: true });
+        play(state, "hit");
         expect(publicHands(round, one, one, targetScore)).toMatchObject([{ score: 25, natural: false }, { score: 15, natural: false }]);
         expect(play(state, "stand", "stand", "stand")[0].hands).toMatchObject([{ result: "WIN" }, { result: "LOSE" }]);
     });
@@ -400,26 +420,40 @@ describe("이벤트 정산", () => {
         expect(ledger.map((row) => row.hands[0].paid)).toEqual(action === "stand" ? [100, 100] : [200, 0]);
     });
 
-    it("행운 보상은 더블 다운의 실제 베팅액과 새 카드에 적용한다", () => {
+    it("행운 보상은 저장된 더블 다운의 실제 베팅액과 카드에 적용한다", () => {
         const { state } = setup(["K", "8", "6", "7", "5"], { event: { type: "luckyNumber", luckyNumber: 5 } });
-        const [winner] = play(state, "double", "stand");
+        seedLegacyHands(state, one, { doubled: true });
+        const [winner] = play(state, "stand");
         expect(winner.hands[0]).toMatchObject({ result: "WIN", bet: 200, luckyBonus: 100, paid: 500 });
     });
 
-    it("행운 보상은 벳·레이즈·콜로 맞춘 금액에서 각 스플릿 핸드 승리에만 지급한다", () => {
+    it("행운 보상은 벳·레이즈·콜로 맞춘 금액에서 저장된 스플릿의 승리 핸드에 지급한다", () => {
         const { round, state } = setup(["7", "6", "7", "9", "9", "3"], { event: { type: "luckyNumber", luckyNumber: 7 } });
         act(state, one, "bet", 1, 150);
         act(state, two, "raise", 2, 200);
         act(state, one, "call", 3);
-        const [winner] = play(state, "split", "stand", "stand", "stand");
+        seedLegacyHands(state, one, { split: true });
+        const [winner] = play(state, "stand", "stand", "stand");
         expect(winner.hands).toMatchObject([{ result: "WIN", bet: 200, luckyBonus: 100, paid: 500 }, { result: "LOSE", bet: 200, paid: 0 }]);
         expect(winner.hands[1]).not.toHaveProperty("luckyBonus");
         expect(round.goldReward).toEqual({ playerId: one, amount: 1 });
     });
 
-    it("제한된 선택은 스플릿 핸드마다 5장을 허용하고 카드를 더 받을 수 없어도 차례를 유지한다", () => {
+    it("제한된 선택에서 다섯 장에 도달해도 카드 차례를 유지한다", () => {
+        const { state, round } = setup(["8", "5", "8", "6", "7", "2", "-1", "2"], { event: { type: "limitedChoice" } });
+        play(state, "hit", "hit", "hit");
+        expect(actionsFor(state, one)).not.toContain("hit");
+        expect(round.turn).toEqual({ id: one });
+        expect(round.hands[one]).toHaveLength(1);
+        expect(round.hands[one][0].cards).toHaveLength(5);
+        play(state, "stand", "hit");
+        expect(round.hands[two][0].cards).toHaveLength(3);
+    });
+
+    it("제한된 선택은 저장된 스플릿에서도 핸드마다 5장으로 제한한다", () => {
         const { state, round } = setup(["8", "5", "8", "6", "7", "2", "-1", "2", "3", "4"], { event: { type: "limitedChoice" } });
-        play(state, "split", "hit", "hit", "hit");
+        seedLegacyHands(state, one, { split: true });
+        play(state, "hit", "hit", "hit");
         expect(actionsFor(state, one)).not.toContain("hit");
         expect(round.turn).toEqual({ id: one, index: 0 });
         expect(round.hands[one].map((hand) => hand.cards.length)).toEqual([5, 2]);
@@ -434,10 +468,10 @@ describe("플레이어별 카드 공개", () => {
         const own = publicHands(round, one, one)[0];
         const hidden = own.cards.map(({ id }) => ({ id, isHidden: true }));
         expect(own).toMatchObject({ cards: [{ rank: "A" }, { rank: "5" }], score: 16, soft: true, natural: false });
-        expect(publicHands(round, one, two)[0]).toEqual({ cards: hidden, bet: 100, split: false, done: false });
+        expect(publicHands(round, one, two)[0]).toEqual({ cards: hidden, bet: 100, done: false });
         play(state, "hit", "hit", "stand");
         const reloaded = JSON.parse(JSON.stringify(round));
-        expect(publicHands(reloaded, one, two)[0]).toEqual({ cards: [...hidden, { id: round.hands[one][0].cards[2].id, rank: "-3", suit: "♠" }, { id: round.hands[one][0].cards[3].id, rank: "8", suit: "♠" }], bet: 100, split: false, done: true });
+        expect(publicHands(reloaded, one, two)[0]).toEqual({ cards: [...hidden, { id: round.hands[one][0].cards[2].id, rank: "-3", suit: "♠" }, { id: round.hands[one][0].cards[3].id, rank: "8", suit: "♠" }], bet: 100, done: true });
         const privateLog = publicEvents(reloaded, two).filter(({ playerId }) => playerId === one);
         expect(privateLog.filter(({ type }) => type === "CARD_DEALT").map(({ card }) => card)).toEqual(hidden);
         expect(privateLog.filter(({ type }) => type === "CARD_DRAWN").map(({ card }) => card.rank)).toEqual(["-3", "8"]);
@@ -451,7 +485,7 @@ describe("플레이어별 카드 공개", () => {
     it("스플릿으로 이동한 초기 카드는 계속 가리고 새 카드만 공개한다", () => {
         const { state, round } = setup(["8", "10", "8", "7", "3", "K"]);
         const originals = publicHands(round, one, two)[0].cards;
-        play(state, "split");
+        seedLegacyHands(state, one, { split: true });
         const handCards = publicHands(round, one, two).map(({ cards: hand }) => hand);
         expect(handCards).toEqual([[originals[0], { id: expect.any(String), rank: "3", suit: "♠" }], [originals[1], { id: expect.any(String), rank: "K", suit: "♠" }]]);
         const added = publicEvents(round, two).filter(({ type, card, playerId }) => type === "CARD_DEALT" && playerId === one && !card.isHidden);
