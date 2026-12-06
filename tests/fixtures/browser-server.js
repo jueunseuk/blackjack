@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 
 import { createHandler } from "../../server/controllers/http.js";
+import { browserAchievements } from "./achievements.js";
 import { seedLegacyHands } from "./legacy.js";
 import { memoryRepository } from "./memory.js";
 
@@ -26,10 +27,11 @@ const scenarios = {
     swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] },
     shop: { gold: { PLAYER_ONE: 26 } },
     animals: { gold: { PLAYER_ONE: 45, PLAYER_TWO: 30 } },
+    achievements: { gold: { PLAYER_ONE: 10 }, achievementDefinitions: browserAchievements },
     animalGame: {
         roundDecks: [["8", "8", "7", "8", "2", "5"]], abilities: [0, 1, 2, 4, 4, 4],
         inventories: {
-            PLAYER_ONE: { specialAbilities: {}, cosmetics: { ownedAnimals: ["RABBIT", "KITTEN"], equippedCardStyles: { SPADE: "RABBIT" } } },
+            PLAYER_ONE: { specialAbilities: {}, cosmetics: { ownedAnimals: ["PUPPY", "KITTEN"], equippedCardStyles: { SPADE: "PUPPY" } } },
             PLAYER_TWO: { specialAbilities: {}, cosmetics: { ownedAnimals: ["CHICK"], equippedCardStyles: { SPADE: "CHICK" } } }
         }
     },
@@ -43,19 +45,22 @@ const scenarios = {
 
 let offset;
 let repository;
-const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {}, initialChips = "1000" } = {}) => {
-    offset = 0;
+const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {}, initialChips = "1000",
+    startTime = Date.parse("2026-01-01T09:30:00+09:00"), achievementDefinitions } = {}) => {
+    offset = startTime - Date.now();
     repository = memoryRepository(gold, inventories);
     let roll = 0;
     let inventory = 0;
     return createHandler({
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01", INITIAL_CHIPS: initialChips },
         repository,
+        achievementDefinitions,
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
         randomAbility: () => abilities[inventory++] ?? 6,
         randomEffect: () => 0,
+        randomChipAmount: () => 3,
         deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
     });
 };

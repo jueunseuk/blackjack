@@ -1,7 +1,9 @@
 import { GAME_DEFAULTS } from "./settings.js";
 
 export const CHIP_ACCRUAL_INTERVAL = 60 * 60 * 1000;
-export const CHIPS_PER_INTERVAL = 3;
+export const MIN_FREE_CHIPS = 1;
+export const MAX_FREE_CHIPS = 5;
+export const FREE_CHIP_TIME_ZONE = "Asia/Seoul";
 export const CHIP_RESCUE_MIN = GAME_DEFAULTS.min;
 export const CHIP_RESCUE_TARGET = Math.max(100, CHIP_RESCUE_MIN);
 export const CHIPS_PER_GOLD = 100;

@@ -29,14 +29,14 @@ export const AnimalSuitArtwork = memo(({ animal, slot = "HEART", expression = "D
         </linearGradient></defs>
         <ellipse cx="54" cy="100" rx="34" ry="4" fill={shape.rim} opacity=".15" />
         <g stroke={ink} strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-            <g data-feature="motion"><Ears /></g>
+            {Ears && <g data-feature="motion"><Ears /></g>}
             <path d={shape.path} fill={`url(#${gradient})`} stroke={shape.rim} strokeWidth="2.6" />
             <path d={shape.path} fill="none" stroke={shape.light} opacity=".55" strokeWidth=".85" transform="translate(3 3) scale(.945)" />
             <Details />
             <g fill={blush} stroke="none" opacity=".76" data-feature={animal === "HAMSTER" ? "motion" : undefined}>
                 <ellipse cx="33" cy="64" rx="6.8" ry="3.5" /><ellipse cx="75" cy="64" rx="6.8" ry="3.5" />
             </g>
-            {happy || sad ? <path d={happy ? "M37 56q4-6 8 0m18 0q4-6 8 0" : "M37 54q4 5 8 0m18 0q4 5 8 0"} fill="none" strokeWidth="2.7" /> : <g fill={ink} stroke="none">
+            {happy || sad ? <path d={happy ? "M37 56q4-6 8 0m18 0q4-6 8 0" : "M37 54q4 5 8 0m18 0q4 5 8 0"} fill="none" strokeWidth="2.7" /> : <g fill={ink} stroke="none" data-feature={animal === "PUPPY" && expression === "DEFAULT" ? "blink" : undefined}>
                 <ellipse cx="41" cy="55" rx={confused ? "2" : "2.7"} ry={surprised ? "4.2" : "3.2"} />
                 <ellipse cx="67" cy={confused ? "53" : "55"} rx="2.7" ry={surprised ? "4.2" : "3.2"} />
             </g>}
@@ -51,8 +51,12 @@ export const AnimalSuitArtwork = memo(({ animal, slot = "HEART", expression = "D
 AnimalSuitArtwork.displayName = "AnimalSuitArtwork";
 
 const perk = keyframes`0%, 100% { transform: none; } 42% { transform: translateY(-2px) rotate(-4deg) scale(1.04); } 68% { transform: rotate(2deg); }`;
+const blink = keyframes`0%, 46%, 50%, 100% { transform: none; } 48% { transform: scaleY(.12); }`;
 const Artwork = styled.svg`
     display: block; width: 100%; height: auto; overflow: visible; pointer-events: none;
     [data-feature="motion"] { transform-box: fill-box; transform-origin: center; }
     &[data-animate] [data-feature="motion"] { animation: ${perk} 420ms ease-out both; }
+    @media (prefers-reduced-motion: no-preference) {
+        [data-feature="blink"] { transform-box: fill-box; transform-origin: center; animation: ${blink} 6s ease-in-out infinite; }
+    }
 `;

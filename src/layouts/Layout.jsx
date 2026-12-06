@@ -3,6 +3,7 @@ import { Club, Settings, ShoppingBag, Wifi, WifiOff } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
 
+import { AchievementToast } from "@/components/achievements/AchievementToast";
 import { APP_NAME } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { motion, Notice } from "@/styles/theme";
@@ -33,6 +34,7 @@ export const Layout = () => {
             {room?.notice && <RoomNotice role="status">{room.notice}</RoomNotice>}
             <PageContent key={pathname}><Outlet /></PageContent>
         </Main>
+        {room && <AchievementToast key={room.id} id={room.id} notices={room.achievementNotices} />}
     </>;
 };
 

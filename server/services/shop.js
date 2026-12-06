@@ -1,5 +1,7 @@
 import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
+import { SHOP_ACTIVITY_VERSION } from "../achievements/backfill.js";
+import { ensureAchievements, recordShopReceipt, recordWallet } from "../achievements/metrics.js";
 import { buyAnimal, cosmeticsFor, equipStyles, sameStyles } from "./cosmetics.js";
 import { accrueChips, balancesCanRescue, chipCreditLimit, creditChips, economyView } from "./economy.js";
 import { authenticate, demand, RoomError } from "./roomAuth.js";
@@ -7,9 +9,9 @@ import { authenticate, demand, RoomError } from "./roomAuth.js";
 const sells = (item) => item?.enabled && item.purchasable && Number.isSafeInteger(item.price) && item.price > 0;
 export const shopCatalog = () => Object.values(SPECIAL_ABILITIES).filter(sells);
 
-const walletFor = (state, id, name, { gold, inventories }, observedAt) => ({
+export const walletFor = (state, id, name, { gold, inventories }, observedAt) => ({
     id, name, gold: gold[id], chips: state.players[id].chips, specialAbilities: inventories[id].specialAbilities,
-    cosmetics: cosmeticsFor(inventories[id]), revision: state.revision, observedAt, economy: economyView(state, id)
+    cosmetics: cosmeticsFor(inventories[id]), revision: state.revision, observedAt, economy: economyView(state, id, observedAt)
 });
 
 const fieldsByKind = {
@@ -55,7 +57,7 @@ const applyRescue = (state, id) => {
     return { details: { chips, balance: player.chips } };
 };
 
-export const createShop = ({ repository, names, clock }) => {
+export const createShop = ({ repository, names, clock, randomChipAmount, achievements }) => {
     const transact = async (actor, kind, body, apply) => {
         const fields = fieldsByKind[kind];
         demand(!kind || (validId(body.requestId) && Object.keys(body).every((key) => key === "requestId" || fields.includes(key))),
@@ -66,7 +68,10 @@ export const createShop = ({ repository, names, clock }) => {
             const state = snapshot.before ? JSON.parse(snapshot.before) : { seats: {} };
             const id = authenticate(state, actor);
             const now = clock();
-            const accrued = accrueChips(state, now, id);
+            const opened = !state.achievements;
+            const ledger = ensureAchievements(state, now);
+            if (opened) recordWallet(state, snapshot.gold);
+            const accrued = accrueChips(state, now, id, randomChipAmount);
             let receipt = snapshot.receipt;
             let transaction;
             let inventories;
@@ -78,7 +83,9 @@ export const createShop = ({ repository, names, clock }) => {
                         kind === "purchase" && (receipt.kind ?? "purchase") === "purchase" ? "PURCHASE_CONFLICT" : "TRANSACTION_CONFLICT", "이미 다른 거래에 사용한 요청입니다.");
                 } else if (kind) {
                     const { gold, inventory, details } = apply(state, id, snapshot, body);
-                    receipt = { kind, ...details, requestId: lookup.requestId, time: now };
+                    receipt = { kind, ...details, requestId: lookup.requestId, time: now, activityVersion: SHOP_ACTIVITY_VERSION };
+                    recordShopReceipt(ledger.live.players[id], receipt);
+                    ledger.revision++;
                     transaction = { id, gold, receipt };
                     inventories = inventory ? [{ id, inventory }] : [];
                 }
@@ -87,10 +94,12 @@ export const createShop = ({ repository, names, clock }) => {
                 failure = error;
             }
 
-            if (accrued || transaction) {
+            if (opened || accrued || transaction) {
+                if (transaction?.gold !== undefined) snapshot.gold[id] = transaction.gold;
+                recordWallet(state, snapshot.gold);
+                achievements?.observe(state, snapshot, now, transaction ? ["shop", "wallet"] : ["wallet"]);
                 state.revision = (state.revision ?? 0) + 1;
                 if (!await repository.commit(snapshot.before, JSON.stringify(state), [], null, { inventories, transaction })) continue;
-                if (transaction?.gold !== undefined) snapshot.gold[id] = transaction.gold;
             }
             if (failure) throw failure;
             const wallet = walletFor(state, id, names[id], snapshot, now);

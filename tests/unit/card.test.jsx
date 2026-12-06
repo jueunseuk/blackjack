@@ -21,7 +21,7 @@ it("상품과 SVG 등록 정보가 일치하고 30장 전체의 문양·랭크�
     expect(animals).toHaveLength(6);
     expect(Object.keys(animalArtwork)).toEqual(animals.map(({ id }) => id));
     expect(animals.every(({ price, supportedStyles, permanent }) =>
-        price === 15 && permanent && supportedStyles.join() === STYLE_SLOTS.join())).toBe(true);
+        price === 1 && permanent && supportedStyles.join() === STYLE_SLOTS.join())).toBe(true);
     const { container } = render(animals.flatMap(({ id }) => Object.values(CARD_STYLE_SLOTS).map(({ suit, rank }) =>
         <PlayingCard key={`${id}:${rank}`} card={{ rank, suit }} animal={id} />)));
     expect(screen.getAllByRole("img")).toHaveLength(30);

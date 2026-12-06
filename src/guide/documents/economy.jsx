@@ -1,13 +1,14 @@
 import { Link } from "react-router-dom";
 
+import { ACHIEVEMENT_CATEGORIES } from "../../../shared/achievements.js";
 import { SPECIAL_ABILITIES } from "../../../shared/abilities.js";
 import { ANIMALS, animalCollection, CARD_STYLE_SLOTS } from "../../../shared/cosmetics.js";
-import { CHIP_ACCRUAL_INTERVAL, CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, CHIPS_PER_INTERVAL, CHIPS_PER_GOLD, EXCHANGE_TIERS, exchangeQuote, GOLD_EXCHANGE_PRESETS } from "../../../shared/economy.js";
+import { CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, CHIPS_PER_GOLD, EXCHANGE_TIERS, exchangeQuote, GOLD_EXCHANGE_PRESETS, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../../shared/economy.js";
 import { formatChips, GOLD_HELP } from "@/constants/app";
 import { GuideNote, GuideTable, Section } from "@/guide/GuideContent";
 import { Button } from "@/styles/theme";
 
-const accrualHelp = `${CHIP_ACCRUAL_INTERVAL / 3_600_000}시간마다 ${CHIPS_PER_INTERVAL}칩이 자동으로 들어옵니다. 미접속 시간도 포함되며 홈과 상점에서 다음 지급까지 남은 시간을 확인할 수 있습니다.`;
+const accrualHelp = `한국 시간(KST) 매 정각에 ${MIN_FREE_CHIPS}~${MAX_FREE_CHIPS}칩이 같은 확률로 자동 적립됩니다. 보유량과 무관하게 지급되며 미접속 중 정각 지급분은 다음 접속에서 합산합니다. 홈과 상점에서 다음 지급 시각과 최근 지급량을 확인할 수 있습니다.`;
 const rescueHelp = `대기실이나 라운드가 완전히 정산된 뒤, 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 ${CHIP_RESCUE_TARGET}칩까지 채울 수 있습니다. 구제 기준은 방의 최소 베팅 설정과 무관합니다.`;
 
 export const Chips = () => <>
@@ -65,6 +66,19 @@ export const Inventory = () => <>
         <p>저장한 디자인은 다음 라운드부터 적용되며 상대방에게는 공개 카드에 표시됩니다. 전체 초기화 뒤에도 소장한 동물과 장착 설정을 보존합니다.</p>
     </Section>
     <div><Button as={Link} to="/shop/inventory">내 보관함 열기</Button></div>
+</>;
+
+export const AchievementsGuide = () => <>
+    <p>홈의 업적에서 달성 조건, 진행도와 보상 칩을 확인할 수 있습니다. 세부 업적 목록은 준비 중입니다.</p>
+    <Section title="개인 업적과 함께 업적">
+        <p>개인 업적은 각 플레이어의 활동을 집계합니다. 함께 업적은 두 사람의 공동 기록이나 각자의 기여도를 집계합니다.</p>
+        <p>카테고리와 상태로 업적을 찾을 수 있습니다. 분류는 {Object.values(ACHIEVEMENT_CATEGORIES).join("·")}입니다.</p>
+    </Section>
+    <Section title="칩 보상 받기">
+        <p>조건을 달성하면 업적 카드에서 보상 받기를 선택합니다. 업적마다 한 번 받을 수 있으며, 함께 업적은 두 사람 모두 각자의 칩 보상을 직접 받습니다.</p>
+    </Section>
+    <GuideNote>기존 플레이와 거래에서 확인 가능한 실적은 소급 반영됩니다. 전체 초기화 후에도 업적 진행도와 달성 상태, 미수령 보상과 수령 기록은 유지됩니다.</GuideNote>
+    <div><Button as={Link} to="/achievements">업적 열기</Button></div>
 </>;
 
 export const Faq = () => <Section title="플레이 중 자주 묻는 질문">

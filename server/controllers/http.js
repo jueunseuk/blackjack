@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { isChipAmount } from "../../shared/settings.js";
+import { ACHIEVEMENT_DEFINITIONS, compileAchievements } from "../achievements/registry.js";
+import { createAchievements } from "../achievements/service.js";
 import { IDS } from "../game/engine.js";
 import { redisRepository } from "../repositories/redis.js";
 import { createRoom } from "../services/room.js";
@@ -64,8 +66,11 @@ const readBody = async (req) => {
     }
 };
 
-export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect } = {}) => {
+export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
+    randomChipAmount, achievementDefinitions = ACHIEVEMENT_DEFINITIONS } = {}) => {
+    const definitions = compileAchievements(achievementDefinitions);
     let storage = repository;
+    let achievements;
     const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
     return async (req, res) => {
         const send = (status, payload) => {
@@ -104,7 +109,9 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 if (await storage.limit(hash(`reset:${id}`).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "암호 확인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
                 if (!equals(password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
             })();
-            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, authorizeReset });
+            achievements ??= createAchievements({ repository: storage, names, clock, definitions, randomChipAmount });
+            const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
+                randomChipAmount, authorizeReset, achievements });
             let data;
             if (route === "POST auth/join") {
                 const body = await readBody(req);
@@ -125,8 +132,12 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 data = await room.read(actor, true);
             } else if (route === "GET settings") {
                 data = await room.settings(actor);
+            } else if (route === "GET achievements") {
+                data = await achievements.list(actor);
+            } else if (route === "POST achievements/claim") {
+                data = await achievements.claim(actor, await readBody(req));
             } else if (Object.hasOwn(SHOP, route)) {
-                const shop = createShop({ repository: storage, names, clock });
+                const shop = createShop({ repository: storage, names, clock, randomChipAmount, achievements });
                 data = await shop[SHOP[route]](actor, req.method === "POST" ? await readBody(req) : undefined);
             } else if (route === "GET statistics/history") {
                 const offset = Number(url.searchParams.get("offset") ?? 0);

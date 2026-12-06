@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import styled from "styled-components";
 
 import { ABILITY_REWORK_VERSION, abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
-import { CHIP_RESCUE_MIN, CHIPS_PER_INTERVAL } from "../../../shared/economy.js";
+import { CHIP_RESCUE_MIN, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
 import { ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
 import { breakpoint, Button, motion } from "@/styles/theme";
@@ -39,7 +39,7 @@ const glossary = (settings, round) => {
         ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 특수 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
         ...(round.rulesVersion >= ABILITY_REWORK_VERSION ? [["안전 발동", "무효화와 강탈은 대상으로 예약한 뒤 정상 정산에서 판정합니다. 조건을 충족하지 못하면 보관함으로 돌려줍니다. 폴드나 취소 시 소모는 유지됩니다."]] : []),
         ["골드 코인", GOLD_HELP],
-        ["칩 충전", `무료 칩은 접속과 무관하게 한 시간에 ${CHIPS_PER_INTERVAL}칩 적립됩니다. 골드를 교환할 수 있고, 라운드 정산 뒤 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 파산 구제를 신청할 수 있습니다.`],
+        ["칩 충전", `한국 시간 매 정각에 무료 칩 ${MIN_FREE_CHIPS}~${MAX_FREE_CHIPS}개를 자동으로 적립합니다. 미접속 중 지급분도 쌓입니다. 골드를 교환할 수 있고, 라운드 정산 뒤 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 파산 구제를 신청할 수 있습니다.`],
         ["비공개 카드", "처음 받은 두 장과 전체 점수는 본인만 볼 수 있어요. 히트로 받은 카드는 두 사람에게 보여요. 정산할 때 처음 두 장과 최종 점수를 공개합니다."],
         ["초기 베팅", `두 사람은 ${formatChips(settings.min)}~${formatChips(settings.max)}칩 사이의 같은 금액에 합의합니다. 상대 제안을 수락하거나 더 높은 금액을 제안하세요. 수락하면 양쪽 잔액에서 차감하고 카드를 나눕니다.`],
         ["마이너스 카드", `-1, -2, -3 카드는 각각 덱당 ${NEGATIVE_CARD_RANGE.min}~${NEGATIVE_CARD_RANGE.max}장으로 설정할 수 있어요. 이번 게임의 한 덱은 마이너스 카드 ${negative}장을 포함해 총 ${total}장이에요. 목표를 넘은 상태에서도 히트를 선택할 수 있습니다.`],

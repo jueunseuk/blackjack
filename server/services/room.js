@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { BLACKJACK_TARGET } from "../../shared/settings.js";
+import { beforeRoundAction, collectRoundEvents, ensureAchievements, recordGameEnd, recordRoundStart, recordSettlement, recordWallet } from "../achievements/metrics.js";
 import { abilityView, chooseCard, dealAbilities, hasOwnedSpecial, useAbility } from "../game/abilities.js";
 import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet, wagerCapacity } from "../game/betting.js";
 import { act, actionsFor, COMMON_BET_RULES_VERSION, deal, DEFAULTS, FIXED_TARGET_RULES_VERSION, IDS, isAmount, isSupportedAction, LEGACY_RULES_VERSION, newRound, normalizeSettings, publicHands, refundBets, RULES_VERSION, validSettings } from "../game/engine.js";
@@ -37,6 +38,7 @@ const gameSettings = (settings, rulesVersion) => rulesVersion >= STRATEGY_RULES_
 
 const endGame = (state, now, reason, endedBy) => {
     const { id, settings, startedAt, round } = state.game;
+    recordGameEnd(state, now);
     refundBets(state);
     state.lastGame = { id, roundId: round.id, settings: gameSettings(settings, round.rulesVersion), startedAt, endedAt: now, reason, endedBy, players: IDS, rulesVersion: round.rulesVersion ?? LEGACY_RULES_VERSION };
     state.game = null;
@@ -86,7 +88,7 @@ const reconcile = (state, now) => {
 const effectCards = (cards, event) => Object.fromEntries(Object.entries(cards).map(([owner, card]) => [owner, publicCard(card, false, event)]));
 const roundCardStyles = (inventories) => Object.fromEntries(IDS.map((id) => [id, cosmeticsFor(inventories[id]).equippedCardStyles]));
 
-const view = (state, id, names, now, gold, inventories) => {
+const view = (state, id, names, now, gold, inventories, achievements) => {
     const { game } = state;
     const round = game?.round;
     const targetScore = game ? roundTarget(game) : null;
@@ -96,7 +98,8 @@ const view = (state, id, names, now, gold, inventories) => {
         : state.notice;
     return {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
-        specialAbilities: inventories[id].specialAbilities, cosmetics: cosmeticsFor(inventories[id]), economy: economyView(state, id),
+        achievementNotices: achievements?.notices(state, id, now) ?? [],
+        specialAbilities: inventories[id].specialAbilities, cosmetics: cosmeticsFor(inventories[id]), economy: economyView(state, id, now),
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
         players: IDS.map((key) => {
             const { chips, peak, registeredAt, lastPlayedAt, games = 0, rounds, hands, wins, losses, pushes, blackjacks, perfectHands = 0, busts, foldWins = 0, foldLosses = 0, wagered, profit, refills, refillChips,
@@ -238,7 +241,7 @@ const execute = (state, id, cmd, body, now, { deckFactory, randomStarter, random
     return [];
 };
 
-export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, authorizeReset }) => {
+export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, randomChipAmount, authorizeReset, achievements }) => {
     const dependencies = { deckFactory, randomStarter, randomRound, randomAbility, randomEffect };
     const transact = async (operation, project = view, actor) => {
         for (let attempt = 0; attempt < 12; attempt++) {
@@ -246,18 +249,24 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             const now = clock();
             let state = before ? JSON.parse(before) : initial(initialChips, now);
             if (![1, 2, 3, 4, 5, 6, SCHEMA].includes(state.schema)) throw new Error("SCHEMA");
+            const metricVersion = state.achievements?.revision;
             const migrated = migrate(state, now);
             if (reconcile(state, now) || migrated) {
                 state.version++;
                 state.updatedAt = now;
                 if (migrated) state.lanes.barrier = state.version;
             }
-            if (actor?.sid && state.seats[actor.id]?.sid === actor.sid) accrueChips(state, now, actor.id);
+            const authorized = actor?.sid && state.seats[actor.id]?.sid === actor.sid;
+            let accrued = false;
+            if (authorized) {
+                ensureAchievements(state, now, !before);
+                accrued = accrueChips(state, now, actor.id, randomChipAmount);
+            }
             const checkpoint = structuredClone(state);
             let outcome;
             let failure;
             try {
-                outcome = await operation(state, now, inventories);
+                outcome = await operation(state, now, inventories, !before);
             } catch (error) {
                 if (!(error instanceof RoomError) && !(error instanceof RangeError && error.message === "DECK_EMPTY")) throw error;
                 failure = error instanceof RoomError ? error : new RoomError("DECK_EMPTY", "카드를 더 뽑을 수 없습니다. 다시 시도해 주세요.", 503);
@@ -266,34 +275,41 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             if (outcome?.history?.length && state.game.round.number === 1) {
                 for (const id of IDS) state.players[id].games = (state.players[id].games ?? 0) + 1;
             }
+            if (outcome?.history?.length) recordSettlement(state, outcome.history);
             const entries = (outcome?.history ?? []).map((record) => {
                 const cardStyles = state.game.round.cardStyles?.[record.playerId];
                 return { generation: state.historyGeneration, index: state.historyCount++, record: cardStyles ? { ...record, cardStyles } : record };
             });
             const reward = entries.length && state.game.round.goldReward ? { ...state.game.round.goldReward, roundId: state.game.round.id } : null;
+            const metricsChanged = metricVersion !== state.achievements?.revision;
+            if (outcome?.id && (metricsChanged || accrued || outcome.accrued || outcome.walletAction)) {
+                if (reward) gold[reward.playerId] += reward.amount;
+                recordWallet(state, gold);
+                const domains = metricVersion === undefined ? undefined : metricsChanged ? ["game", "wallet"] : ["wallet"];
+                achievements?.observe(state, { gold, inventories }, now, domains);
+            }
             if (JSON.stringify(state) !== before) {
                 state.revision = (state.revision ?? 0) + 1;
                 if (!await repository.commit(before, JSON.stringify(state), entries, reward, outcome?.assets)) continue;
-                if (reward) gold[reward.playerId] += reward.amount;
             }
             if (failure) throw failure;
-            return project(state, outcome.id, names, now, gold, inventories);
+            return project(state, outcome.id, names, now, gold, inventories, achievements);
         }
         throw new RoomError("RETRY", "요청이 많습니다. 잠시 후 다시 시도해 주세요.", 503);
     };
 
     return {
-        join: (actor) => transact((state, now) => {
+        join: (actor) => transact((state, now, _inventories, fresh) => {
             const { id, sid } = actor;
             demand(!connected(state, id, now) || state.seats[id].sid === sid, "PROFILE_BUSY", "이미 사용 중인 프로필입니다.");
+            ensureAchievements(state, now, fresh);
             if (state.seats[id]?.sid !== sid || !connected(state, id, now)) {
-                state.seats[id] = { sid, seen: now };
+                state.seats[id] = { sid, seen: now, joinedAt: now };
                 state.host ??= id;
                 state.version++;
                 state.updatedAt = now;
             }
-            accrueChips(state, now, id);
-            return { id };
+            return { id, accrued: accrueChips(state, now, id, randomChipAmount) };
         }),
         read: (actor, heartbeat = false) => transact((state, now) => {
             const id = authenticate(state, actor);
@@ -354,7 +370,13 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                     demand(authorizeReset, "FORBIDDEN", "입장 암호를 확인할 수 없습니다.", 403);
                     await authorizeReset(id, body.password);
                 }
+                const round = state.game?.round;
+                const tracked = round && ["propose", "accept", "cancel", "action", "ability", "choose"].includes(cmd);
+                const target = tracked ? roundTarget(state.game) : undefined;
+                const facts = tracked && beforeRoundAction(round, target, cmd === "ability" || cmd === "choose" || body.action === "hit");
                 const history = execute(state, id, cmd, body, now, dependencies, prepare, inventories);
+                if (tracked) collectRoundEvents(round, facts, target);
+                if (state.game?.round && state.game.round !== round) recordRoundStart(state, cmd === "start", roundTarget(state.game));
                 const changedInventories = new Set();
                 if (cmd === "ability" && body.specialId !== undefined) changedInventories.add(id);
                 if (history.length) for (const effect of game.round.safeResults ?? []) {
@@ -374,7 +396,9 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                 for (const [key, version] of Object.entries(state.receipts)) {
                     if (version < state.version - 128) delete state.receipts[key];
                 }
-                return { id, history, assets };
+                const walletAction = cmd === "accept" || (cmd === "action" && ["bet", "call", "raise"].includes(body.action)) ||
+                    (cmd === "ability" && body.specialId !== undefined);
+                return { id, history, assets, walletAction };
             }, view, actor);
         },
         history: async (actor, offset) => {
