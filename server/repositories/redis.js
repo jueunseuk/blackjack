@@ -37,11 +37,18 @@ if not state or (cjson.decode(state).historyGeneration or 0) ~= tonumber(ARGV[1]
 if #ARGV == 1 then return {} end
 return redis.call("HMGET", KEYS[1], unpack(ARGV, 2))
 `;
+const LEGACY_RECEIPT_KEYS = `
+local page = redis.call("HSCAN", KEYS[1], ARGV[1], "MATCH", "shop:receipt:*", "COUNT", ARGV[2])
+local keys = {}
+for i = 1, #page[2], 2 do keys[#keys + 1] = page[2][i] end
+return { page[1], keys }
+`;
 
 const historyField = (generation, index) => generation === 0 ? `history:${index}` : `history:${generation}:${index}`;
 const balanceField = (id) => `gold:balance:${id}`;
 const inventoryField = (id) => `inventory:${id}`;
 const receiptField = ({ id, requestId }) => `shop:receipt:${id}:${requestId}`;
+const creditedReceiptField = (key) => `achievement:credited:${key}`;
 const balanceFields = IDS.map(balanceField);
 const inventoryFields = IDS.map(inventoryField);
 const balances = (raw) => Object.fromEntries(IDS.map((id, index) => {
@@ -70,8 +77,9 @@ export const redisRepository = (env) => {
             return { before, gold: balances(fields), inventories: inventories(fields.slice(IDS.length, IDS.length * 2)), receipt };
         },
         readGold: async () => balances(await readFields(...balanceFields)),
-        commit: async (before, after, entries, reward, { inventories: updates = [], transaction } = {}) => {
+        commit: async (before, after, entries, reward, { inventories: updates = [], transaction, creditedReceipts = [] } = {}) => {
             const fields = ["state", after, ...entries.flatMap(({ generation, index, record }) => [historyField(generation, index), JSON.stringify(record)])];
+            for (const receipt of creditedReceipts) fields.push(creditedReceiptField(receipt), "1");
             let transactionReceipt = "";
             for (const { id, inventory } of updates) fields.push(inventoryField(id), JSON.stringify(inventory));
             if (transaction) {
@@ -94,6 +102,20 @@ export const redisRepository = (env) => {
                 if (typeof record !== "string") throw new Error("HISTORY_MISSING");
                 return JSON.parse(record);
             });
+        },
+        achievementHistory: async (generation, start, length) => {
+            const fields = Array.from({ length }, (_, offset) => historyField(generation, start + offset));
+            return (await readFields(...fields)).map((record) => JSON.parse(record ?? "null"));
+        },
+        achievementReceiptPage: async (cursor, count) => {
+            const [next, keys] = await redis.eval(LEGACY_RECEIPT_KEYS, [key], [cursor, count]);
+            return { cursor: String(next), keys };
+        },
+        uncreditedAchievementReceipts: async (keys) => {
+            const values = await readFields(...keys.flatMap((field) => [field, creditedReceiptField(field)]));
+            return keys.flatMap((field, index) => values[index * 2 + 1] ? [] : [{
+                key: field, id: field.split(":")[2], receipt: JSON.parse(values[index * 2] ?? "null")
+            }]);
         },
         limit: async (id) => Number(await redis.eval(LIMIT, [`${prefix}:limit:${id}`], []))
     };

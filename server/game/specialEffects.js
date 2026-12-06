@@ -1,6 +1,6 @@
 import { ABILITY_REWORK_VERSION, PRECISION_VALUES } from "../../shared/abilities.js";
 import { appendCard, discardCard, publicCards } from "./abilityEffects.js";
-import { BUST_STRENGTH, handStrength, hasCardRoom } from "./roundRules.js";
+import { BUST_STRENGTH, handStrength, hasCardRoom, scoreHand } from "./roundRules.js";
 
 const nullifyCards = (hand) => publicCards(hand).filter((card) => !card.nullified);
 const stealCards = (round, own, other) => other.cards.length > 2 && hasCardRoom(round, own)
@@ -95,7 +95,11 @@ export const resolveSafeEffects = (round, targetScore, folded) => {
         round.hands[playerId][0] = { ...preview.own, bust: ownAfter === BUST_STRENGTH };
         round.hands[targetId][0] = { ...preview.other, bust: otherAfter === BUST_STRENGTH };
         if (type === "nullify") (round.nullified ??= {})[playerId] = preview.card;
-        return { ...effect, status: "applied", card: preview.card };
+        const total = (hand) => scoreHand(hand, targetScore, round.event).total;
+        return { ...effect, status: "applied", card: preview.card, scores: [
+            { playerId, before: total(own), after: total(preview.own) },
+            { playerId: targetId, before: total(other), after: total(preview.other) }
+        ] };
     });
     delete round.safeEffects;
 };

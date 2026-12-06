@@ -374,12 +374,14 @@ const simulateFold = async (bet, alwaysA) => {
 };
 
 it("시간 적립·대량 교환과 20라운드 반복 폴드의 장부를 검증한다", async () => {
-    const player = { chips: 1000, peak: 1000, lastChipAccrualAt: 1000 };
+    const player = { chips: 1000, peak: 1000 };
     const state = { players: { [IDS[0]]: player } };
-    accrueChips(state, 24 * CHIP_ACCRUAL_INTERVAL + 1000);
+    const settle = (hours) => accrueChips(state, hours * CHIP_ACCRUAL_INTERVAL + 1000, IDS[0], (_id, slot) => [1, 5, 2, 4, 3, 3][(slot - 1) % 6]);
+    settle(0);
+    settle(24);
     expect(player.freeChipsReceived).toBe(72);
     const daily = player.freeChipsReceived;
-    accrueChips(state, 30 * 24 * CHIP_ACCRUAL_INTERVAL + 1000);
+    settle(30 * 24);
     expect(player.freeChipsReceived).toBe(2160);
     const bonusAt100 = exchangeQuote(100).chips - 100 * exchangeQuote(1).chips;
     expect(bonusAt100).toBe(2000);

@@ -1,5 +1,5 @@
 import { CardScores, Gameplay, GettingStarted, Introduction, Results } from "@/guide/documents/basics";
-import { Chips, Faq, Gold, Inventory, Shop } from "@/guide/documents/economy";
+import { AchievementsGuide, Chips, Faq, Gold, Inventory, Shop } from "@/guide/documents/economy";
 import { Abilities, BettingRules, Events, Payout, Specials } from "@/guide/documents/strategy";
 
 const article = (id, title, Body, related) => ({ id, title, Body, related });
@@ -31,7 +31,10 @@ export const guideGroups = [
         article("shop", "상점 이용 안내", Shop, ["gold", "inventory"]),
         article("inventory", "내 보관함", Inventory, ["shop", "special-abilities"])
     ] },
-    { group: "기타", entries: [article("faq", "자주 묻는 질문", Faq, ["gameplay", "shop"])] }
+    { group: "기타", entries: [
+        article("achievements", "업적 이용 방법", AchievementsGuide, ["chips", "gameplay"]),
+        article("faq", "자주 묻는 질문", Faq, ["gameplay", "shop"])
+    ] }
 ];
 
 export const guideDocuments = guideGroups.flatMap(({ group, entries }) => entries.map((document) => ({

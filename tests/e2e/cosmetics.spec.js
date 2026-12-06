@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { DEFAULT_CARD_STYLES } from "../../shared/cosmetics.js";
+import { ANIMALS, DEFAULT_CARD_STYLES } from "../../shared/cosmetics.js";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const join = async (page, id) => {
@@ -13,7 +13,7 @@ const shopNav = (page) => page.getByRole("navigation", { name: "상점 카테고
 const buy = async (page, name) => {
     await button(page, `${name} 구매`).click();
     const dialog = page.getByRole("dialog", { name: `${name} 구매` });
-    await expect(dialog).toContainText("15 골드");
+    await expect(dialog).toContainText(`${Object.values(ANIMALS).find((animal) => animal.name === name).price} 골드`);
     await expect(dialog).toContainText("다섯 문양");
     await expect(dialog.getByRole("img")).toHaveCount(5);
     await button(dialog, "구매 확정").click();
@@ -24,20 +24,26 @@ test("동물 수집과 문양별 편집·저장·복원을 키보드와 여러 �
     await request.post("/__browser/reset?scenario=animals");
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto("/shop/cosmetics");
-    await expect(button(page, "아기 토끼 구매")).toBeDisabled();
-    await button(page, "아기 토끼 미리보기").click();
-    const details = page.getByRole("dialog", { name: "아기 토끼 카드 미리보기" });
+    await expect(button(page, "강아지 구매")).toBeDisabled();
+    await button(page, "강아지 미리보기").click();
+    const details = page.getByRole("dialog", { name: "강아지 카드 미리보기" });
     await expect(details.locator("svg[data-style-slot]")).toHaveCount(5);
+    expect(await details.locator("svg[data-animal=PUPPY]").evaluateAll((cards) => cards.length === 5 && cards.every((card) => {
+        const patches = [...card.querySelectorAll('path[fill="#f3cc78"]')];
+        return patches.length === 2 && patches.every((patch) =>
+            patch.isPointInFill(new DOMPoint(41, 55)) && patch.isPointInFill(new DOMPoint(16, 43)) &&
+            !patch.isPointInFill(new DOMPoint(54, 55))) && patches[0].getCTM().a * patches[1].getCTM().a < 0;
+    }))).toBe(true);
     await button(details, "기쁨").focus();
     await page.keyboard.press("Enter");
     await expect(details.locator("[data-expression=HAPPY]")).toHaveCount(5);
     await page.keyboard.press("Escape");
     await expect(details).toBeHidden();
-    await expect(button(page, "아기 토끼 미리보기")).toBeFocused();
+    await expect(button(page, "강아지 미리보기")).toBeFocused();
     await page.getByRole("link", { name: "입장 후 구매" }).click();
     await join(page, "PLAYER_ONE");
     await expect(page).toHaveURL(/shop\/cosmetics/);
-    await buy(page, "아기 토끼");
+    await buy(page, "강아지");
     await buy(page, "아기 고양이");
     await expect(page.getByRole("progressbar")).toHaveAttribute("value", "2");
     await expect(page.getByText("수집 현황 2 / 6")).toBeVisible();
@@ -49,8 +55,8 @@ test("동물 수집과 문양별 편집·저장·복원을 키보드와 여러 �
     await page.getByRole("link", { name: "내 보관함에서 장착" }).click();
     const slots = page.getByRole("group", { name: "장착 문양" });
     const preview = page.getByRole("region", { name: "내 카드 미리보기" });
-    await button(page.getByRole("group", { name: "하트 스타일" }), "아기 토끼").click();
-    await expect(preview.locator("[data-style-slot=HEART][data-animal=RABBIT]")).toHaveCount(1);
+    await button(page.getByRole("group", { name: "하트 스타일" }), "강아지").click();
+    await expect(preview.locator("[data-style-slot=HEART][data-animal=PUPPY]")).toHaveCount(1);
     await slots.getByRole("button", { name: /^클로버/ }).click();
     await button(page.getByRole("group", { name: "클로버 스타일" }), "아기 고양이").click();
     await expect(preview.locator("[data-style-slot=CLUB][data-animal=KITTEN]")).toHaveCount(1);
@@ -61,7 +67,7 @@ test("동물 수집과 문양별 편집·저장·복원을 키보드와 여러 �
     await expect(preview.locator("svg[data-animal]")).toHaveCount(2);
     await button(page, "카드 스타일 저장").click();
     await expect(page.getByRole("status").filter({ hasText: "카드 스타일을 저장했습니다." })).toBeVisible();
-    expect((await wallet(page)).cosmetics.equippedCardStyles).toMatchObject({ HEART: "RABBIT", CLUB: "KITTEN" });
+    expect((await wallet(page)).cosmetics.equippedCardStyles).toMatchObject({ HEART: "PUPPY", CLUB: "KITTEN" });
     await button(page, "기본 스타일 복원").click();
     await expect(preview.locator("svg[data-animal]")).toHaveCount(0);
     await button(page, "변경 사항 취소").click();
@@ -69,7 +75,7 @@ test("동물 수집과 문양별 편집·저장·복원을 키보드와 여러 �
     await button(page, "기본 스타일 복원").click();
     await button(page, "카드 스타일 저장").click();
     await expect(page.getByRole("status").filter({ hasText: "카드 스타일을 저장했습니다." })).toBeVisible();
-    expect(await wallet(page)).toMatchObject({ gold: 15, cosmetics: { ownedAnimals: ["RABBIT", "KITTEN"], equippedCardStyles: { HEART: "DEFAULT", CLUB: "DEFAULT" } } });
+    expect(await wallet(page)).toMatchObject({ gold: 45 - ANIMALS.PUPPY.price - ANIMALS.KITTEN.price, cosmetics: { ownedAnimals: ["PUPPY", "KITTEN"], equippedCardStyles: { HEART: "DEFAULT", CLUB: "DEFAULT" } } });
 });
 
 test("동물 구매 응답이 유실되면 저장한 영수증을 조회해 한 번만 결제한다", async ({ page, request }) => {
@@ -88,7 +94,7 @@ test("동물 구매 응답이 유실되면 저장한 영수증을 조회해 한 
     await button(page, "구매 결과 확인").click();
     await button(page, "결과 확인").click();
     await expect(page.getByText("아기 수달 구매 완료", { exact: true })).toBeVisible();
-    expect(await wallet(page)).toMatchObject({ gold: 30, cosmetics: { ownedAnimals: ["OTTER"] } });
+    expect(await wallet(page)).toMatchObject({ gold: 45 - ANIMALS.OTTER.price, cosmetics: { ownedAnimals: ["OTTER"] } });
 });
 
 test("전체 30개 디자인이 작은 카드에서 잘리지 않고 밝고 어두운 문양을 읽을 수 있다", async ({ page }) => {
@@ -128,11 +134,11 @@ test("공개 카드는 양쪽에 보이고 교환 후 소유자 디자인으로 
         await button(a, "+100").click();
         await button(a, "베팅 제안").click();
         await button(b, "수락 · 100칩").click();
-        await expect(own(a).locator("svg[data-animal=RABBIT]")).toHaveCount(2);
+        await expect(own(a).locator("svg[data-animal=PUPPY]")).toHaveCount(2);
         await expect(opponent(b).getByRole("img", { name: "비공개 카드" })).toHaveCount(2);
         await expect(opponent(b).locator("svg[data-animal]")).toHaveCount(0);
         await button(a, "히트").click();
-        await expect(opponent(b).locator("svg[data-animal=RABBIT]")).toHaveCount(1);
+        await expect(opponent(b).locator("svg[data-animal=PUPPY]")).toHaveCount(1);
         const two = (await game(a)).round.hands.PLAYER_ONE[0].cards.at(-1).id;
         const response = await a.request.post("/api/shop/equip", {
             headers: { Origin: new URL(a.url()).origin, "X-Blackjack-Request": "1" },
@@ -140,7 +146,7 @@ test("공개 카드는 양쪽에 보이고 교환 후 소유자 디자인으로 
         });
         expect(response.ok()).toBe(true);
         await a.reload();
-        await expect(own(a).locator("svg[data-animal=RABBIT]")).toHaveCount(3);
+        await expect(own(a).locator("svg[data-animal=PUPPY]")).toHaveCount(3);
         await button(a, "스탠드").click();
         await button(b, "히트").click();
         await expect(own(b).locator("svg[data-expression=HAPPY]")).toHaveCount(3);
@@ -148,14 +154,14 @@ test("공개 카드는 양쪽에 보이고 교환 후 소유자 디자인으로 
         await button(b, "교환 ×3").click();
         await button(b, "능력 사용").click();
         await expect(opponent(a).locator(`[data-table-card="${two}"] svg[data-animal=CHICK]`)).toBeVisible();
-        await expect(own(a).locator("svg[data-animal=RABBIT]")).toHaveCount(3);
+        await expect(own(a).locator("svg[data-animal=PUPPY]")).toHaveCount(3);
         await button(b, "스탠드").click();
         await expect(own(a).locator("svg[data-expression=HAPPY]")).toHaveCount(3);
         await expect(opponent(a).locator("svg[data-expression=SAD]")).toHaveCount(3);
         await a.getByRole("link", { name: "전적", exact: true }).click();
         const record = a.locator("article").filter({ hasText: "Player 1" });
         await record.getByText("당시 카드 디자인").click();
-        await expect(record.locator("svg[data-animal=RABBIT]")).toHaveCount(3);
+        await expect(record.locator("svg[data-animal=PUPPY]")).toHaveCount(3);
         await a.goBack();
         await button(a, "다음 라운드").click();
         await button(b, "다음 라운드").click();

@@ -19,6 +19,8 @@
 | POST | room/leave, auth/logout | 인증 세션 종료 |
 | POST | player/refill | 이전 충전 경로. 인증 후 410 반환 |
 | GET | statistics/history | `offset`부터 최대 20개 기록 |
+| GET | achievements | 인증된 업적 목록과 본인 기준 요약. 필요 시 과거 기록의 다음 묶음을 반영 |
+| POST | achievements/claim | 업적 `id`, UUID `requestId` |
 | GET | settings | 서비스 설정 조회 |
 | PATCH | settings/chips | 이전 직접 수정 경로. 인증 후 410 반환 |
 | POST | settings/reset/statistics | 입장 암호 `password` |
@@ -70,11 +72,11 @@ Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받�
 
 `GET /api/settings`는 `{version, revision, initialChips, canModify, roundId, players}`를 반환합니다. 각 플레이어에는 `id`, `name`, `chips`, 읽기 전용 `gold`가 있습니다. 인증된 두 프로필 모두 사용할 수 있고, 변경 명령은 일반 방 스냅샷을 반환합니다. 전적의 `goldEarned`는 현재 기록 세대에 쌓은 골드 수치입니다.
 
-진행 중인 게임이 있으면 전적 초기화를 막습니다. 확인 시점의 버전과 현재 버전이 다르면 `STALE_STATE`를 반환합니다. 기록 초기화와 전체 초기화는 암호 재검증이 필요하며 같은 요청 ID의 재전송을 중복 실행하지 않습니다. 전체 초기화는 게임방 설정도 기본값으로 복원하고 준비 상태를 해제합니다. 보유 칩·골드·보관함·적립 기준·영수증은 보존합니다. 이전 칩 직접 수정과 충전 요청은 410 `CHIP_MANAGEMENT_REMOVED`를 반환합니다.
+진행 중인 게임이 있으면 전적 초기화를 막습니다. 확인 시점의 버전과 현재 버전이 다르면 `STALE_STATE`를 반환합니다. 기록 초기화와 전체 초기화는 암호 재검증이 필요하며 같은 요청 ID의 재전송을 중복 실행하지 않습니다. 전체 초기화는 게임방 설정도 기본값으로 복원하고 준비 상태를 해제합니다. 보유 칩·골드·보관함·적립 구간·영수증과 업적 진행도·수령 내역은 보존합니다. 이전 칩 직접 수정과 충전 요청은 410 `CHIP_MANAGEMENT_REMOVED`를 반환합니다.
 
 ## 상점
 
-`GET /api/shop/catalog`는 `{products}`를, 인증된 `GET /api/shop/inventory`는 `{id,name,chips,gold,specialAbilities,revision,observedAt,economy}`를 반환합니다. `economy`에는 `nextAccrualAt`, `freeChipsReceived`, `rescueAllowed`, `rescueEligible`가 있습니다. 인증된 방 응답에도 같은 적립 상태와 서버 시각이 포함됩니다. 재화가 바뀌면 조회 리비전이 증가합니다.
+`GET /api/shop/catalog`는 `{products}`를, 인증된 `GET /api/shop/inventory`는 `{id,name,chips,gold,specialAbilities,cosmetics,revision,observedAt,economy}`를 반환합니다. `economy`는 다음 KST 정각의 Timestamp인 `nextAccrualAt`과 `freeChipsReceived`, `accruedChipSlots`, `recentChipAccrual`, `rescueAllowed`, `rescueEligible`를 제공합니다. 최근 지급이 있으면 `recentChipAccrual`에는 `at`, `amount`, `total`, `count`, `processedAt`이 들어갑니다. 인증된 방 응답에도 같은 적립 상태와 서버 시각 `observedAt`이 포함됩니다. 재화가 바뀌면 조회 리비전이 증가합니다.
 
 구매·교환·구제는 `{receipt,wallet}`을 반환합니다. 영수증은 `kind`, `requestId`, `time`과 거래 결과를 포함합니다. 구매는 상품·수량·개당 가격·총 결제액·거래 직후 골드와 보유 수량을, 교환은 수량·기본 칩·보너스 칩·비율·총 지급 칩·거래 직후 골드와 칩 잔액을 기록합니다. 구제는 지급 칩과 잔액을 기록합니다. 거래가 재전송되면 원래 영수증과 최신 지갑을 돌려줍니다.
 
@@ -85,3 +87,9 @@ Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받�
 동물 구매와 장착도 `{receipt,wallet}`을 반환합니다. 인증된 방과 지갑의 `cosmetics`에는 `ownedAnimals`, `equippedCardStyles`, `styleVersion`이 들어갑니다. 이미 소장한 동물에 새 주문을 보내면 `ANIMAL_OWNED`, 미소유 동물은 `ANIMAL_NOT_OWNED`, 유효하지 않은 문양 설정은 `INVALID_CARD_STYLES`, 이전 버전의 편집은 `STALE_CARD_STYLES`가 반환됩니다.
 
 `round.cardStyles`에는 라운드 생성 시점의 양쪽 문양별 장착이 들어갑니다. 이전 라운드에서 필드가 없으면 기본 디자인을 사용합니다. 전적의 `cardStyles`는 기록의 소유자 설정입니다. 숨은 카드는 기존 `{id,isHidden:true}`를 유지합니다.
+
+## 업적
+
+`GET /api/achievements`는 `{items,summary,backfillPending}`를 반환합니다. 활성 정의마다 유형, 카테고리, 진행도, 목표와 보상, `IN_PROGRESS`·`COMPLETED`·`CLAIMED` 상태를 제공합니다. 공동 업적에는 고정 그룹 ID, 두 사람의 이름과 제공 가능한 기여도, 상대 수령 여부가 들어갑니다. 방 응답의 `achievementNotices`는 해당 프로필에서 최근 달성한 업적의 ID와 이름 목록입니다.
+
+`POST /api/achievements/claim`은 본인의 완료 업적에 서버 정의의 칩을 지급합니다. 성공하면 갱신된 목록, `receipt`, `wallet`을 반환합니다. 동일 요청 재전송에는 원래 영수증과 현재 지갑을 반환합니다. 아직 달성하지 않은 업적은 `ACHIEVEMENT_IN_PROGRESS`, 필요한 과거 검증 중이면 `ACHIEVEMENT_BACKFILL_PENDING`, 새 요청으로 중복 수령하면 `ACHIEVEMENT_CLAIMED`, 미등록·비활성 업적은 `ACHIEVEMENT_UNAVAILABLE`입니다.

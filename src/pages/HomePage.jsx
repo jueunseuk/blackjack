@@ -1,4 +1,4 @@
-import { BookOpen, Play, Settings } from "lucide-react";
+import { BookOpen, Play, Settings, Trophy } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
@@ -20,7 +20,9 @@ export const HomePage = () => {
             {player && <Row><strong>{player.name}</strong><span>{formatChips(player.chips)}칩</span><GoldAmount value={player.gold} /></Row>}
             {player && <ChipAccrual key={room.id} id={room.id} {...room.economy}
                 observedAt={room.observedAt} observedTick={room.observedTick} onRefresh={syncRoom} />}
-            <Row><Button as={Link} to={room?.game ? "/game" : "/join"} $primary><Play size={17} />{room?.game ? "게임 이어하기" : "게임 접속"}</Button><Button as={Link} to="/guide"><BookOpen size={17} />게임 방법</Button><Button as={Link} to="/settings"><Settings size={17} />설정</Button></Row>
+            <Row><Button as={Link} to={room?.game ? "/game" : "/join"} $primary><Play size={17} />{room?.game ? "게임 이어하기" : "게임 접속"}</Button>
+                <Button as={Link} to="/guide"><BookOpen size={17} />게임 방법</Button><Button as={Link} to="/achievements"><Trophy size={17} aria-hidden="true" />업적</Button>
+                <Button as={Link} to="/settings"><Settings size={17} />설정</Button></Row>
         </Stack>
         <Art aria-hidden="true"><Cards><PlayingCard card={{ rank: "A", suit: "♠" }} /><PlayingCard card={{ rank: "K", suit: "♥" }} /></Cards></Art>
     </Hero>;

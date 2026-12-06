@@ -116,16 +116,19 @@ test("홈 적립 카운트다운과 칩 교환의 보너스·재전송·반응�
     await expect(page).toHaveURL(/lobby$/);
     await page.getByRole("link", { name: "Blackjack" }).click();
     const timer = page.getByRole("timer", { name: "다음 무료 칩까지 남은 시간" });
-    await expect(timer).toHaveText(/^(01:00:00|00:59:\d\d)$/);
+    await expect(timer).toHaveText(/^(00:30:00|00:29:\d\d)$/);
+    await expect(page.getByText("10:00 KST")).toBeVisible();
     const first = await timer.textContent();
     await expect(timer).not.toHaveText(first);
-    expect((await request.post("/__browser/advance?ms=9300000")).ok()).toBe(true);
+    expect((await request.post("/__browser/advance?ms=7500000")).ok()).toBe(true);
     await page.reload();
-    await expect(page.getByText("누적 무료 칩 +6", { exact: true })).toBeVisible();
+    await expect(page.getByText("미접속 시간 적립 +6", { exact: true })).toBeVisible();
+    await expect(page.getByText("12:00 KST")).toBeVisible();
     await expect(timer).toHaveText(/^00:(24|25):\d\d$/);
     await page.getByRole("link", { name: "상점", exact: true }).click();
     await category(page, "칩 충전").click();
-    await expect(page.getByText("누적 무료 칩 +6", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("미접속 시간 적립 +6", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("최근 지급 +3칩 · 2회 누적 +6칩")).toBeVisible();
     await expect(page.getByRole("region", { name: "재화 현황" })).toContainText("1,006칩");
     await expect(action(page, "파산 구제 신청")).toBeDisabled();
 

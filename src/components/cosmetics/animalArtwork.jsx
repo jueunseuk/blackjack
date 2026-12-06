@@ -28,14 +28,18 @@ const OtterPaws = ({ negative }) => <g fill="#d8ae8f" strokeWidth="1.5">
     <ellipse cx={negative ? 74 : 64} cy={negative ? 83 : 78} rx="7" ry="5" transform={negative ? undefined : "rotate(-25 64 78)"} />
 </g>;
 
-const PuppyEars = () => <g fill="#d19b6c">
-    <path d="M37 27Q23 12 15 30 7 45 14 63 25 76 32 56L37 27Zm34 0Q85 12 93 30 101 45 94 63 83 76 76 56l-5-29Z" />
-    <path d="M24 35Q17 44 19 54M84 35Q91 44 89 54" fill="none" stroke="#efd1a6" />
-</g>;
-const PuppyDetails = () => <><path d="M57 49Q65 42 74 46 83 49 79 59 76 68 67 65 56 64 57 49Z" fill="#d9ae86" stroke="none" />
-    <path d="M39 67Q42 58 54 62 66 58 69 67 69 75 54 77 39 75 39 67Z" fill="#fff3dd" stroke="none" /></>;
-const PuppyNose = () => <ellipse cx="54" cy="61.5" rx="5" ry="3" fill="#6b4a3a" stroke="none" />;
-const PuppyPaws = ({ negative }) => <g fill="#edd0a9" strokeWidth="1.5">
+const PuppyPatch = () => <>
+    <path d="M39 26C30 17 21 18 15 25 8 33 5 48 7 59 9 71 19 72 25 63L28 58C31 64 36 67 42 66 50 65 52 57 49 51 46 46 46 42 46 37 45 32 43 29 39 26Z" fill="#f3cc78" stroke="none" />
+    <path d="M39 26C30 17 21 18 15 25 8 33 5 48 7 59 9 71 19 72 25 63" fill="none" stroke="#a58b70" strokeWidth="1.6" />
+    <path d="M19 33C13 41 11 55 14 61 16 64 19 61 21 57 24 52 24 45 27 40" fill="none" stroke="#e6b85f" strokeWidth="2.8" />
+</>;
+const PuppyDetails = () => <>
+    <g data-feature="motion"><PuppyPatch /></g>
+    <g transform="translate(108 0) scale(-1 1)"><g data-feature="motion"><PuppyPatch /></g></g>
+    <path d="M40 68C40 61 47 59 54 62 61 59 68 61 68 68 68 74 61 77 54 77S40 74 40 68Z" fill="#fff9ef" stroke="none" />
+</>;
+const PuppyNose = () => <ellipse cx="54" cy="61.5" rx="4.3" ry="2.8" fill="#514138" stroke="none" />;
+const PuppyPaws = ({ negative }) => <g fill="#fbedd9" stroke="#a58b70" strokeWidth="1.5">
     <ellipse cx={negative ? 35 : 29} cy={negative ? 82 : 77} rx="6" ry="4.7" />
     <ellipse cx={negative ? 73 : 79} cy={negative ? 82 : 77} rx="6" ry="4.7" />
 </g>;
@@ -71,8 +75,8 @@ export const animalArtwork = {
         Ears: ChickCrest, Details: ChickDetails, Nose: ChickNose, Paws: ChickWings },
     OTTER: { coat: "#dfbda2", shade: "#b9886a", blush: "#e9a698", ink: "#734d41",
         Ears: OtterEars, Details: OtterDetails, Nose: OtterNose, Paws: OtterPaws },
-    PUPPY: { coat: "#ffedcf", shade: "#e3b88b", blush: "#eaa5a1", ink: "#795548",
-        Ears: PuppyEars, Details: PuppyDetails, Nose: PuppyNose, Paws: PuppyPaws },
+    PUPPY: { coat: "#fff9ef", shade: "#f2dec4", blush: "#f4c5b8", ink: "#40352e",
+        Details: PuppyDetails, Nose: PuppyNose, Paws: PuppyPaws },
     HAMSTER: { coat: "#ffd6ad", shade: "#efa477", blush: "#ed9c91", ink: "#985a4b",
         Ears: HamsterEars, Details: HamsterDetails, Nose: HamsterNose, Paws: HamsterPaws },
     KITTEN: { coat: "#efe6ff", shade: "#c5b0e6", blush: "#ecb0d4", ink: "#7b608c",
