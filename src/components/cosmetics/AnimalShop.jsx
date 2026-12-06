@@ -18,8 +18,9 @@ const AnimalDetails = ({ product, onDismiss }) => {
     const [expression, setExpression] = useState("DEFAULT");
     const [animation, setAnimation] = useState(0);
     return <InfoDialog title={`${product.name} 카드 미리보기`} onDismiss={onDismiss}>
-        <p>{product.description}</p>
-        <CardStylePreview key={animation} animal={product.id} expression={expression} animate={animation > 0} />
+        <DetailStage $accent={product.accent}><AnimalSuitArtwork key={animation} animal={product.id} expression={expression} animate={animation > 0} />
+            <p>{product.description}</p></DetailStage>
+        <DetailCards><CardStylePreview key={animation} animal={product.id} expression={expression} animate={animation > 0} /></DetailCards>
         <Row role="group" aria-label="동물 표정">{Object.entries(expressions).map(([id, label]) =>
             <Expression key={id} aria-pressed={id === expression} onClick={() => { setExpression(id); setAnimation(animation + 1); }}>{label}</Expression>)}</Row>
     </InfoDialog>;
@@ -83,12 +84,27 @@ const AnimalProduct = styled.article`
     background: ${({ theme }) => theme.surface}; border: 1px solid ${({ theme }) => theme.border}; border-radius: 14px; padding: 12px;
 `;
 const AnimalStage = styled.div`
-    min-height: 122px; position: relative; display: grid; place-items: center;
-    background: radial-gradient(ellipse at 45% 40%, color-mix(in srgb, var(--animal-accent) 34%, #27232e), #23212b 77%);
-    border-radius: 9px; border: 1px solid color-mix(in srgb, var(--animal-accent) 28%, transparent);
+    min-height: 162px; position: relative; display: grid; place-items: center; isolation: isolate;
+    background: radial-gradient(ellipse at 44% 60%, color-mix(in srgb, var(--animal-accent) 32%, #423942), transparent 72%),
+        linear-gradient(155deg, #282832, #23242c 70%, #30303a);
+    border-radius: 10px; border: 1px solid color-mix(in srgb, var(--animal-accent) 25%, #34323b);
+    &::before { content: ""; position: absolute; z-index: -1; width: 60%; height: 9%; bottom: 5%;
+        border-radius: 50%; background: radial-gradient(ellipse, #19151e55, transparent 72%); }
 `;
-const LargeAnimal = styled(AnimalSuitArtwork)`width: 112px; margin-right: 37px;`;
-const Sample = styled.div`position: absolute; right: 12px; bottom: 10px; transform: rotate(9deg); --card-width: 44px;`;
+const LargeAnimal = styled(AnimalSuitArtwork)`width: min(152px, 62%); margin-right: 28px;`;
+const Sample = styled.div`position: absolute; right: 6%; bottom: 12px; transform: rotate(8deg); --card-width: 48px;`;
+const DetailStage = styled.div`
+    display: flex; align-items: center; justify-content: center; gap: clamp(12px, 3vw, 24px); padding: 10px 16px;
+    background: radial-gradient(ellipse at 27% 65%, ${({ $accent }) => `color-mix(in srgb, ${$accent} 24%, #36313a)`}, #252730 80%);
+    border-radius: 10px;
+    svg { width: clamp(100px, 24vw, 150px); flex: none; }
+    p { max-width: 13em; line-height: 1.55; text-wrap: pretty; }
+`;
+const DetailCards = styled.div`
+    > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(3px, 1vw, 8px); }
+    [role="img"] { width: min(100%, 82px); }
+    small { white-space: nowrap; }
+`;
 const Price = styled.strong`color: var(--animal-accent);`;
 const ProductActions = styled.div`display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;`;
 const Expression = styled(Button)`
