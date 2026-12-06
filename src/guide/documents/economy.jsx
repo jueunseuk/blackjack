@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 
-import { ACHIEVEMENT_CATEGORIES } from "../../../shared/achievements.js";
 import { SPECIAL_ABILITIES } from "../../../shared/abilities.js";
 import { ANIMALS, animalCollection, CARD_STYLE_SLOTS } from "../../../shared/cosmetics.js";
 import { CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, CHIPS_PER_GOLD, EXCHANGE_TIERS, exchangeQuote, GOLD_EXCHANGE_PRESETS, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../../shared/economy.js";
@@ -69,15 +68,18 @@ export const Inventory = () => <>
 </>;
 
 export const AchievementsGuide = () => <>
-    <p>홈의 업적에서 달성 조건, 진행도와 보상 칩을 확인할 수 있습니다. 세부 업적 목록은 준비 중입니다.</p>
+    <p>게임 플레이, 점수 달성, 베팅, 능력 사용과 상점 이용으로 업적을 달성하고 칩을 받을 수 있습니다.</p>
     <Section title="개인 업적과 함께 업적">
-        <p>개인 업적은 각 플레이어의 활동을 집계합니다. 함께 업적은 두 사람의 공동 기록이나 각자의 기여도를 집계합니다.</p>
-        <p>카테고리와 상태로 업적을 찾을 수 있습니다. 분류는 {Object.values(ACHIEVEMENT_CATEGORIES).join("·")}입니다.</p>
+        <p>개인 업적은 자신의 기록으로 달성합니다. 함께 업적은 두 사람이 같은 라운드에서 조건을 충족하거나 각자의 활동을 모아 달성합니다.</p>
     </Section>
-    <Section title="칩 보상 받기">
-        <p>조건을 달성하면 업적 카드에서 보상 받기를 선택합니다. 업적마다 한 번 받을 수 있으며, 함께 업적은 두 사람 모두 각자의 칩 보상을 직접 받습니다.</p>
+    <Section title="업적 확인과 보상">
+        <p>헤더의 트로피를 누르면 두 탭에서 모든 조건과 진행도를 볼 수 있습니다. 이름이나 조건을 검색하고 카테고리와 상태로 목록을 좁혀 보세요.</p>
+        <p>숫자 배지는 내 미수령 보상 개수입니다. 업적 카드의 보상 받기 또는 페이지 상단의 모두 받기를 누르면 일반 칩을 받습니다. 각 업적은 한 번 수령할 수 있고 함께 업적도 각자 받습니다.</p>
     </Section>
-    <GuideNote>기존 플레이와 거래에서 확인 가능한 실적은 소급 반영됩니다. 전체 초기화 후에도 업적 진행도와 달성 상태, 미수령 보상과 수령 기록은 유지됩니다.</GuideNote>
+    <Section title="이전 플레이 기록">
+        <p>저장된 전적과 거래로 확인되는 활동은 추가 플레이 없이 반영됩니다. 세부 행동의 순서가 필요한 업적은 해당 기록을 수집한 시점부터 진행됩니다.</p>
+    </Section>
+    <GuideNote>게임 종료와 통계·전적·전체 초기화 이후에도 진행도와 달성 기록, 미수령 보상과 수령 기록을 보존합니다.</GuideNote>
     <div><Button as={Link} to="/achievements">업적 열기</Button></div>
 </>;
 

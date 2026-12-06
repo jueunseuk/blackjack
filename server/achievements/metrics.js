@@ -8,10 +8,13 @@ import { scoreHand } from "../game/roundRules.js";
 import { cosmeticsFor } from "../services/cosmetics.js";
 import { paidChipSlots } from "../services/economy.js";
 
+import { styleCounts, stylesOf } from "./collectionMetrics.js";
+import { newRuns, recordPairMetrics, recordRoundMetrics } from "./roundMetrics.js";
+
 export const GROUP_ID = IDS.join(":");
 const byProfile = (build) => Object.fromEntries(IDS.map((id) => [id, build()]));
 export const emptyMetrics = () => ({ players: byProfile(() => ({})), group: {}, streaks: {} });
-const MAX_METRICS = new Set(["score.highest", "bet.maxConfirmed", "wallet.peakChips", "wallet.peakGold", "cards.longestHand"]);
+const MAX_METRICS = new Set(["score.highest", "bet.maxConfirmed", "wallet.peakChips", "wallet.peakGold", "cards.longestHand", "cards.longestReal", "style.same", "style.variety", "style.filled", "style.matches", "style.bothFilled", "style.bothVariety"]);
 const MIN_METRICS = new Set(["score.lowest"]);
 const wins = ["WIN", "BLACKJACK", "PERFECT_HAND", "FOLD_WIN"];
 const losses = ["LOSE", "BUST", "FOLD_LOSS"];
@@ -80,9 +83,28 @@ const beginAchievements = (state, now, fresh) => state.achievements = {
 };
 
 export const ensureAchievements = (state, now, fresh = false) => {
-    if (state.achievements) return state.achievements;
-    const ledger = beginAchievements(state, now, fresh);
-    if (!fresh) for (const id of IDS) for (const [field, metric] of Object.entries(STAT_KEYS)) {
+    const existing = state.achievements;
+    const ledger = existing ?? beginAchievements(state, now, fresh);
+    if (!ledger.v2) {
+        const done = fresh && !existing;
+        ledger.v2 = { version: 2, generation: 0, index: 0, targetGeneration: state.historyGeneration ?? 0,
+            targetCount: state.historyCount ?? 0, historyDone: done, receipts: { cursor: "0", done },
+            prior: emptyMetrics(), priorRuns: newRuns(), liveRuns: newRuns() };
+        // Old live action totals are exact for completed rounds only when no cancellation contributed.
+        for (const id of IDS) {
+            const old = ledger.live.players[id];
+            if (old["play.roundsCancelled"]) continue;
+            const prior = ledger.v2.prior.players[id];
+            for (const key of ["cards.hits", "bet.calls", "bet.raises", "bet.additionalConfirmed"]) {
+                if (old[key]) prior[`cutover.${key}`] = old[key];
+            }
+            // In v1 a Call entered the shared confirmation counter. A Raise also accepted the previous offer.
+            for (const member of IDS) add(prior, "cutover.bet.additionalConfirmed", ledger.live.players[member]["bet.raises"]);
+            const hadCopies = IDS.some((member) => ledger.live.players[member]["ability.used.copy"] > 0);
+            if (!hadCopies && old["negative.gained"]) prior["cutover.negative.gained"] = old["negative.gained"];
+        }
+    }
+    if (!existing && !fresh) for (const id of IDS) for (const [field, metric] of Object.entries(STAT_KEYS)) {
         const value = state.players[id]?.[field];
         if (Number.isSafeInteger(value)) ledger.backfill.statistics[id][metric] = value;
     }
@@ -216,6 +238,7 @@ const activation = (metrics, category, type) => {
 
 const snapshotHand = (hand, round, target) => ({
     score: scoreHand(hand, target, round.event).total,
+    precision: hand.precision,
     cards: Object.fromEntries(hand.cards.map((card) => [card.id, JSON.stringify(card)]))
 });
 
@@ -241,7 +264,14 @@ const changeInScore = (metrics, category, delta) => {
     }
 };
 
-const recordChanges = (publicCounts, hiddenCounts, event, checkpoint, target, category) => {
+const negativeRecovery = (metrics, before, after, target, eligible) => {
+    if (eligible && before > target && after <= target) {
+        add(metrics, "v2.negativeRecovery");
+        if (after === target) add(metrics, "v2.perfectRecovery");
+    }
+};
+
+const recordChanges = (publicCounts, hiddenCounts, event, checkpoint, target, category, rule) => {
     const source = hiddenCounts[event.playerId];
     for (const { playerId, handIndex, cards, score } of event.changes ?? []) {
         const before = checkpoint.hands?.[playerId]?.[handIndex];
@@ -249,6 +279,14 @@ const recordChanges = (publicCounts, hiddenCounts, event, checkpoint, target, ca
         const remaining = new Set(cards.map((card) => card.id));
         let changed = Object.keys(before.cards).filter((key) => !remaining.has(key)).length;
         const gained = cards.filter(({ id }) => !Object.hasOwn(before.cards, id));
+        if (changed || gained.length) add(hiddenCounts[playerId], "v2.compositionChanged");
+        const negative = gained.filter((card) => !card.copy && card.rank.startsWith("-"));
+        if (negative.length) {
+            add(hiddenCounts[playerId], "v2.negativeGained", negative.length);
+            const without = cards.filter((card) => !negative.includes(card));
+            negativeRecovery(hiddenCounts[playerId], before.score, score, target,
+                scoreHand({ cards: without, precision: checkpoint.hands[playerId][handIndex].precision }, target, rule).total > target);
+        }
         changed += cards.filter((card) => before.cards[card.id] !== JSON.stringify(card)).length;
         if (changed) add(source, `${category}.cardsChanged`, changed);
         changeInScore(source, category, score - before.score);
@@ -284,9 +322,11 @@ export const collectRoundEvents = (round, checkpoint, target) => {
         }
         if (type === "CARD_DEALT" || type === "CARD_DRAWN") {
             add(visible, "cards.gained");
+            if (!card.copy && card.rank.startsWith("-")) add(hidden, "v2.negativeGained");
             countCard(card.initial ? hidden : visible, card);
             if (type === "CARD_DRAWN") {
                 add(visible, "cards.hits");
+                negativeRecovery(hidden, checkpoint.hands?.[id]?.[handIndex]?.score, score, target, !card.copy && card.rank.startsWith("-"));
                 scoreTransition(hidden, checkpoint.hands?.[id]?.[handIndex]?.score, score, target, card.rank.startsWith("-"));
             }
         }
@@ -295,11 +335,11 @@ export const collectRoundEvents = (round, checkpoint, target) => {
             useCount(visible, category, ability);
             if (pending) add(visible, `special.reserved.${ability}`);
             if (!pending && !["insurance", "goldenBlessing", "choice"].includes(ability)) activation(visible, category, ability);
-            recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, category);
+            recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, category, round.event);
         }
         if (type === "CHOICE_SELECTED") {
             activation(visible, "ability", "choice");
-            recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, "ability");
+            recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, "ability", round.event);
         }
     }
 };
@@ -317,6 +357,31 @@ const mergeRoundActivity = (bucket, round, revealed) => {
 export const recordSettlement = (state, rows) => {
     const { live } = state.achievements;
     const { round } = state.game;
+    const activity = Object.fromEntries(IDS.map((id) => {
+        const counts = { ...round.achievementFacts?.publicCounts[id] };
+        for (const [key, value] of Object.entries(round.achievementFacts?.hiddenCounts[id] ?? {})) add(counts, key, value);
+        return [id, counts];
+    }));
+    const target = rows[0].targetScore ?? BLACKJACK_TARGET;
+    for (const effect of round.safeResults ?? []) for (const { playerId, before, after } of effect.scores ?? []) {
+        const counts = activity[playerId];
+        const received = effect.type === "steal" && playerId === effect.playerId;
+        const negative = received && !effect.card.copy && effect.card.rank.startsWith("-");
+        if (negative) add(counts, "v2.negativeGained");
+        if (effect.type === "steal") add(counts, "v2.compositionChanged");
+        scoreTransition(counts, before, after, target, negative);
+        negativeRecovery(counts, before, after, target, negative);
+    }
+    const summaries = rows.map((row) => {
+        const counts = activity[row.playerId];
+        for (const member of IDS) add(counts, "bet.additionalConfirmed", round.achievementFacts?.publicCounts[member]["bet.raises"]);
+        counts["negative.gained"] = counts["v2.negativeGained"] ?? 0;
+        const hands = round.hands[row.playerId];
+        const originalOnly = round.trackOriginalCards && hands.length === 1 && hands[0].cards.length === 2 &&
+            hands[0].cards.every((card) => card.initial) && !hands[0].extraDrawn && !counts["v2.compositionChanged"];
+        return recordRoundMetrics(live, state.achievements.v2.liveRuns, row, counts, originalOnly);
+    });
+    recordPairMetrics(live, ...summaries);
     mergeRoundActivity(live, round, true);
     recordGroupRound(live, rows[0]);
     if (round.number === 1) add(live.group, "play.gamesPlayed");
@@ -333,6 +398,7 @@ export const recordSettlement = (state, rows) => {
 
 export const recordRoundStart = (state, gameStarted, target) => {
     const ledger = state.achievements;
+    state.game.round.trackOriginalCards = true;
     const event = state.game.round.event?.type;
     for (const metrics of [ledger.live.group, ...Object.values(ledger.live.players)]) {
         if (gameStarted) add(metrics, "play.gamesStarted");
@@ -369,6 +435,17 @@ export const recordGameEnd = (state, now) => {
         mergeRoundActivity(ledger.live, round, false);
     }
     ledger.revision++;
+};
+
+export const recordShopV2 = (metrics, receipt) => {
+    const { kind = "purchase", styles, total, gold } = receipt;
+    if (kind === "animal" || kind === "purchase") add(metrics, "shop.productGold", total);
+    if (kind === "equip" && styles) mergeCounts(metrics, styleCounts(stylesOf(styles)));
+    if (Number.isSafeInteger(gold)) {
+        const spent = kind === "exchange" ? receipt.quantity : ["animal", "purchase"].includes(kind) ? total : 0;
+        add(metrics, "wallet.peakGold", gold);
+        add(metrics, "wallet.peakGold", gold + spent);
+    }
 };
 
 export const recordShopReceipt = (metrics, receipt) => {

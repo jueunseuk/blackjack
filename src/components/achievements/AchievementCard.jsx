@@ -1,11 +1,11 @@
-import { Award, Check, Coins, Layers, Sparkles, Target, Trophy, Users } from "lucide-react";
+import { Award, Spade, Check, Coins, Layers, Sparkles, Target, Trophy, Users } from "lucide-react";
 import styled from "styled-components";
 
 import { ACHIEVEMENT_CATEGORIES, ACHIEVEMENT_SCOPES, ACHIEVEMENT_STATES } from "../../../shared/achievements.js";
 import { formatChips } from "@/constants/app";
 import { Button, Muted, Panel, Row } from "@/styles/theme";
 
-const icons = { trophy: Trophy, target: Target, collection: Layers, team: Users, sparkles: Sparkles, award: Award };
+const icons = { trophy: Trophy, chips: Coins, cards: Spade, target: Target, collection: Layers, team: Users, sparkles: Sparkles, award: Award };
 const number = (value) => value == null ? "—" : formatChips(value);
 const rewardStatus = { IN_PROGRESS: "달성 대기", COMPLETED: "수령 가능", CLAIMED: "수령 완료" };
 
@@ -19,10 +19,10 @@ export const AchievementCard = ({ item, owner, onClaim, disabled, claiming }) =>
                 <h2 id={`achievement-${id}`}>{name}</h2></Title></Row>
         <Muted>{description}</Muted>
         <div>
-            <ProgressCaption><span>{members ? "공동 진행도" : "진행도"}</span><strong>{number(value)} / {number(target)} · {percent}%</strong></ProgressCaption>
+            <ProgressCaption><span>{members ? "공동 진행도" : "진행도"}</span><strong>{value == null ? "관측 기록 없음" : `${number(value)} / ${number(target)} · ${percent}%`}</strong></ProgressCaption>
             <Progress value={percent} max={100} aria-label={`${name} 진행도`} />
             {members?.some((member) => member.value != null) && <Contributions aria-label="플레이어별 기여도">
-                {members.map((member) => <div key={member.id}><dt>{member.name}</dt><dd>{number(member.value)}</dd></div>)}
+                {members.map((member) => <div key={member.id}><dt>{member.name}{item.source === "SUM" ? " 기여" : ""}</dt><dd>{number(member.value)}{item.source === "EACH" && ` / ${number(target)}`}</dd></div>)}
             </Contributions>}
         </div>
         {peer && <Muted as="small">내 보상 {rewardStatus[status]} · {peer.name} 보상 {partnerClaimed ? "수령 완료" : status === "IN_PROGRESS" ? "달성 대기" : "미수령"}</Muted>}

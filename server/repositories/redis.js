@@ -111,8 +111,8 @@ export const redisRepository = (env) => {
             const [next, keys] = await redis.eval(LEGACY_RECEIPT_KEYS, [key], [cursor, count]);
             return { cursor: String(next), keys };
         },
-        uncreditedAchievementReceipts: async (keys) => {
-            const values = await readFields(...keys.flatMap((field) => [field, creditedReceiptField(field)]));
+        uncreditedAchievementReceipts: async (keys, prefix = "") => {
+            const values = await readFields(...keys.flatMap((field) => [field, creditedReceiptField(prefix + field)]));
             return keys.flatMap((field, index) => values[index * 2 + 1] ? [] : [{
                 key: field, id: field.split(":")[2], receipt: JSON.parse(values[index * 2] ?? "null")
             }]);

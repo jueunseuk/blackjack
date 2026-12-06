@@ -98,6 +98,7 @@ const view = (state, id, names, now, gold, inventories, achievements) => {
         : state.notice;
     return {
         id, version: state.version, revision: state.revision, observedAt: now, host: state.host, settings: state.settings, notice,
+        unclaimedAchievements: achievements?.unclaimed(state, id) ?? 0,
         achievementNotices: achievements?.notices(state, id, now) ?? [],
         specialAbilities: inventories[id].specialAbilities, cosmetics: cosmeticsFor(inventories[id]), economy: economyView(state, id, now),
         canStart: canStart(state, now), historyCount: state.historyCount, historyGeneration: state.historyGeneration,
