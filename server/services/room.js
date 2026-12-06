@@ -10,9 +10,10 @@ import { usesLegacyHands } from "../game/legacyHands.js";
 import { roundTarget, SINGLE_HAND_RULES_VERSION, STRATEGY_RULES_VERSION } from "../game/roundRules.js";
 import { accrueChips, economyView } from "./economy.js";
 import { cosmeticsFor } from "./cosmetics.js";
+import { connected, OFFLINE } from "./broadcast.js";
 import { authenticate, demand, RoomError } from "./roomAuth.js";
 
-export const OFFLINE = 30_000;
+export { OFFLINE };
 export const RECONNECT = 600_000;
 const HEARTBEAT = 5_000;
 const SCHEMA = 7;
@@ -28,7 +29,6 @@ const initial = (chips, now) => ({
     players: Object.fromEntries(IDS.map((id) => [id, { chips, registeredAt: now, ...statistics(chips) }])), game: null, receipts: {}, lanes: {}, updatedAt: now
 });
 
-const connected = (state, id, now) => Boolean(state.seats[id]?.sid && now < state.seats[id].seen + OFFLINE);
 const allConnected = (state, now) => IDS.every((id) => connected(state, id, now));
 const canAfford = (state) => IDS.every((id) => wagerCapacity(state.players[id].chips) >= (state.game?.settings ?? state.settings).min);
 const canStart = (state, now) => !state.game && allConnected(state, now) && IDS.every((id) => state.ready[id]) && canAfford(state) && validSettings(state.settings);
@@ -242,7 +242,7 @@ const execute = (state, id, cmd, body, now, { deckFactory, randomStarter, random
     return [];
 };
 
-export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, randomChipAmount, authorizeReset, achievements }) => {
+export const createRoom = ({ repository, names, initialChips, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect, randomChipAmount, authorizeReset, achievements, broadcast }) => {
     const dependencies = { deckFactory, randomStarter, randomRound, randomAbility, randomEffect };
     const transact = async (operation, project = view, actor) => {
         for (let attempt = 0; attempt < 12; attempt++) {
@@ -264,6 +264,7 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                 accrued = accrueChips(state, now, actor.id, randomChipAmount);
             }
             const checkpoint = structuredClone(state);
+            const oldRound = state.game?.round;
             let outcome;
             let failure;
             try {
@@ -283,13 +284,15 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
             });
             const reward = entries.length && state.game.round.goldReward ? { ...state.game.round.goldReward, roundId: state.game.round.id } : null;
             const metricsChanged = metricVersion !== state.achievements?.revision;
+            let awards;
             if (outcome?.id && (metricsChanged || accrued || outcome.accrued || outcome.walletAction)) {
                 if (reward) gold[reward.playerId] += reward.amount;
                 recordWallet(state, gold);
                 const domains = metricVersion === undefined ? undefined : metricsChanged ? ["game", "wallet"] : ["wallet"];
-                achievements?.observe(state, { gold, inventories }, now, domains);
+                awards = achievements?.observe(state, { gold, inventories }, now, domains, entries.length > 0);
             }
             if (JSON.stringify(state) !== before) {
+                await broadcast?.update(before ? JSON.parse(before) : null, state, { now, rows: outcome?.history ?? [], awards, oldRound: failure ? null : oldRound });
                 state.revision = (state.revision ?? 0) + 1;
                 if (!await repository.commit(before, JSON.stringify(state), entries, reward, outcome?.assets)) continue;
             }

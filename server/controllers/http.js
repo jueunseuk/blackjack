@@ -5,6 +5,7 @@ import { ACHIEVEMENT_DEFINITIONS, compileAchievements } from "../achievements/re
 import { createAchievements } from "../achievements/service.js";
 import { IDS } from "../game/engine.js";
 import { redisRepository } from "../repositories/redis.js";
+import { createBroadcast } from "../services/broadcast.js";
 import { createRoom } from "../services/room.js";
 import { cosmeticCatalog } from "../services/cosmetics.js";
 import { RoomError } from "../services/roomAuth.js";
@@ -28,9 +29,20 @@ const hash = (value) => createHash("sha256").update(value).digest();
 const equals = (a, b) => timingSafeEqual(hash(a), hash(b));
 const signed = (payload, secret) => createHmac("sha256", secret).update(payload).digest("base64url");
 const cookieName = "blackjack_session";
+const spectatorCookie = "blackjack_spectator";
+const spectatorLifetime = 24 * 60 * 60;
+const cookieValue = (req, name) => req.headers.cookie?.split(";").map((item) => item.trim())
+    .find((item) => item.startsWith(name + "="))?.slice(name.length + 1);
+const spectatorToken = (expires, id, secret) => `${expires}.${id}.${signed(`spectate:${expires}:${id}`, secret)}`;
+const canSpectate = (req, secret, now) => {
+    const token = cookieValue(req, spectatorCookie);
+    const [timestamp, id] = token?.split(".") ?? [];
+    const expires = Number(timestamp);
+    return Number.isSafeInteger(expires) && expires > now && isUuid(id) && equals(token, spectatorToken(expires, id, secret));
+};
 
 const readSession = (req, secret, now) => {
-    const raw = req.headers.cookie?.split(";").map((item) => item.trim()).find((item) => item.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
+    const raw = cookieValue(req, cookieName);
     const [payload, signature] = raw?.split(".") ?? [];
     if (!signature || !equals(signature, signed(payload, secret))) return null;
     try {
@@ -41,7 +53,7 @@ const readSession = (req, secret, now) => {
     }
 };
 
-const cookie = (value, maxAge, secure) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+const cookie = (value, maxAge, secure, name = cookieName) => `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 const badBody = () => new RoomError("INVALID_BODY", "요청 형식을 확인해 주세요.", 400);
 const readBody = async (req) => {
     if (req.headers["content-type"]?.split(";")[0] !== "application/json") throw badBody();
@@ -71,6 +83,7 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
     const definitions = compileAchievements(achievementDefinitions);
     let storage = repository;
     let achievements;
+    let broadcast;
     const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
     return async (req, res) => {
         const send = (status, payload) => {
@@ -101,7 +114,33 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
             if (!env.ROOM_PASSWORD || !secret || Buffer.byteLength(secret) < 32 || !isChipAmount(initialChips) || initialChips < 100) {
                 throw new RoomError("CONFIG", "서버 환경 변수 설정을 확인해 주세요.", 503);
             }
-            const actor = readSession(req, secret, clock());
+            const now = clock();
+            const verifyPassword = async (password) => {
+                const ip = (env.VERCEL === "1" ? req.headers["x-vercel-forwarded-for"] : null) || req.socket.remoteAddress || "unknown";
+                if (await storage.limit(hash(ip).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "입장 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+                if (typeof password !== "string") throw badBody();
+                if (!equals(password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
+            };
+            if (path.startsWith("spectate/")) {
+                if (route === "POST spectate/logout") {
+                    res.setHeader("Set-Cookie", cookie("", 0, secure, spectatorCookie));
+                    return send(200, { success: true, data: {} });
+                }
+                if (route === "POST spectate/auth") {
+                    const { password } = await readBody(req);
+                    storage ??= redisRepository(env);
+                    await verifyPassword(password);
+                    res.setHeader("Set-Cookie", cookie(spectatorToken(now + spectatorLifetime * 1000, randomUUID(), secret), spectatorLifetime, secure, spectatorCookie));
+                    return send(200, { success: true, data: {} });
+                }
+                if (route !== "GET spectate/state") throw new RoomError("NOT_FOUND", "API를 찾을 수 없습니다.", 404);
+                if (!canSpectate(req, secret, now)) throw new RoomError("UNAUTHORIZED", "관전 비밀번호를 입력해 주세요.", 401);
+                storage ??= redisRepository(env);
+                broadcast ??= createBroadcast(storage, names, secret);
+                const data = await broadcast.read(url.searchParams.get("cursor"), now);
+                return send(200, { success: true, data });
+            }
+            const actor = readSession(req, secret, now);
             if (!actor && route !== "POST auth/join") throw new RoomError("UNAUTHORIZED", "다시 입장해 주세요.", 401);
             storage ??= redisRepository(env);
             let resetAuthorization;
@@ -110,15 +149,14 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 if (!equals(password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
             })();
             achievements ??= createAchievements({ repository: storage, names, clock, definitions, randomChipAmount });
+            broadcast ??= createBroadcast(storage, names, secret);
             const room = createRoom({ repository: storage, names, initialChips, clock, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
-                randomChipAmount, authorizeReset, achievements });
+                randomChipAmount, authorizeReset, achievements, broadcast });
             let data;
             if (route === "POST auth/join") {
                 const body = await readBody(req);
-                const ip = (env.VERCEL === "1" ? req.headers["x-vercel-forwarded-for"] : null) || req.socket.remoteAddress || "unknown";
-                if (await storage.limit(hash(ip).toString("hex")) > 10) throw new RoomError("RATE_LIMIT", "입장 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
-                if (!IDS.includes(body.playerId) || typeof body.password !== "string") throw badBody();
-                if (!equals(body.password, env.ROOM_PASSWORD)) throw new RoomError("BAD_PASSWORD", "입장 암호가 올바르지 않습니다.", 403);
+                await verifyPassword(body.password);
+                if (!IDS.includes(body.playerId)) throw badBody();
                 const next = { id: body.playerId, sid: actor?.id === body.playerId ? actor.sid : randomUUID(), expires: clock() + WEEK * 1000 };
                 data = await room.join(next);
                 const payload = Buffer.from(JSON.stringify(next)).toString("base64url");

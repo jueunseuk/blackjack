@@ -1,4 +1,4 @@
-import { BookOpen, Play, Settings, Trophy } from "lucide-react";
+import { BookOpen, Play, Settings, Trophy, Tv } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
@@ -21,6 +21,7 @@ export const HomePage = () => {
             {player && <ChipAccrual key={room.id} id={room.id} {...room.economy}
                 observedAt={room.observedAt} observedTick={room.observedTick} onRefresh={syncRoom} />}
             <Row><Button as={Link} to={room?.game ? "/game" : "/join"} $primary><Play size={17} />{room?.game ? "게임 이어하기" : "게임 접속"}</Button>
+                <Button as={Link} to="/spectate"><Tv size={17} aria-hidden="true" />실시간 관전하기</Button>
                 <Button as={Link} to="/guide"><BookOpen size={17} />게임 방법</Button><Button as={Link} to="/achievements"><Trophy size={17} aria-hidden="true" />업적</Button>
                 <Button as={Link} to="/settings"><Settings size={17} />설정</Button></Row>
         </Stack>

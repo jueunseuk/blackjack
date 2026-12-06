@@ -76,6 +76,10 @@ export const redisRepository = (env) => {
             const receipt = lookup ? JSON.parse(fields.at(-1) ?? "null") : null;
             return { before, gold: balances(fields), inventories: inventories(fields.slice(IDS.length, IDS.length * 2)), receipt };
         },
+        readBroadcast: async () => {
+            const [before, ...fields] = await readFields("state", ...balanceFields);
+            return { before, gold: balances(fields) };
+        },
         readGold: async () => balances(await readFields(...balanceFields)),
         commit: async (before, after, entries, reward, { inventories: updates = [], transaction, creditedReceipts = [] } = {}) => {
             const fields = ["state", after, ...entries.flatMap(({ generation, index, record }) => [historyField(generation, index), JSON.stringify(record)])];

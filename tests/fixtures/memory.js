@@ -14,6 +14,7 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
         read: async () => current,
         readSnapshot: async (lookup) => ({ before: current, gold: { ...gold }, inventories: structuredClone(inventories),
             receipt: lookup ? structuredClone(receipts.get(`${lookup.id}:${lookup.requestId}`) ?? null) : null }),
+        readBroadcast: async () => ({ before: current, gold: { ...gold } }),
         readGold: async () => ({ ...gold }),
         commit: async (before, after, entries, reward, { inventories: updates = [], transaction, creditedReceipts = [] } = {}) => {
             if (current !== before) return false;

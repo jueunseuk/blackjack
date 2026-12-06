@@ -60,7 +60,7 @@ const getFacts = (state, { gold, inventories }, retroactive) => {
     return { players: Object.freeze(players), group: Object.freeze(totals.group) };
 };
 
-const evaluate = (state, assets, now, definitions, { live = false, only, domains } = {}) => {
+const evaluate = (state, assets, now, definitions, { live = false, only, domains, announce } = {}) => {
     const ledger = state.achievements;
     const evidence = new Map();
     const filled = historyComplete(ledger);
@@ -87,6 +87,7 @@ const evaluate = (state, assets, now, definitions, { live = false, only, domains
                 percent: progressPercent(progress.value, condition.target, condition.operator, complete),
                 ...(progress.contributions && { contributions: progress.contributions }),
                 ...(complete && { confirmedAt: now, completedAt: occurred ? now : null }) };
+            if (occurred && definition.domains.includes("game")) announce?.push({ id, name: definition.name, ...(playerId && { playerId }) });
             if (JSON.stringify(next) !== JSON.stringify(previous)) records[id] = next;
         }
     }
@@ -194,8 +195,10 @@ export const createAchievements = ({ repository, names, definitions, clock, rand
             demand(validRequest(body, all), "INVALID_BODY", "업적 보상 요청을 확인해 주세요.", 400);
             return transact(actor, body);
         },
-        observe: (state, assets, now, domains) => {
-            if (active.length) evaluate(state, assets, now, active, { live: true, domains });
+        observe: (state, assets, now, domains, broadcast = false) => {
+            const announce = broadcast ? [] : undefined;
+            if (active.length) evaluate(state, assets, now, active, { live: true, domains, announce });
+            return announce;
         },
         unclaimed: (state, id) => active.reduce((count, entry) => count + Number(
             instanceFor(state.achievements, entry, id)[entry.id]?.confirmedAt != null && !claimsFor(state.achievements, id)?.[entry.id]), 0),

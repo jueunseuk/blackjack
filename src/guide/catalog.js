@@ -1,3 +1,4 @@
+import { SpectateGuide } from "@/guide/documents/spectate";
 import { CardScores, Gameplay, GettingStarted, Introduction, Results } from "@/guide/documents/basics";
 import { AchievementsGuide, Chips, Faq, Gold, Inventory, Shop } from "@/guide/documents/economy";
 import { Abilities, BettingRules, Events, Payout, Specials } from "@/guide/documents/strategy";
@@ -33,6 +34,9 @@ export const guideGroups = [
     ] },
     { group: "업적", entries: [
         article("achievements", "업적 이용 방법", AchievementsGuide, ["chips", "gameplay"])
+    ] },
+    { group: "실시간 관전", entries: [
+        article("spectate", "게임 진행 현황판", SpectateGuide, ["getting-started", "gameplay"])
     ] },
     { group: "기타", entries: [
         article("faq", "자주 묻는 질문", Faq, ["gameplay", "shop"])
