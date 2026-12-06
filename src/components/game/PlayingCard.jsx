@@ -5,14 +5,14 @@ import { AnimalSuitArtwork } from "@/components/cosmetics/AnimalSuitArtwork";
 import { animalArtwork } from "@/components/cosmetics/animalArtwork";
 import { motion } from "@/styles/theme";
 
-export const PlayingCard = ({ card, movement, animal, expression, animate }) => {
+export const PlayingCard = ({ card, movement, animal, expression, animate, delay }) => {
     const hidden = card.isHidden === true;
     const negative = !hidden && card.rank.startsWith("-");
     const slot = cardStyleSlot(card);
     const decorated = !!slot && Object.hasOwn(animalArtwork, animal);
     const effect = !hidden && [card.copy && "복제", card.reversed && "반전", card.nullified && "무효화", card.points != null && `${card.points}점`].filter(Boolean).join(" · ");
     return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}${effect ? ` · ${effect}` : ""}`}
-        title={effect || undefined} $movement={movement} $hidden={hidden} $negative={negative} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
+        title={effect || undefined} $movement={movement} $delay={delay} $hidden={hidden} $negative={negative} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true" $decorated={decorated}>{card.rank}<br />{card.suit}</Corner>}
         {decorated ? <AnimalMark><AnimalSuitArtwork key={animate || "still"} animal={animal} slot={slot} expression={expression} animate={!!animate} /></AnimalMark>
             : <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>}
@@ -45,18 +45,19 @@ const Card = styled.span`
     border: 1px solid ${({ $hidden, $negative }) => $hidden ? "#458479" : $negative ? "#7798b4" : "#d7d7d7"};
     box-shadow: 0 2px 4px #0003;
     ${({ $movement }) => movementStyles[$movement]}
+    ${({ $delay }) => $delay > 0 && css`animation-delay: ${$delay}ms;`}
 `;
 const Corner = styled.span`
-    position: absolute; z-index: 1; left: 10%; top: 8%; font: 700 .76rem/.9 system-ui;
-    ${({ $decorated }) => $decorated && css`left: 8%; top: 7%; font-size: .72rem; line-height: .84;`}
+    position: absolute; z-index: 1; left: 10%; top: 8%; font: 700 var(--card-rank, .76rem)/.9 system-ui;
+    ${({ $decorated }) => $decorated && css`left: 8%; top: 7%; font-size: var(--card-rank, .72rem); line-height: .84;`}
 `;
 const OppositeCorner = styled.span`position: absolute; z-index: 1; right: 10%; bottom: 8%; color: #285476; font: 700 .76rem/.9 system-ui;`;
 const Effect = styled.span`
     position: absolute; z-index: 1; bottom: 2px; inset-inline: 1px; padding: 1px; border-radius: 3px;
     background: ${({ $nullified }) => $nullified ? "#d8c4f8" : "#f6dda4"}; color: ${({ $nullified }) => $nullified ? "#412571" : "#542e00"};
-    font: 750 .62rem/1.1 system-ui; text-align: center;
+    font: 750 var(--card-effect, .62rem)/1.1 system-ui; text-align: center;
 `;
-const Mark = styled.span`font-size: clamp(1.35rem, 4vw, 2.25rem); line-height: 1;`;
+const Mark = styled.span`font-size: var(--card-mark, clamp(1.35rem, 4vw, 2.25rem)); line-height: 1;`;
 const AnimalMark = styled.span`
     position: absolute; inset: 34% 4% 11%; display: grid; place-items: center;
     > svg { width: 100%; height: 100%; }

@@ -3,6 +3,7 @@ import { CircleHelp, LogOut, Settings2, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
 
+import { AbilitySpotlight } from "@/components/game/AbilitySpotlight";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Betting, Wagering } from "@/components/game/Betting";
 import { GameAbilities } from "@/components/game/GameAbilities";
@@ -19,8 +20,12 @@ import { APP_NAME, CARD_ACTIONS } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { actionFeedback, guidanceFor, roundLog, safeEffectText, turnStatusFor } from "@/game/roundMessages";
 import { eventsFor } from "@/game/roundPresentation";
+import { useLiveCues } from "@/hooks/useLiveCues";
 import { useRoundPresentation } from "@/hooks/useRoundPresentation";
 import { breakpoint, Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
+
+const isAbilityUsed = (event) => event.type === "ABILITY_USED";
+const abilityDuration = () => 1250;
 
 export const GamePage = () => {
     const { room, status, busy, command } = useRoom();
@@ -30,6 +35,9 @@ export const GamePage = () => {
     const me = room.players.find((player) => player.id === room.id);
     const other = room.players.find((player) => player.id !== room.id);
     const { frame, isPlaying, skipMotion } = useRoundPresentation(room, status);
+    const events = eventsFor(round);
+    const cue = useLiveCues({ key: round.id, events, sequence: events.at(-1)?.sequence ?? 0, observedAt: room.observedAt,
+        enabled: status === "online" && !game.paused && round.phase !== "ROUND_RESULT", select: isAbilityUsed, duration: abilityDuration });
     const [help, setHelp] = useState(null);
     const [confirmation, setConfirmation] = useState(null);
     const [confirmError, setConfirmError] = useState("");
@@ -117,6 +125,8 @@ export const GamePage = () => {
     const handleChoose = (cardId) => command("game/ability/choose", { gameId: game.id, cardId });
 
     return <GameLayout>
+        {cue && <AbilitySpotlight event={cue} name={cue.playerId === me.id ? me.name : other.name} mine={cue.playerId === me.id}
+            duration={abilityDuration()} rulesVersion={round.rulesVersion} />}
         <Top>
             <h1>라운드 {round.number}</h1>
             <Menu>

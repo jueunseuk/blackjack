@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+import { MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../shared/economy.js";
+
 const documents = {
     introduction: "게임 소개", "getting-started": "게임 시작", gameplay: "게임 진행", cards: "카드와 점수", results: "승패 판정",
     betting: "베팅 방법", payout: "배당 및 정산", events: "랜덤 이벤트", abilities: "특수 능력", "special-abilities": "스페셜 능력",
-    chips: "칩", gold: "골드 코인", shop: "상점 이용 안내", inventory: "내 보관함", achievements: "업적 이용 방법", faq: "자주 묻는 질문"
+    chips: "칩", gold: "골드 코인", shop: "상점 이용 안내", inventory: "내 보관함", achievements: "업적 이용 방법", spectate: "게임 진행 현황판", faq: "자주 묻는 질문"
 };
 const heading = (page, title) => page.getByRole("heading", { name: title, level: 1, exact: true });
 const action = (page, name) => page.getByRole("button", { name, exact: true });
@@ -52,7 +54,7 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
     await page.goto("/guide/shop");
     await expect(page.getByRole("table").filter({ hasText: "보너스" })).toContainText("12,000");
     await page.goto("/guide/chips");
-    await expect(page.getByText(/매 정각에 1~5칩이 같은 확률/)).toBeVisible();
+    await expect(page.getByText(`매 정각에 ${MIN_FREE_CHIPS}~${MAX_FREE_CHIPS}칩이 같은 확률`)).toBeVisible();
     await expect(page.getByText(/전체 초기화는 전적/)).toBeVisible();
     await page.goto("/guide/faq");
     const faq = page.getByText("능력을 살 때 게임이 종료되나요?", { exact: true });

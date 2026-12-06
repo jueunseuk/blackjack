@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { accrueChips, economyView, hourlyChipAmount } from "../../server/services/economy.js";
-import { CHIP_ACCRUAL_INTERVAL } from "../../shared/economy.js";
+import { CHIP_ACCRUAL_INTERVAL, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../shared/economy.js";
 
 it.each([undefined, null, -5, 2.5, Number.NaN, Number.MAX_SAFE_INTEGER, "5"])("잘못된 지급 기준 %s는 소급 지급 없이 교체한다", (previous) => {
     const player = { chips: 8500, peak: 9000, lastChipAccrualAt: previous, freeChipsReceived: 72 };
@@ -77,15 +77,16 @@ it("장기 미접속은 다음 요청에서 잘린 구간부터 이어 지급하
 
 it("키를 같은 프로필과 슬롯에 재사용하면 같은 결과를 내며 각 수량이 고르게 분포한다", () => {
     const seed = "abcd".repeat(16);
-    const counts = [0, 0, 0, 0, 0];
+    const counts = Array(MAX_FREE_CHIPS - MIN_FREE_CHIPS + 1).fill(0);
     let different = 0;
     for (let slot = 0; slot < 4000; slot++) {
         const a = hourlyChipAmount("PLAYER_ONE", slot, seed);
         const b = hourlyChipAmount("PLAYER_TWO", slot, seed);
         expect(hourlyChipAmount("PLAYER_ONE", slot, seed)).toBe(a);
-        counts[a - 1]++;
+        counts[a - MIN_FREE_CHIPS]++;
         if (a !== b) different++;
     }
-    expect(counts.every((n) => n > 700 && n < 900)).toBe(true);
-    expect(different).toBeGreaterThan(3000);
+    const expected = 4000 / counts.length;
+    expect(counts.every((n) => Math.abs(n - expected) < expected * .15)).toBe(true);
+    expect(different).toBeGreaterThan(4000 * (1 - 1 / counts.length) * .9);
 });

@@ -16,6 +16,12 @@ const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
+    liveBoard: {
+        roundDecks: [["K", "7", "Q", "8", "7", "5", "-3", "2", "4", ...Array(17).fill("-1")]],
+        target: 25, rules: [10, 0, 1], abilities: [3, 3, 3, 3, 3, 3],
+        inventories: { PLAYER_ONE: { specialAbilities: { precision: 1 },
+            cosmetics: { ownedAnimals: ["PUPPY"], equippedCardStyles: { SPADE: "PUPPY" } } } }
+    },
     wagers: { roundDecks: wagerDecks },
     target: { roundDecks: targetDecks, target: 25 },
     perfect: { roundDecks: perfectDecks, target: 22 },
