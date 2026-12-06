@@ -12,11 +12,11 @@ export const PlayingCard = ({ card, movement, animal, expression, animate, delay
     const decorated = !!slot && Object.hasOwn(animalArtwork, animal);
     const effect = !hidden && [card.copy && "복제", card.reversed && "반전", card.nullified && "무효화", card.points != null && `${card.points}점`].filter(Boolean).join(" · ");
     return <Card role="img" aria-label={hidden ? "비공개 카드" : `${card.rank} ${card.suit}${effect ? ` · ${effect}` : ""}`}
-        title={effect || undefined} $movement={movement} $delay={delay} $hidden={hidden} $negative={negative} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
+        title={effect || undefined} $movement={movement} $delay={delay} $hidden={hidden} $negative={negative} $decorated={decorated} $red={!hidden && ["♥", "♦"].includes(card.suit)}>
         {!hidden && <Corner aria-hidden="true" $decorated={decorated}>{card.rank}<br />{card.suit}</Corner>}
-        {decorated ? <AnimalMark><AnimalSuitArtwork key={animate || "still"} animal={animal} slot={slot} expression={expression} animate={!!animate} /></AnimalMark>
+        {decorated ? <AnimalMark $effect={Boolean(effect)} $negative={negative} $tallEars={animal === "RABBIT" || animal === "KITTEN"}><AnimalSuitArtwork key={animate || "still"} animal={animal} slot={slot} expression={expression} animate={!!animate} /></AnimalMark>
             : <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>}
-        {effect ? <Effect aria-hidden="true" $nullified={card.nullified}>{card.points != null ? `${card.points}점` : "복제"}</Effect> : negative && <OppositeCorner aria-hidden="true">{card.rank}</OppositeCorner>}
+        {effect ? <Effect aria-hidden="true" $nullified={card.nullified}>{card.points != null ? `${card.points}점` : "복제"}</Effect> : negative && <OppositeCorner aria-hidden="true" $decorated={decorated}>{card.rank}</OppositeCorner>}
     </Card>;
 };
 
@@ -42,6 +42,11 @@ const Card = styled.span`
     border-radius: 6px; display: grid; place-items: center;
     color: ${({ $red, $hidden }) => $hidden ? "#76c3a9" : $red ? "#be3548" : "#17191e"};
     background: ${({ $hidden }) => $hidden ? "repeating-linear-gradient(135deg, #1b3834 0 3px, #214540 3px 5px)" : "#f5f5f5"};
+    ${({ $decorated }) => $decorated && css`
+        background: linear-gradient(155deg, #fffdf7, #fbf4e9); container-type: inline-size;
+        --animal-rank: clamp(9px, 23cqw, var(--card-rank, .82rem));
+        --animal-negative-rank: clamp(9px, 20cqw, var(--card-rank, .82rem));
+    `}
     border: 1px solid ${({ $hidden, $negative }) => $hidden ? "#458479" : $negative ? "#7798b4" : "#d7d7d7"};
     box-shadow: 0 2px 4px #0003;
     ${({ $movement }) => movementStyles[$movement]}
@@ -49,9 +54,12 @@ const Card = styled.span`
 `;
 const Corner = styled.span`
     position: absolute; z-index: 1; left: 10%; top: 8%; font: 700 var(--card-rank, .76rem)/.9 system-ui;
-    ${({ $decorated }) => $decorated && css`left: 8%; top: 7%; font-size: var(--card-rank, .72rem); line-height: .84;`}
+    ${({ $decorated }) => $decorated && css`left: 8%; top: 6%; font-size: var(--animal-rank); line-height: .87;`}
 `;
-const OppositeCorner = styled.span`position: absolute; z-index: 1; right: 10%; bottom: 8%; color: #285476; font: 700 .76rem/.9 system-ui;`;
+const OppositeCorner = styled.span`
+    position: absolute; z-index: 1; right: 10%; bottom: 8%; color: #285476; font: 700 .76rem/.9 system-ui;
+    ${({ $decorated }) => $decorated && css`right: 6%; bottom: 3%; font-size: var(--animal-negative-rank);`}
+`;
 const Effect = styled.span`
     position: absolute; z-index: 1; bottom: 2px; inset-inline: 1px; padding: 1px; border-radius: 3px;
     background: ${({ $nullified }) => $nullified ? "#d8c4f8" : "#f6dda4"}; color: ${({ $nullified }) => $nullified ? "#412571" : "#542e00"};
@@ -59,6 +67,10 @@ const Effect = styled.span`
 `;
 const Mark = styled.span`font-size: var(--card-mark, clamp(1.35rem, 4vw, 2.25rem)); line-height: 1;`;
 const AnimalMark = styled.span`
-    position: absolute; inset: 34% 4% 11%; display: grid; place-items: center;
+    position: absolute; inset: 23% 1% 4%;
+    ${({ $tallEars, $negative }) => ($tallEars || $negative) && css`top: max(25%, calc(6% + 1.85 * var(--animal-rank)));`}
+    ${({ $negative }) => $negative && css`bottom: max(13%, calc(4% + var(--animal-negative-rank)));`}
+    ${({ $effect }) => $effect && css`bottom: max(13%, calc(5px + 1.1 * var(--card-effect, .62rem)));`}
+    display: grid; place-items: center;
     > svg { width: 100%; height: 100%; }
 `;

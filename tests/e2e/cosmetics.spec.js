@@ -27,16 +27,21 @@ test("동물 수집과 문양별 편집·저장·복원을 키보드와 여러 �
     await expect(button(page, "강아지 구매")).toBeDisabled();
     await button(page, "강아지 미리보기").click();
     const details = page.getByRole("dialog", { name: "강아지 카드 미리보기" });
-    await expect(details.locator("svg[data-style-slot]")).toHaveCount(5);
-    expect(await details.locator("svg[data-animal=PUPPY]").evaluateAll((cards) => cards.length === 5 && cards.every((card) => {
-        const patches = [...card.querySelectorAll('path[fill="#f3cc78"]')];
-        return patches.length === 2 && patches.every((patch) =>
-            patch.isPointInFill(new DOMPoint(41, 55)) && patch.isPointInFill(new DOMPoint(16, 43)) &&
-            !patch.isPointInFill(new DOMPoint(54, 55))) && patches[0].getCTM().a * patches[1].getCTM().a < 0;
+    const samples = details.getByRole("group", { name: "카드 스타일 미리보기" });
+    await expect(samples.locator("svg[data-style-slot]")).toHaveCount(5);
+    expect(await samples.locator("svg[data-animal=PUPPY]").evaluateAll((cards) => cards.length === 5 && cards.every((card) => {
+        const patches = [...card.querySelectorAll('[data-part="patch"]')];
+        const eyes = [...card.querySelectorAll('[data-feature="blink"] > g')];
+        return patches.length === 2 && eyes.length === 2 && patches.every((patch, index) => {
+            const eye = new DOMPoint().matrixTransform(eyes[index].getScreenCTM()).matrixTransform(patch.getScreenCTM().inverse());
+            return patch.getAttribute("fill") === "#f3cc78" && patch.isPointInFill(eye) && patch.isPointInFill(new DOMPoint(16, 43))
+                && !patch.isPointInFill(new DOMPoint(54, 55));
+        }) && patches[0].getCTM().a * patches[1].getCTM().a < 0;
     }))).toBe(true);
     await button(details, "기쁨").focus();
     await page.keyboard.press("Enter");
-    await expect(details.locator("[data-expression=HAPPY]")).toHaveCount(5);
+    await expect(samples.locator("[data-expression=HAPPY]")).toHaveCount(5);
+    await expect(details.locator("svg[data-expression=HAPPY]")).toHaveCount(6);
     await page.keyboard.press("Escape");
     await expect(details).toBeHidden();
     await expect(button(page, "강아지 미리보기")).toBeFocused();
@@ -110,6 +115,38 @@ test("전체 30개 디자인이 작은 카드에서 잘리지 않고 밝고 어�
                 return art.width > 24 && art.left >= card.left && art.right <= card.right && art.top >= card.top && art.bottom <= card.bottom;
             });
         })).toBe(true);
+    }
+    for (const width of [34, 123, 246]) {
+        expect(await page.locator("svg[data-animal]").evaluateAll((artworks, cardWidth) => artworks.every((svg) => {
+            const card = svg.closest('[role="img"]');
+            card.style.setProperty("--card-width", `${cardWidth}px`);
+            if (cardWidth > 100) card.style.setProperty("--card-rank", `${cardWidth * .26}px`);
+            const art = svg.getBoundingClientRect();
+            const negative = svg.dataset.styleSlot === "NEGATIVE";
+            const tallEars = ["RABBIT", "KITTEN"].includes(svg.dataset.animal);
+            return (!(negative || tallEars) || art.top >= card.firstElementChild.getBoundingClientRect().bottom)
+                && (!negative || art.bottom <= card.lastElementChild.getBoundingClientRect().top);
+        }), width)).toBe(true);
+    }
+});
+
+test("여섯 동물의 상세 그림과 카드가 표정에 함께 반응하고 동작 줄이기를 따른다", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/shop/cosmetics");
+    for (const { name } of Object.values(ANIMALS)) {
+        await button(page, `${name} 미리보기`).click();
+        const detail = page.getByRole("dialog");
+        for (const [expression, label] of [["HAPPY", "기쁨"], ["SAD", "시무룩"], ["SURPRISED", "놀람"], ["CONFUSED", "멍함"], ["DEFAULT", "기본"]]) {
+            await button(detail, label).click();
+            await expect(detail.locator(`svg[data-expression="${expression}"]`)).toHaveCount(6);
+        }
+        const paw = detail.locator('[data-part="paw"]').first();
+        await expect(paw).toHaveCSS("animation-duration", "0.42s");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(paw).toHaveCSS("animation-name", "none");
+        await expect(detail.locator('[data-feature="blink"]').first()).toHaveCSS("animation-name", "none");
+        await button(detail, "닫기").click();
+        await page.emulateMedia({ reducedMotion: "no-preference" });
     }
 });
 

@@ -26,7 +26,14 @@ it("상품과 SVG 등록 정보가 일치하고 30장 전체의 문양·랭크�
         <PlayingCard key={`${id}:${rank}`} card={{ rank, suit }} animal={id} />)));
     expect(screen.getAllByRole("img")).toHaveLength(30);
     expect(container.querySelectorAll("svg[data-style-slot]")).toHaveLength(30);
-    expect(new Set([...container.querySelectorAll("linearGradient")].map(({ id }) => id)).size).toBe(30);
+    const ids = [...container.querySelectorAll("defs [id]")].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const svg of container.querySelectorAll("svg")) {
+        const paints = [...svg.querySelectorAll("[fill]")].map((shape) => shape.getAttribute("fill")).filter((fill) => fill.startsWith("url(#"));
+        const localIds = [...svg.querySelectorAll("defs [id]")].map(({ id }) => id);
+        expect(localIds.length).toBeGreaterThan(0);
+        expect(new Set(paints)).toEqual(new Set(localIds.map((id) => `url(#${id})`)));
+    }
     for (const { rank, suit } of Object.values(CARD_STYLE_SLOTS)) expect(screen.getAllByRole("img", { name: `${rank} ${suit}` })).toHaveLength(6);
 });
 

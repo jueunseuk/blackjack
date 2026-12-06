@@ -1,6 +1,6 @@
 # BLACKJACK LIVE BOARD
 
-[원본 요구사항](LIVE_BOARD_REQUIREMENTS.md) · [작업 체크포인트](CURRENT_TASK.md)
+[원본 요구사항](LIVE_BOARD_REQUIREMENTS.md) · [작업 체크포인트](LIVE_BOARD_CHECKPOINT.md)
 
 관전 페이지는 `/spectate`입니다. 홈에서 **실시간 관전하기**를 열고 방 암호를 입력합니다. TV에서 전체 화면을 선택하고 필요에 따라 연출, 진행 내역과 절전 방지를 조정할 수 있습니다. 이 설정은 현재 브라우저에 저장합니다. 스크린숏은 합성 테스트 데이터로 촬영한 1920×1080 화면입니다.
 

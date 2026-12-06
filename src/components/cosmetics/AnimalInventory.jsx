@@ -85,9 +85,9 @@ const StyleEditor = ({ wallet, status, onSync, onHelp }) => {
         <div><Row><h3>소장한 동물</h3><HelpButton label="장착 도움말" description="다섯 문양에 소장한 동물을 자유롭게 장착합니다." onClick={onHelp} /></Row>
             <Collection>{owned.map((item) => {
                 const equipped = STYLE_SLOTS.filter((key) => saved.equippedCardStyles[key] === item.id).map((key) => CARD_STYLE_SLOTS[key].label);
-                return <li key={item.id}><AnimalSuitArtwork animal={item.id} />
+                return <CollectionItem key={item.id} $accent={item.accent}><AnimalSuitArtwork animal={item.id} />
                     <div><strong>{item.name}</strong><Muted as="small">{equipped.length ? `장착 ${equipped.length} · ${equipped.join(", ")}` : "영구 소장"}</Muted></div>
-                </li>;
+                </CollectionItem>;
             })}</Collection></div>
         <Editor>
             <Stack><div><h3>카드 스타일 설정</h3><Muted as="small">저장하면 다음 라운드부터 두 사람에게 표시됩니다.</Muted></div>
@@ -126,8 +126,12 @@ export const AnimalInventory = ({ wallet, ...props }) => wallet ? <StyleEditor k
 
 const Collection = styled.ul`
     list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px;
-    li { display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border: 1px solid ${({ theme }) => theme.border}; border-radius: 9px; }
-    svg { width: 37px; } small { display: block; }
+    small { display: block; }
+`;
+const CollectionItem = styled.li`
+    display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border: 1px solid ${({ theme }) => theme.border}; border-radius: 11px;
+    background: linear-gradient(108deg, ${({ $accent, theme }) => `color-mix(in srgb, ${$accent} 16%, ${theme.surface})`}, ${({ theme }) => theme.surface} 72%);
+    svg { width: 49px; flex-shrink: 0; }
 `;
 const Editor = styled.div`
     display: grid; gap: 12px;
@@ -141,7 +145,7 @@ const Slot = styled(Button)`
 `;
 const Options = styled(Row)`gap: 6px;`;
 const Option = styled(Button)`
-    --card-width: 36px; display: grid; justify-items: center; gap: 4px; padding: 5px 7px;
+    --card-width: 44px; display: grid; justify-items: center; gap: 4px; padding: 5px 7px;
     > span:last-child { font-size: .7rem; }
     &[aria-pressed="true"] { border-color: ${({ theme }) => theme.primary}; color: ${({ theme }) => theme.primary}; }
 `;
