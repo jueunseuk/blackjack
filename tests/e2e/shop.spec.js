@@ -26,7 +26,7 @@ test("상점에서 수량을 확인해 구매하고 게임과 내 보관함에 �
         await expect(wallet(a)).toContainText("골드 코인 26개");
         const header = a.getByRole("navigation", { name: "주 메뉴" });
         await expect(header.getByRole("link", { name: "상점" })).toHaveAttribute("aria-current", "page");
-        expect(await header.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).toEqual([null, null, "상점", "설정"]);
+        expect(await header.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).toEqual([null, null, "업적, 미수령 보상 2개", "상점", "설정"]);
 
         await category(a, "내 보관함").click();
         await expect(a.getByText("보유한 스페셜 능력이 없습니다.")).toBeVisible();
@@ -68,6 +68,10 @@ test("상점에서 수량을 확인해 구매하고 게임과 내 보관함에 �
         await action(a, "베팅 제안").click();
         await action(b, "수락 · 100칩").click();
         const round = (await (await a.request.get("/api/game/state")).json()).data.game.round;
+        await header.getByRole("link", { name: /^업적/ }).click();
+        await expect(a.getByRole("heading", { level: 1, name: "업적" })).toBeVisible();
+        const ongoing = (await (await a.request.get("/api/game/state")).json()).data.game.round;
+        expect([ongoing.id, ongoing.phase, ongoing.turn]).toEqual([round.id, round.phase, round.turn]);
         await a.getByRole("link", { name: "상점", exact: true }).click();
         await action(a, "패배 보험 구매").click();
         await action(a, "구매 확정").click();

@@ -19,12 +19,13 @@ const dealFor = async ({ request, start, command }) => {
     return { a, b, dealt };
 };
 
-it("운영 목록은 비어 있고 로그인 없이 과거 데이터에 접근할 수 없다", () => withApi(async ({ request, join }) => {
+it("운영 목록은 182개이며 로그인 없이 과거 데이터에 접근할 수 없다", () => withApi(async ({ request, join }) => {
     expect((await request("achievements")).status).toBe(401);
     const a = await join("PLAYER_ONE");
-    expect((await request("achievements", a.cookie)).data).toEqual({
-        items: [], summary: { total: 0, completed: 0, claimed: 0, unclaimed: 0, percent: 0 }, backfillPending: false
-    });
+    const { items, summary, backfillPending } = (await request("achievements", a.cookie)).data;
+    expect(items).toHaveLength(182);
+    expect(summary).toMatchObject({ total: 182, unclaimed: 1 });
+    expect(backfillPending).toBe(false);
 }));
 
 it("조작·미달성·비활성 보상 요청을 거부하고 등록된 활성 업적을 공개한다", () => withApi(async ({ request, join }) => {
@@ -245,7 +246,7 @@ it("Registry가 비어 있을 때 수집한 활동도 나중에 등록한 업적
         const buy = { productId: "PUPPY", unitPrice: 1, requestId: randomUUID() };
         expect((await request("shop/animal", cookie, "POST", buy)).status).toBe(200);
         expect((await request("achievements", cookie)).data.items).toEqual([]);
-    }, { repository });
+    }, { repository, achievementDefinitions: [] });
     const definition = fixture({ id: "LATER", metric: "shop.animalPurchases" });
     const first = order(definition.id);
     await withApi(async ({ request }) => {
@@ -258,3 +259,78 @@ it("Registry가 비어 있을 때 수집한 활동도 나중에 등록한 업적
         expect((await request("achievements/claim", cookie, "POST", first)).data.wallet.chips).toBe(1207);
     }, { repository, achievementDefinitions: [{ ...definition, version: 2, reward: { type: "CHIPS", amount: 100 } }] });
 });
+
+it.each([true, false])("v1 백필 완료=%s 상태의 전환에서 v2 근거와 영수증을 독립적으로 복구한다", (done) => withApi(async ({ request, join, repository }) => {
+    const a = await join("PLAYER_ONE");
+    const before = await repository.read();
+    const state = JSON.parse(before);
+    const ledger = state.achievements;
+    delete ledger.v2;
+    state.historyCount = 2;
+    ledger.backfill.history.done = done;
+    ledger.live.players.PLAYER_ONE["play.roundsCompleted"] = 1;
+    const rows = players.map((playerId, index) => ({ index, record: { playerId, roundId: "same", gameId: "one", rulesVersion: 7,
+        hands: [{ score: 21, natural: true, result: "PUSH" }] } }));
+    const receipt = { kind: "purchase", productId: "precision", quantity: 2, total: 20, activityVersion: 1, requestId: randomUUID() };
+    const key = `shop:receipt:PLAYER_ONE:${receipt.requestId}`;
+    if (!done) {
+        ledger.backfill.active = { players: { PLAYER_ONE: {}, PLAYER_TWO: {} }, group: {}, streaks: {} };
+        ledger.backfill.statistics = { PLAYER_ONE: {}, PLAYER_TWO: {} };
+    }
+    await repository.commit(before, JSON.stringify(state), rows, null, { creditedReceipts: [key], transaction: { id: players[0], receipt } });
+    const list = () => request("achievements", a.cookie);
+    const [one, two] = await Promise.all([list(), list()]);
+    expect(one.data).toEqual(two.data);
+    expect(item(one, "NATURALS")).toMatchObject({ value: 1, completedAt: null });
+    expect(item(one, "SPENT").value).toBe(20);
+    expect(item(one, "OLD").value).toBe(1);
+    expect(await repository.uncreditedAchievementReceipts([key], "v2:")).toHaveLength(0);
+    expect((await list()).data).toEqual(one.data);
+}, { achievementDefinitions: [fixture({ id: "NATURALS", scope: "COOPERATIVE", metric: "score.bothNatural" }),
+    fixture({ id: "OLD" }), fixture({ id: "SPENT", metric: "shop.productGold", target: 20 })] }));
+
+it("모두 받기는 서버가 혼합 보상을 고정하고 지갑·개별 표식·영수증을 함께 커밋한다", () => withApi(async ({ request, join, advance, command }) => {
+    const a = await join(players[0]), b = await join(players[1]);
+    const claim = (cookie, body) => request("achievements/claim-all", cookie, "POST", body);
+    const body = { requestId: randomUUID() };
+    expect((await claim(null, body)).status).toBe(401);
+    expect((await request("achievements/claim-all", a.cookie, "POST", body, "http://invalid.example")).status).toBe(403);
+    expect((await claim(a.cookie, { ...body, id: "ONE" })).status).toBe(400);
+    expect((await claim(a.cookie, { ...body, chips: 500 })).status).toBe(400);
+    const [first, retry] = await Promise.all([claim(a.cookie, body), claim(a.cookie, body)]);
+    expect(first.data.receipt).toEqual(retry.data.receipt);
+    expect(first.data.receipt).toMatchObject({ kind: "achievementAll", chips: 17, balance: 1217 });
+    expect(first.data.receipt.awards.map((award) => award.achievementId).sort()).toEqual(["ONE","TEAM"]);
+    expect(first.data.summary).toMatchObject({ claimed: 2, unclaimed: 1, unclaimedChips: 6 });
+    expect((await request("room", b.cookie)).data.unclaimedAchievements).toBe(2);
+    advance(1000);
+    const room = (await request("room", a.cookie)).data;
+    const [single, bulk, reset] = await Promise.all([request("achievements/claim", a.cookie, "POST", order("NEW")),
+        claim(a.cookie, { requestId: randomUUID() }), command("settings/reset/all", a.cookie, room, { password: "test-room" })]);
+    expect(reset.status).toBe(200);
+    expect((single.data?.receipt.chips ?? 0) + bulk.data.receipt.chips).toBe(6);
+    expect((await claim(a.cookie, body)).data).toMatchObject({ wallet: { chips: 1226 }, receipt: first.data.receipt });
+    expect((await claim(a.cookie, { requestId: randomUUID() })).data.receipt.chips).toBe(0);
+    expect((await request("achievements/claim", a.cookie, "POST", order("TEAM", body.requestId))).error.code).toBe("TRANSACTION_CONFLICT");
+    expect((await claim(b.cookie, { requestId: randomUUID() })).data.receipt.chips).toBe(17);
+}, { startTime: CHIP_ACCRUAL_INTERVAL - 1000, achievementDefinitions: [fixture({ id: "ONE", metric: "wallet.chips", target: 100, amount: 7 }),
+    fixture({ id: "TEAM", metric: "wallet.chips", scope: "COOPERATIVE", source: "EACH", target: 100, amount: 10 }),
+    fixture({ id: "NEW", metric: "wallet.peakChips", target: 1215, amount: 6 })] }));
+
+it("레이즈 두 번과 콜 한 번은 양쪽에 추가 베팅 세 번, 공동 라운드 한 번으로 남는다", () => withApi(async (context) => {
+    const { request, command } = context;
+    const { a, b, dealt } = await dealFor(context);
+    let round = dealt;
+    for (const [player, action, amount] of [[a, "bet", 120], [b, "raise", 140], [a, "raise", 160],
+        [b, "call"], [a, "stand"], [b, "stand"]]) {
+        const response = await command("game/action", player.cookie, round, { action, amount });
+        expect(response.status).toBe(200);
+        round = response.data;
+    }
+    for (const player of [a, b]) {
+        const list = await request("achievements", player.cookie);
+        expect(item(list, "ACCEPTED").value).toBe(3);
+        expect(item(list, "ROUNDS").value).toBe(1);
+    }
+}, { achievementDefinitions: [fixture({ id: "ACCEPTED", metric: "settled.bet.additionalConfirmed", target: 10 }),
+    fixture({ id: "ROUNDS", scope: "COOPERATIVE", metric: "bet.roundsWithAdditional" })] }));

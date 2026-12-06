@@ -2,7 +2,7 @@ import { IDS, opponentOf } from "../game/betting.js";
 import { accrueChips, chipCreditLimit, creditChips } from "../services/economy.js";
 import { authenticate, demand, RoomError } from "../services/roomAuth.js";
 import { walletFor } from "../services/shop.js";
-import { advanceBackfill, backfillDone, metricTotals } from "./backfill.js";
+import { advanceBackfill, historyComplete, metricTotals } from "./backfill.js";
 import { add, addCurrentMetrics, ensureAchievements, recordWallet } from "./metrics.js";
 
 const matches = (value, operator, target) => value !== null &&
@@ -20,7 +20,7 @@ const progressPercent = (value, target, operator, achieved) => {
     return Math.max(0, Math.min(99, Math.floor(ratio * 100)));
 };
 
-const evaluateCondition = (definition, facts, playerId) => {
+export const evaluateCondition = (definition, facts, playerId) => {
     const { metric, operator, target, source } = definition.condition;
     if (definition.evaluate) {
         const result = definition.evaluate(playerId ? { players: { [playerId]: facts.players[playerId] }, playerId } : facts);
@@ -63,7 +63,7 @@ const getFacts = (state, { gold, inventories }, retroactive) => {
 const evaluate = (state, assets, now, definitions, { live = false, only, domains } = {}) => {
     const ledger = state.achievements;
     const evidence = new Map();
-    const filled = backfillDone(ledger.backfill);
+    const filled = historyComplete(ledger);
     for (const definition of definitions) {
         const { id, condition, retroactive, scope, version } = definition;
         if (domains && !definition.domains.some((domain) => domains.includes(domain))) continue;
@@ -80,8 +80,9 @@ const evaluate = (state, assets, now, definitions, { live = false, only, domains
             } catch {
                 continue;
             }
-            const complete = ready && progress.achieved;
-            const occurred = complete && live && previous?.version === version && previous.ready;
+            // A positive threshold proved by settled facts can be claimed while older pages are still loading.
+            const complete = progress.achieved && (ready || condition.operator === "GTE" && condition.target > 0);
+            const occurred = complete && live && filled && previous?.version === version && previous.ready;
             const next = { version, value: progress.value, target: condition.target, ready,
                 percent: progressPercent(progress.value, condition.target, condition.operator, complete),
                 ...(progress.contributions && { contributions: progress.contributions }),
@@ -98,7 +99,7 @@ const definitionView = (ledger, definition, id, names) => {
     const completed = record?.confirmedAt != null || Boolean(claim);
     const contributions = record?.contributions;
     const other = opponentOf(id);
-    return { id: key, scope, category, name, description, icon, reward: claim ? { type: "CHIPS", amount: claim.chips } : reward,
+    return { id: key, scope, category, name, description, icon, source: condition.source, reward: claim ? { type: "CHIPS", amount: claim.chips } : reward,
         value: record?.value ?? null, target: record?.target ?? condition.target, percent: completed ? 100 : record?.percent ?? 0,
         status: claim ? "CLAIMED" : completed ? "COMPLETED" : "IN_PROGRESS",
         ...(record?.confirmedAt != null && { completedAt: record.completedAt, confirmedAt: record.confirmedAt }),
@@ -112,19 +113,22 @@ const listView = (ledger, id, names, definitions) => {
     const items = definitions.map((entry) => definitionView(ledger, entry, id, names));
     const total = items.length;
     const claims = items.filter(({ status }) => status === "CLAIMED").length;
-    const unclaimed = items.filter(({ status }) => status === "COMPLETED").length;
-    return { items, summary: { total, completed: unclaimed + claims, claimed: claims, unclaimed, percent: total ? Math.round((unclaimed + claims) * 100 / total) : 0 },
-        backfillPending: !backfillDone(ledger.backfill) };
+    const available = items.filter(({ status }) => status === "COMPLETED");
+    const unclaimed = available.length;
+    const unclaimedChips = available.reduce((sum, item) => sum + item.reward.amount, 0);
+    return { items, summary: { total, completed: unclaimed + claims, claimed: claims, unclaimed, unclaimedChips, percent: total ? Math.round((unclaimed + claims) * 100 / total) : 0 },
+        backfillPending: !historyComplete(ledger) };
 };
 
-const validRequest = (body) => typeof body.id === "string" &&
+const validRequest = (body, all) => body && typeof body === "object" && (all || typeof body.id === "string") &&
     typeof body.requestId === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(body.requestId) &&
-    Object.keys(body).every((key) => key === "id" || key === "requestId");
+    Object.keys(body).every((key) => (!all && key === "id") || key === "requestId");
 
 export const createAchievements = ({ repository, names, definitions, clock, randomChipAmount }) => {
     const active = definitions.filter(({ enabled }) => enabled);
     const catalog = new Map(active.map((definition) => [definition.id, definition]));
     const transact = async (actor, body) => {
+        const all = body && !Object.hasOwn(body, "id");
         const lookup = body && { id: actor?.id, requestId: body.requestId.toLowerCase() };
         for (let attempt = 0; attempt < 12; attempt++) {
             const assets = await repository.readSnapshot(lookup);
@@ -138,36 +142,44 @@ export const createAchievements = ({ repository, names, definitions, clock, rand
             let creditedReceipts;
             let receipt = assets.receipt;
             if (!body) {
-                if (!backfillDone(ledger.backfill)) creditedReceipts = await advanceBackfill(ledger, repository);
+                if (!historyComplete(ledger)) creditedReceipts = await advanceBackfill(ledger, repository);
                 evaluate(state, assets, now, active, { only: id });
             } else if (receipt) {
-                demand(receipt.kind === "achievement" && receipt.achievementId === body.id, "TRANSACTION_CONFLICT", "이미 다른 거래에 사용한 요청입니다.");
+                demand(all ? receipt.kind === "achievementAll" : receipt.kind === "achievement" && receipt.achievementId === body.id, "TRANSACTION_CONFLICT", "이미 다른 거래에 사용한 요청입니다.");
             } else {
-                const definition = catalog.get(body.id);
-                demand(definition, "ACHIEVEMENT_UNAVAILABLE", "현재 받을 수 있는 업적이 아닙니다.", 404);
-                demand(!claimsFor(ledger, id)?.[body.id], "ACHIEVEMENT_CLAIMED", "이미 보상을 받았습니다.");
+                const definition = all ? null : catalog.get(body.id);
+                demand(all || definition, "ACHIEVEMENT_UNAVAILABLE", "현재 받을 수 있는 업적이 아닙니다.", 404);
+                if (!all) demand(!claimsFor(ledger, id)?.[body.id], "ACHIEVEMENT_CLAIMED", "이미 보상을 받았습니다.");
                 const accrued = accrueChips(state, now, id, randomChipAmount);
                 if (accrued) recordWallet(state, assets.gold);
-                const records = instanceFor(ledger, definition, id);
-                if (records[body.id]?.confirmedAt == null) {
-                    demand(!definition.retroactive || backfillDone(ledger.backfill), "ACHIEVEMENT_BACKFILL_PENDING", "이전 플레이 기록을 반영하는 중입니다.");
-                    evaluate(state, assets, now, [definition], { only: id });
-                    demand(records[body.id]?.confirmedAt != null, "ACHIEVEMENT_IN_PROGRESS", "업적 조건을 충족하면 보상을 받을 수 있습니다.");
+                const candidates = all ? active : [definition];
+                evaluate(state, assets, now, candidates, { only: id });
+                const eligible = candidates.filter((entry) => instanceFor(ledger, entry, id)[entry.id]?.confirmedAt != null && !claimsFor(ledger, id)?.[entry.id]);
+                if (!all && !eligible.length) {
+                    demand(!definition.retroactive || historyComplete(ledger), "ACHIEVEMENT_BACKFILL_PENDING", "이전 플레이 기록을 반영하는 중입니다.");
+                    throw new RoomError("ACHIEVEMENT_IN_PROGRESS", "업적 조건을 충족하면 보상을 받을 수 있습니다.");
                 }
-                const chips = definition.reward.amount;
+                const chips = eligible.reduce((sum, entry) => sum + entry.reward.amount, 0);
                 const player = state.players[id];
-                demand(chips <= chipCreditLimit(state.game) - player.chips, "CHIP_OVERFLOW", "지급할 칩이 안전하게 처리할 수 있는 범위를 초과합니다.", 400);
-                creditChips(player, chips);
-                add(ledger.live.players[id], "wallet.achievementClaims");
-                add(ledger.live.players[id], "wallet.achievementChips", chips);
-                receipt = { kind: "achievement", achievementId: body.id, version: definition.version, chips, balance: player.chips, time: now, requestId: lookup.requestId };
+                demand(Number.isSafeInteger(chips) && chips <= chipCreditLimit(state.game) - player.chips, "CHIP_OVERFLOW", "지급할 칩이 안전하게 처리할 수 있는 범위를 초과합니다.", 400);
+                if (eligible.length) {
+                    creditChips(player, chips);
+                    add(ledger.live.players[id], "wallet.achievementClaims", eligible.length);
+                    add(ledger.live.players[id], "wallet.achievementChips", chips);
+                }
                 const claims = (ledger.claims ??= {});
-                (claims[id] ??= {})[body.id] = { chips, time: now, requestId: receipt.requestId };
+                const personal = (claims[id] ??= {});
+                const awards = eligible.map(({ id: key, version, reward }) => {
+                    personal[key] = { chips: reward.amount, time: now, requestId: lookup.requestId };
+                    return { achievementId: key, version, chips: reward.amount };
+                });
+                receipt = { ...(all ? { kind: "achievementAll", awards } : { kind: "achievement", ...awards[0] }),
+                    chips, balance: player.chips, time: now, requestId: lookup.requestId };
                 transaction = { id, receipt };
                 recordWallet(state, assets.gold);
                 evaluate(state, assets, now, active, { live: true, domains: ["wallet"] });
             }
-            if (JSON.stringify(state) !== assets.before) {
+            if (transaction || JSON.stringify(state) !== assets.before) {
                 state.revision = (state.revision ?? 0) + 1;
                 if (!await repository.commit(assets.before, JSON.stringify(state), [], null, { transaction, creditedReceipts })) continue;
             }
@@ -178,13 +190,15 @@ export const createAchievements = ({ repository, names, definitions, clock, rand
     };
     return {
         list: (actor) => transact(actor),
-        claim: (actor, body) => {
-            demand(validRequest(body), "INVALID_BODY", "업적 보상 요청을 확인해 주세요.", 400);
+        claim: (actor, body, all = false) => {
+            demand(validRequest(body, all), "INVALID_BODY", "업적 보상 요청을 확인해 주세요.", 400);
             return transact(actor, body);
         },
         observe: (state, assets, now, domains) => {
             if (active.length) evaluate(state, assets, now, active, { live: true, domains });
         },
+        unclaimed: (state, id) => active.reduce((count, entry) => count + Number(
+            instanceFor(state.achievements, entry, id)[entry.id]?.confirmedAt != null && !claimsFor(state.achievements, id)?.[entry.id]), 0),
         notices: (state, id, now) => active.flatMap((definition) => {
             const record = instanceFor(state.achievements, definition, id)[definition.id];
             return record?.completedAt != null && record.completedAt >= (state.seats[id]?.joinedAt ?? 0) &&

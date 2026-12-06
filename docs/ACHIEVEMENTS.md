@@ -1,15 +1,15 @@
 # 업적 개발 안내
 
-운영 Registry는 빈 목록으로 시작합니다. 업적을 등록하기 전에도 서버는 확정된 게임 활동과 영구 재화 거래를 수집합니다. 화면의 업적 목록과 보상 API는 Registry의 활성 정의를 읽습니다.
+운영 Registry는 개인 142개와 함께 40개를 제공합니다. 활성 정의의 ID·조건·지표·보상·소급 근거는 [운영 업적 목록](ACHIEVEMENTS_CATALOG.md)에 정리했습니다. [원본 요구사항](ACHIEVEMENTS_V2_REQUIREMENTS.md)
 
 ## 업적 등록
 
-1. [Registry](../server/achievements/registry.js)의 `ACHIEVEMENT_DEFINITIONS`에 정의를 추가합니다. 각 항목에 고유한 `id`, 한국어 `name`·`description`, `scope`, `category`, `condition`, `reward`, 양의 정수 `version`을 작성합니다. `order`는 표시 순서이고, `icon`은 카드의 아이콘입니다.
+1. [운영 카탈로그](../server/achievements/catalog.js)에 안정적인 ID로 항목을 추가합니다. [Registry](../server/achievements/registry.js)의 `ACHIEVEMENT_DEFINITIONS`가 이 목록을 읽습니다. 각 항목에 고유한 `id`, 한국어 `name`·`description`, `scope`, `category`, `condition`, `reward`, 양의 정수 `version`을 작성합니다. `order`는 표시 순서이고, `icon`은 카드의 아이콘입니다.
 2. 개인 업적은 `scope: "PERSONAL"`과 `condition.source: "SELF"`를 사용합니다. 조건의 `metric`에 아래 지표를 넣고 `operator`를 `GTE`, `LTE`, `EQ` 중 고른 뒤 안전한 정수 `target`을 지정합니다. 관측값이 없는 최대·최소와 정확값 조건에는 달성에 사용할 값이 없습니다.
 3. 함께 업적은 `scope: "COOPERATIVE"`를 사용합니다. `GROUP`은 공동 라운드나 게임 같은 고유 활동, `SUM`은 두 사람의 개별 값 합계, `EACH`는 두 사람 모두에게 같은 비교 조건을 적용합니다. `SUM`과 `EACH`는 각자의 기여도도 반환합니다.
 4. 보상은 `reward: { type: "CHIPS", amount }`로 작성합니다. 실제 지급량을 양의 안전한 정수로 설정합니다. 같은 주제의 단계는 각기 다른 ID를 사용합니다. 한 번 공개한 ID는 해당 업적을 계속 가리킵니다. 표시와 조건을 보정할 때는 `version`을 올립니다. 확정된 달성과 수령은 이전 버전에서도 이어집니다.
 5. `enabled`와 `retroactive`의 기본값은 `true`입니다. 비활성 정의는 목록과 신규 수령에서 제외됩니다. `retroactive: false`는 업적 장부 도입 이후 누적치와 현재 보유 상태를 사용합니다. 수집 도입 이후에 등록하는 소급형 업적에는 기존 실시간 지표와 확인된 과거 실적이 함께 반영됩니다.
-6. 분류 이름과 키는 [공통 메타데이터](../shared/achievements.js)에 추가합니다. 화면의 개인·함께 필터와 가이드에 자동 반영됩니다. 아이콘은 업적 카드의 아이콘 목록에 등록합니다. 기본값은 `trophy`입니다. [공통 업적 카드](../src/components/achievements/AchievementCard.jsx)
+6. 분류 이름과 키는 [공통 메타데이터](../shared/achievements.js)에 추가합니다. 화면의 개인·함께 필터에 반영됩니다. 아이콘은 업적 카드의 아이콘 목록에 등록합니다. 기본값은 `trophy`입니다. [공통 업적 카드](../src/components/achievements/AchievementCard.jsx)
 7. 정의를 테스트 환경에 전달해 비교, 정산, 보상, 재시도를 검증합니다. [테스트 전용 정의](../tests/fixtures/achievements.js) · [HTTP 통합 테스트](../tests/integration/achievements.test.js) · [브라우저 테스트](../tests/e2e/achievements.spec.js)
 
 단순 비교보다 복잡한 조건은 정의의 `evaluate`에 동기 순수 함수를 등록합니다. 개인 업적에는 `{ players, playerId }`가 전달되며 `players[playerId]`에서 본인 지표를 읽습니다. 함께 업적에는 두 프로필의 `players`와 공동 지표 `group`이 전달됩니다. 함수는 `{ value, achieved, contributions? }`를 반환합니다. `value`는 정수 또는 `null`, `achieved`는 불리언, 기여도는 프로필 ID별 정수입니다. 여러 조건은 이 함수 안에서 함께 평가하고 카드의 목표 `condition.target`을 지정합니다. 의존 영역 `domains`에 `game`, `shop`, `wallet` 중 필요한 값을 지정하면 관련 커밋에서만 다시 평가합니다.
@@ -50,3 +50,29 @@
 보상 요청은 HttpOnly 세션, Origin, 서버의 활성 정의, 확정 달성과 미수령 상태를 확인합니다. 같은 Redis CAS가 칩, `claims[프로필 ID][업적 ID]`와 영구 영수증을 저장합니다. 동일 요청은 이전 영수증과 최신 지갑으로 복구됩니다. 함께 업적에는 현재 두 프로필의 안정적인 그룹 ID를 사용하며 각 프로필의 수령 표식은 독립적입니다.
 
 기록·전체 초기화에도 수집 지표, 백필 커서, 달성·미수령·수령 정보는 유지됩니다. 보상은 직접 수령해야 지급됩니다. 확정된 실시간 달성은 해당 플레이어의 화면에 짧게 표시하고, 과거 기록의 일괄 달성은 목록에 반영합니다.
+
+## 2차 지표와 판정
+
+| 계열 | 수집 기준 |
+|---|---|
+| 플레이·베팅·이벤트·지갑 | `play.roundsCompleted`, `bet.initialConfirmed`, `bet.wagered`, `bet.roundsWithAdditional`, `score.targetsReached`, `event.rounds`, 골드 획득·무료 지급 구간·잔액 최고치와 거래 횟수 등 기존 지표를 재사용합니다. |
+| 정상 승패·연속 | `normal.wins/losses`는 폴드를 제외합니다. `normal.winStreak/recovery`는 정상 승패 순서를 비교합니다. 무승부와 폴드는 현재 연속을 유지합니다. 연패 뒤 승리 시점에 회복 기록을 확정합니다. |
+| 개인 점수·카드 | `score.exact.<목표>`, 1점 차와 목표 직전 승리, Natural 승리, 0·음수 종료를 별도로 셉니다. 실제 카드 최대 수와 조합은 원래 랭크·문양을 사용하고 Copy를 제외합니다. 최초 두 장 승리는 추가 획득과 카드 구성 변경 이력까지 확인합니다. |
+| 획득·복구 | 완료된 Hit, 원래 마이너스의 실제 획득, 목표 초과 뒤 복구를 구분합니다. 마이너스 카드의 추가로 유효 점수가 된 뒤 정상 승리한 라운드는 한 번만 셉니다. 정확한 복구는 추가 직후와 최종 승리 점수가 모두 목표여야 합니다. |
+| 확정 행동·효과 | `settled.*`는 완료 라운드의 횟수입니다. 레이즈는 이전 제안을 수락하고 새 제안을 냅니다. 보험 지급과 행운 추가 배당은 지급 라운드 수, Nullify·Steal은 실제 발동 수를 씁니다. |
+| 공동 기록 | 두 정산에서 유효 점수·목표·Natural·각자의 복구·능력 조합·실제 카드 수를 대조합니다. 공동 라운드는 1회, 공동 베팅 원금은 양측 합계, 각자 100회 조건은 두 사람 중 작은 진행도로 평가합니다. |
+| 상품·동물 | `shop.products`는 동물·능력 구매 거래 수, `shop.productGold`는 상품 금액입니다. 현재 장착을 문양별로 비교하며 DEFAULT를 제외합니다. 같은 시점의 동물 교집합·초기 5종 스페셜 보유와 초기 ID 목록을 사용합니다. |
+
+[정산 판정](../server/achievements/roundMetrics.js) · [복합 평가](../server/achievements/evaluators.js) · [고정 컬렉션과 장착 계산](../server/achievements/collectionMetrics.js)
+
+### v2 소급 진행
+
+기존 백필과 실시간 장부를 보존합니다. `achievements.v2`는 처음 접근한 CAS에서 현재 기록 세대·행 수를 고정합니다. v1 이전, v1 실시간 수집 기간, v2 이후의 경계를 구분합니다. 각 전적 커서는 한 단계에 최대 40행, 각 영수증 커서는 최대 40개를 처리합니다. 새 정산은 실시간에만 추가합니다. 이전 영수증은 `achievement:credited:v2:…` 표식과 함께 확정하고 새 영수증의 `metricVersion: 2`는 건너뜁니다. 일반 게임 폴링에서는 전적·영수증을 스캔하지 않습니다.
+
+취소가 없었던 v1 실시간 행동의 확정 수와 전적에서 확인한 하한은 겹치는 범위의 큰 값을 사용합니다. 검증 가능한 이전 음수 카드와 이전 추가 베팅 라운드를 별도로 합칩니다. 둘 중 한쪽의 전적이 빠지거나 순서에 공백이 생기면 해당 구간을 연결해 연승을 만들지 않습니다. 달성 근거가 충분한 양의 누적 조건은 나머지 백필이 진행 중에도 수령할 수 있습니다. 소급 확인 시각은 `confirmedAt`이며 실제 시각을 모르면 `completedAt`은 null입니다.
+
+### 일괄 수령과 조회
+
+서버가 인증 프로필의 확정·미수령 개인 및 공동 업적을 선택하고, 선택한 각각의 칩 수량과 합계를 한 CAS로 기록합니다. 개별 수령과 같은 `claims[프로필][업적]`을 쓰며 영수증의 `awards`에는 지급한 ID·버전·칩이 담깁니다. 빈 요청도 0칩 영수증이 남아 같은 요청이 나중에 달성한 보상을 가져가지 않습니다. 지급 후 새로 충족한 최고 잔액 조건은 다음 요청에서 받습니다.
+
+헤더는 방 응답의 확정 개수만 표시합니다. 페이지가 받은 활성 목록에서 검색·필터·정렬과 탭별 카테고리 집계를 처리합니다. 과거 백필 확정에는 실시간 토스트가 발생하지 않습니다.

@@ -31,8 +31,10 @@ export const guideGroups = [
         article("shop", "상점 이용 안내", Shop, ["gold", "inventory"]),
         article("inventory", "내 보관함", Inventory, ["shop", "special-abilities"])
     ] },
+    { group: "업적", entries: [
+        article("achievements", "업적 이용 방법", AchievementsGuide, ["chips", "gameplay"])
+    ] },
     { group: "기타", entries: [
-        article("achievements", "업적 이용 방법", AchievementsGuide, ["chips", "gameplay"]),
         article("faq", "자주 묻는 질문", Faq, ["gameplay", "shop"])
     ] }
 ];

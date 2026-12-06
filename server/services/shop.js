@@ -1,7 +1,7 @@
 import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
 import { SHOP_ACTIVITY_VERSION } from "../achievements/backfill.js";
-import { ensureAchievements, recordShopReceipt, recordWallet } from "../achievements/metrics.js";
+import { ensureAchievements, recordShopReceipt, recordShopV2, recordWallet } from "../achievements/metrics.js";
 import { buyAnimal, cosmeticsFor, equipStyles, sameStyles } from "./cosmetics.js";
 import { accrueChips, balancesCanRescue, chipCreditLimit, creditChips, economyView } from "./economy.js";
 import { authenticate, demand, RoomError } from "./roomAuth.js";
@@ -83,8 +83,9 @@ export const createShop = ({ repository, names, clock, randomChipAmount, achieve
                         kind === "purchase" && (receipt.kind ?? "purchase") === "purchase" ? "PURCHASE_CONFLICT" : "TRANSACTION_CONFLICT", "이미 다른 거래에 사용한 요청입니다.");
                 } else if (kind) {
                     const { gold, inventory, details } = apply(state, id, snapshot, body);
-                    receipt = { kind, ...details, requestId: lookup.requestId, time: now, activityVersion: SHOP_ACTIVITY_VERSION };
+                    receipt = { kind, ...details, requestId: lookup.requestId, time: now, activityVersion: SHOP_ACTIVITY_VERSION, metricVersion: 2 };
                     recordShopReceipt(ledger.live.players[id], receipt);
+                    recordShopV2(ledger.live.players[id], receipt);
                     ledger.revision++;
                     transaction = { id, gold, receipt };
                     inventories = inventory ? [{ id, inventory }] : [];

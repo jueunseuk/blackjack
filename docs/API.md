@@ -21,6 +21,7 @@
 | GET | statistics/history | `offset`부터 최대 20개 기록 |
 | GET | achievements | 인증된 업적 목록과 본인 기준 요약. 필요 시 과거 기록의 다음 묶음을 반영 |
 | POST | achievements/claim | 업적 `id`, UUID `requestId` |
+| POST | achievements/claim-all | UUID `requestId`. 본인의 모든 확정·미수령 보상을 한 번에 지급 |
 | GET | settings | 서비스 설정 조회 |
 | PATCH | settings/chips | 이전 직접 수정 경로. 인증 후 410 반환 |
 | POST | settings/reset/statistics | 입장 암호 `password` |
@@ -93,3 +94,5 @@ Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받�
 `GET /api/achievements`는 `{items,summary,backfillPending}`를 반환합니다. 활성 정의마다 유형, 카테고리, 진행도, 목표와 보상, `IN_PROGRESS`·`COMPLETED`·`CLAIMED` 상태를 제공합니다. 공동 업적에는 고정 그룹 ID, 두 사람의 이름과 제공 가능한 기여도, 상대 수령 여부가 들어갑니다. 방 응답의 `achievementNotices`는 해당 프로필에서 최근 달성한 업적의 ID와 이름 목록입니다.
 
 `POST /api/achievements/claim`은 본인의 완료 업적에 서버 정의의 칩을 지급합니다. 성공하면 갱신된 목록, `receipt`, `wallet`을 반환합니다. 동일 요청 재전송에는 원래 영수증과 현재 지갑을 반환합니다. 아직 달성하지 않은 업적은 `ACHIEVEMENT_IN_PROGRESS`, 필요한 과거 검증 중이면 `ACHIEVEMENT_BACKFILL_PENDING`, 새 요청으로 중복 수령하면 `ACHIEVEMENT_CLAIMED`, 미등록·비활성 업적은 `ACHIEVEMENT_UNAVAILABLE`입니다.
+
+`summary.unclaimedChips`는 현재 프로필의 미수령 칩 합계입니다. 방 응답의 `unclaimedAchievements`는 개인·공동을 합산한 미수령 개수입니다. 일괄 수령은 개별 수령과 같은 목록·지갑과 `kind: "achievementAll"` 영수증을 반환합니다. `awards`는 지급한 업적 ID·버전·칩 배열입니다. 빈 목록도 성공한 0칩 거래입니다. 같은 요청 ID에는 최초 지급 결과가 반환되며 개별 수령 등 다른 거래에 쓰면 충돌합니다.

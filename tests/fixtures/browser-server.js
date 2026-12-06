@@ -84,6 +84,20 @@ const server = await createServer({
                     res.statusCode = 204;
                     return res.end();
                 }
+                if (req.method === "POST" && url.pathname === "/__browser/achievement-history") {
+                    const before = await repository.read();
+                    const state = JSON.parse(before);
+                    delete state.achievements;
+                    const entries = Array.from({ length: 42 }, (_, index) => ({
+                        index, generation: 0, record: { playerId: index % 2 ? "PLAYER_TWO" : "PLAYER_ONE",
+                            gameId: "archive", roundId: `past-${Math.floor(index / 2)}`, rulesVersion: 7,
+                            hands: [{ result: "PUSH", score: 19 }], initialBet: 10, totalBet: 10 }
+                    }));
+                    state.historyCount = entries.length;
+                    state.revision++;
+                    res.statusCode = await repository.commit(before, JSON.stringify(state), entries) ? 204 : 409;
+                    return res.end();
+                }
                 if (req.method === "POST" && url.pathname === "/__browser/legacy-hands") {
                     const before = await repository.read();
                     const state = JSON.parse(before);

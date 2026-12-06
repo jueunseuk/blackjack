@@ -134,8 +134,8 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 data = await room.settings(actor);
             } else if (route === "GET achievements") {
                 data = await achievements.list(actor);
-            } else if (route === "POST achievements/claim") {
-                data = await achievements.claim(actor, await readBody(req));
+            } else if (route === "POST achievements/claim" || route === "POST achievements/claim-all") {
+                data = await achievements.claim(actor, await readBody(req), route === "POST achievements/claim-all");
             } else if (Object.hasOwn(SHOP, route)) {
                 const shop = createShop({ repository: storage, names, clock, randomChipAmount, achievements });
                 data = await shop[SHOP[route]](actor, req.method === "POST" ? await readBody(req) : undefined);

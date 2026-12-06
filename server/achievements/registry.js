@@ -1,6 +1,8 @@
 import { ACHIEVEMENT_CATEGORIES, ACHIEVEMENT_SCOPES } from "../../shared/achievements.js";
 
-export const ACHIEVEMENT_DEFINITIONS = Object.freeze([]);
+import { catalog } from "./catalog.js";
+
+export const ACHIEVEMENT_DEFINITIONS = Object.freeze(catalog);
 
 const validId = (id) => typeof id === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(id);
 const operations = ["GTE", "LTE", "EQ"];

@@ -11,18 +11,21 @@ const type = (page, name) => page.getByRole("navigation", { name: "업적 유형
 const card = (page, name) => page.getByRole("article", { name, exact: true });
 const achievementToast = (page, name) => page.getByRole("status").filter({ hasText: `업적 달성 · ${name}` });
 
-test("홈과 직접 주소로 접근하고 빈 목록과 필터가 화면 크기 및 새로고침에 따라 유지된다", async ({ page, request }) => {
+test("헤더와 직접 주소로 운영 업적에 접근하고 검색·필터·정렬·일괄 수령과 가이드를 사용한다", async ({ page, request }) => {
     await request.post("/__browser/reset");
     await page.setViewportSize({ width: 320, height: 820 });
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "업적", exact: true })).toBeVisible();
+    const nav = page.getByRole("navigation", { name: "주 메뉴" });
+    await expect(nav.getByRole("link", { name: "업적", exact: true })).toBeVisible();
+    expect(await nav.locator('a[href="/achievements"] + a[href="/shop"]').count()).toBe(1);
     await page.goto("/achievements?scope=COOPERATIVE");
     await expect(page).toHaveURL(/join$/);
     await join(page, "PLAYER_ONE");
     await expect(page).toHaveURL(/achievements\?scope=COOPERATIVE$/);
     await expect(type(page, "함께 업적")).toHaveAttribute("aria-current", "page");
-    await expect(page.getByText("0%", { exact: true })).toBeVisible();
-    await expect(page.getByText("아직 등록된 업적이 없습니다.")).toBeVisible();
+    await expect(page.getByRole("article")).toHaveCount(40);
+    await expect(type(page, "개인 업적")).toContainText("1 / 142");
+    await expect(nav.getByRole("link", { name: "업적, 미수령 보상 1개" })).toBeVisible();
     await page.getByLabel("카테고리").selectOption("SCORE");
     await page.getByLabel("상태").selectOption("COMPLETED");
     await page.reload();
@@ -30,13 +33,29 @@ test("홈과 직접 주소로 접근하고 빈 목록과 필터가 화면 크기
     await expect(page.getByLabel("상태")).toHaveValue("COMPLETED");
     await type(page, "개인 업적").click();
     await expect(type(page, "개인 업적")).toHaveAttribute("aria-current", "page");
+    await page.getByLabel("카테고리").selectOption("");
+    await page.getByLabel("상태", { exact: true }).selectOption("");
+    await expect(page.getByRole("article")).toHaveCount(142);
+    await page.getByLabel("업적 검색").fill("  reDRAW ");
+    await expect(card(page, "새로운 기회")).toBeVisible();
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await page.getByLabel("정렬").selectOption("progress");
+    await page.getByLabel("업적 검색").fill("검색 결과 없음");
+    await expect(page.getByText("조건에 맞는 업적이 없습니다.")).toBeVisible();
+    await button(page, "모두 받기").click();
+    await expect(button(page, "모두 받기")).toBeDisabled();
+    await expect(nav.getByRole("link", { name: "업적", exact: true })).toBeVisible();
+    await page.getByLabel("업적 검색").fill("");
+    await page.getByLabel("정렬").selectOption("available");
+    await page.getByLabel("상태", { exact: true }).selectOption("CLAIMED");
+    await expect(card(page, "작은 저축")).toBeVisible();
     for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 820 });
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await page.getByRole("link", { name: "업적 가이드" }).click();
     await expect(page.getByRole("heading", { name: "업적 이용 방법", exact: true })).toBeVisible();
-    await expect(page.getByText(/세부 업적 목록은 준비 중/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "이전 플레이 기록" })).toBeVisible();
 });
 
 test("개인 업적 보상 응답을 잃어도 새로고침 후 수령 결과를 복구하고 전체 초기화 안내를 표시한다", async ({ page, request }) => {
@@ -123,4 +142,29 @@ test("실제 라운드 정산 뒤 공동 기여도를 공개하고 두 플레이
         await mobile.close();
         await desktop.close();
     }
+});
+
+test("과거 라운드를 나누어 반영하고 새 플레이 없이 공동 보상을 받는다", async ({ page, request }) => {
+    await request.post("/__browser/reset");
+    await page.goto("/join");
+    await join(page, "PLAYER_ONE");
+    expect((await request.post("/__browser/achievement-history")).status()).toBe(204);
+    let release;
+    const afterNotice = new Promise((resolve) => { release = resolve; });
+    let pages = 0;
+    await page.route("**/api/achievements", async (route) => {
+        if (pages++ > 0) await afterNotice;
+        await route.continue();
+    });
+    await page.goto("/achievements?scope=COOPERATIVE&q=함께하는", { waitUntil: "commit" });
+    try {
+        await expect(page.getByText("이전 플레이 기록을 반영하고 있습니다. 일부 업적의 진행도가 변경될 수 있습니다.")).toBeVisible();
+    } finally {
+        release();
+    }
+    await expect(page.getByText("이전 플레이 기록을 반영하고 있습니다. 일부 업적의 진행도가 변경될 수 있습니다.")).toBeHidden();
+    await expect(card(page, "함께하는 시간")).toContainText("보상 받기");
+    await button(page, "모두 받기").click();
+    await expect(card(page, "함께하는 시간")).toContainText("내 보상 수령 완료");
+    await expect(card(page, "함께하는 시간")).toContainText("Player 2 보상 미수령");
 });

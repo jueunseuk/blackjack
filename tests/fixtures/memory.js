@@ -49,7 +49,7 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
             const end = Math.min(start + count, keys.length);
             return { cursor: end === keys.length ? "0" : String(end), keys: keys.slice(start, end).map((key) => `shop:receipt:${key}`) };
         },
-        uncreditedAchievementReceipts: async (keys) => keys.filter((key) => !credited.has(key)).map((key) => ({
+        uncreditedAchievementReceipts: async (keys, prefix = "") => keys.filter((key) => !credited.has(prefix + key)).map((key) => ({
             key, id: key.split(":")[2], receipt: structuredClone(receipts.get(key.slice("shop:receipt:".length)) ?? null)
         })),
         limit: async (key) => {
