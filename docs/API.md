@@ -39,7 +39,7 @@
 
 ## 플레이어별 게임 응답
 
-게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 규칙 버전 6·7의 카드 조작 `turn`은 `{id}`이며, 배분 후 `hands`에는 플레이어별 핸드가 한 개씩 있습니다. 베팅 협의에서는 `offer`의 `responderId`가 응답 차례입니다. `bets`는 플레이어별 누적 공통 차감액, `initialBet`은 수락한 최초 금액, 공개 핸드의 `bet`은 확정 원금입니다. 이전 라운드는 저장된 `turn.index`와 `individualBets`를 제공할 수 있습니다. `game.betting`은 제안 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
+게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 규칙 버전 6~8의 카드 조작 `turn`은 `{id}`이며, 배분 후 `hands`에는 플레이어별 핸드가 한 개씩 있습니다. 베팅 협의에서는 `offer`의 `responderId`가 응답 차례입니다. `bets`는 플레이어별 누적 공통 차감액, `initialBet`은 수락한 최초 금액, 공개 핸드의 `bet`은 확정 원금입니다. 이전 라운드는 저장된 `turn.index`와 `individualBets`를 제공할 수 있습니다. `game.betting`은 제안 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
 
 제거된 `double`과 `split`을 포함한 미지원 행동은 인증 확인 후 HTTP 400 `UNSUPPORTED_ACTION`으로 반환합니다. 이 요청으로 카드, 칩, 골드, 능력 또는 차례가 변경되는 일은 없습니다.
 
@@ -49,9 +49,11 @@
 
 라운드 응답은 `targetScore`와 `event`를 초기 베팅 전에 제공합니다. 이벤트 미발생은 `null`입니다. 행운의 숫자는 `{type:"luckyNumber",luckyNumber}`로 전달합니다. 효과가 있는 공개 카드에는 유효 점수 `points`, 반전 `reversed` 및 복제 `copy` 여부를 필요한 경우 표시합니다.
 
-`game.abilities`에는 내 특수 능력 `items`, 양쪽 특수 능력 `remaining`, 이번 라운드 `used`, `goldenBlessing`, `choice`를 전달합니다. `game.abilities.special`의 `items`는 내 스페셜 능력별 `count`와 사용 가능 여부를, `used`는 양쪽이 공개적으로 사용한 종류를 전달합니다. 방 응답의 `specialAbilities`는 내 영구 보관함 수량입니다. `items`에는 사용 불가 `reason`, 직접 고르는 공개 카드 `cardIds`·`otherCardIds`, 무작위 후보 `targetIds`가 포함될 수 있습니다. 이전 게임에서 선택형 교환·복제는 기존 대상 필드를 사용합니다.
+`game.abilities`에는 내 랜덤 능력 `items`, 양쪽 랜덤 능력 `remaining`, 이번 라운드 `used`, `goldenBlessing`, `choice`를 전달합니다. `game.abilities.special`의 `items`는 내 스페셜 능력별 `count`와 사용 가능 여부를, `used`는 양쪽이 공개적으로 사용한 종류를 전달합니다. 방 응답의 `specialAbilities`는 내 영구 보관함 수량입니다. `items`에는 사용 불가 `reason`, 직접 고르는 공개 카드 `cardIds`·`otherCardIds`, 무작위 대상 `targetIds`가 포함될 수 있습니다. 이전 게임에서 선택형 교환·복제는 기존 대상 필드를 사용합니다.
 
-Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받습니다. 확정 후 버전 7은 양쪽에 한 장씩 추가합니다. `ABILITY_USED`에는 서버에서 선정한 공개 `selectedIds`, 후보 `targetIds`, 제거한 `removedCard`가 필요에 따라 들어갑니다. 능력 이벤트의 상대 핸드는 처음 받은 두 장과 점수, 보정값을 숨깁니다. 무효화 카드는 `nullified: true`와 `points: 0`을 제공하며 정밀 보정은 공개가 허용된 핸드의 `precision`에 표시됩니다.
+스페셜 선택은 사용 요청에 `specialId: "specialChoice"`를 보냅니다. 대기 중 상대는 `{playerId, ability: "specialChoice"}`를 받습니다. 인증된 선택 소유자만 `options`를 받으며 각 카드에 `previewScore`가 추가됩니다. 공개 `ABILITY_USED`에는 `choiceCount: 3`이 붙고, `CHOICE_SELECTED`는 고른 공개 `card`와 해당 핸드 변경을 전달합니다. 관전 상태의 `choosingAbility`는 현재 스페셜 선택 종류만 표시합니다. 후보와 예상 점수, 폐기 카드는 공개 이벤트에 포함되지 않습니다. 이전 랜덤 선택은 소유자만 두 장을 받고 상대방은 `playerId`를 받습니다. 버전 7에서 확정하면 양쪽에 한 장씩 추가합니다.
+
+다른 능력의 `ABILITY_USED`에는 서버에서 선정한 공개 `selectedIds`, 공개 대상 `targetIds`, 제거한 `removedCard`가 필요에 따라 들어갑니다. 능력 이벤트의 상대 핸드는 처음 받은 두 장과 점수, 보정값을 숨깁니다. 무효화 카드는 `nullified: true`와 `points: 0`을 제공하며 정밀 보정은 공개가 허용된 핸드의 `precision`에 표시됩니다.
 
 정산 전 `game.abilities.pending`은 무효화·강탈을 사용한 순서대로 `{playerId,targetId,type,cardId}`를 제공하며 해당 사용 이벤트에는 `pending: true`가 붙습니다. 정산 후 `round.safeEffects`는 상태 `applied`·`returned`·`skipped`와 확인 가능한 대상 카드 정보를 제공합니다. 동일 라운드·요청 ID의 능력 입력이 달라지면 `REQUEST_CONFLICT`를 반환합니다.
 
@@ -81,7 +83,7 @@ Choice 대기 중 상대는 `playerId`만 받고 소유자는 `options`도 받�
 
 구매·교환·구제는 `{receipt,wallet}`을 반환합니다. 영수증은 `kind`, `requestId`, `time`과 거래 결과를 포함합니다. 구매는 상품·수량·개당 가격·총 결제액·거래 직후 골드와 보유 수량을, 교환은 수량·기본 칩·보너스 칩·비율·총 지급 칩·거래 직후 골드와 칩 잔액을 기록합니다. 구제는 지급 칩과 잔액을 기록합니다. 거래가 재전송되면 원래 영수증과 최신 지갑을 돌려줍니다.
 
-구매는 `insurance`, `nullify`, `surgicalRemoval`, `precision`, `steal`의 서버 가격을 확인합니다. 확인 가격이 달라지면 `PRICE_CHANGED`, 미판매 상품에는 `PRODUCT_UNAVAILABLE`, 잘못된 구매에는 `INVALID_PURCHASE`를 반환합니다. 기존 주문의 입력이 변경되면 `PURCHASE_CONFLICT`, 교환 수량이나 거래 종류가 바뀌면 `TRANSACTION_CONFLICT`입니다. 보유 골드가 부족하면 `INSUFFICIENT_GOLD`를 반환합니다.
+새 구매는 `insurance` 1골드, `nullify`·`surgicalRemoval`·`specialChoice` 2골드, `precision`·`steal` 3골드의 서버 가격으로 확인합니다. 기존 구매는 원래 확인 가격으로 같은 요청을 재전송하면 최초 영수증을 받습니다. 신규 주문의 확인 가격이 달라지면 `PRICE_CHANGED`, 미판매 상품에는 `PRODUCT_UNAVAILABLE`, 잘못된 구매에는 `INVALID_PURCHASE`를 반환합니다. 기존 주문의 입력이 변경되면 `PURCHASE_CONFLICT`, 교환 수량이나 거래 종류가 바뀌면 `TRANSACTION_CONFLICT`입니다. 보유 골드가 부족하면 `INSUFFICIENT_GOLD`를 반환합니다.
 
 교환 비율과 보너스는 서버가 계산합니다. 잘못된 수량은 `INVALID_EXCHANGE`, 안전한 정수 범위를 넘어서는 칩 지급은 `CHIP_OVERFLOW`를 반환합니다. 구제는 실제 칩이 10칩 미만일 때 100칩까지 채웁니다. 미정산 라운드는 `RESCUE_ACTIVE_ROUND`, 잔액 조건을 충족하지 못하면 `RESCUE_UNAVAILABLE`을 반환합니다.
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, abilityGuidePath, LEGACY_CHOICE } from "../../shared/abilities.js";
 import { cardStyleSlot, DEFAULT_CARD_STYLE } from "../../shared/cosmetics.js";
 import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
@@ -17,13 +17,16 @@ const metrics = [
     ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["perfectHands", "퍼펙트 핸드"], ["busts", "버스트"],
     ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
     ["refills", "이전 충전 횟수"], ["refillChips", "이전 충전량"], ["gold", "보유 골드 코인"], ["goldEarned", "기록 초기화 후 골드 획득"],
-    ["abilitiesUsed", "특수 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
+    ["abilitiesUsed", "랜덤 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
 ];
 const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
     return total ? (wins / total * 100).toFixed(1) : 0;
 };
-const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동" };
+const ruleLabels = {
+    1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표",
+    5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택"
+};
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -72,10 +75,11 @@ const History = ({ players, generation, historyCount }) => {
                 {row.negativeCards === true && row.negativeCardCounts && ` · 덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${row.negativeCardCounts[rank]}장`).join(" · ")}`}
             </Muted>
             {(row.event || row.ability || row.specialAbility || row.goldenBlessing || row.goldEarned) && <Muted>
-                {[row.event && eventTitle(row.event), row.ability && `${ABILITY_CATALOG[row.ability].name} 사용`,
-                    row.specialAbility && `${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
+                {[row.event && eventTitle(row.event), row.ability && `랜덤 능력 · ${ABILITY_CATALOG[row.ability].name} 사용`,
+                    row.specialAbility && `스페셜 능력 · ${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
                     row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
             </Muted>}
+            {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
             {row.cardStyles && Object.values(row.cardStyles).some((style) => style !== DEFAULT_CARD_STYLE) && <HistoricalCards>

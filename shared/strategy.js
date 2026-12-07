@@ -15,7 +15,7 @@ export const EVENTS = {
     goldenCard: { name: "황금 카드", english: "Golden Card", short: `숫자 7은 ${GOLDEN_POINTS}점`, help: `이번 라운드에서는 숫자 7 카드가 ${GOLDEN_POINTS}점으로 계산됩니다. 카드를 추가로 받을 때 주의하세요.` },
     luckyNumber: { name: "행운의 숫자", english: "Lucky Number", short: `승리 시 장당 +${LUCKY_PERCENT}%`, help: `지정된 숫자 카드를 보유한 채 점수 비교에서 승리하면 한 장당 해당 핸드의 확정 베팅액의 ${LUCKY_PERCENT}%를 추가로 받습니다. 최대 ${LUCKY_CAP}%까지 적용되며 복제 카드와 J·Q·K는 제외됩니다.` },
     limitedChoice: { name: "제한된 선택", english: "Limited Choice", short: `핸드당 최대 ${HAND_LIMIT}장`, help: `이번 라운드에서는 핸드당 최대 ${HAND_LIMIT}장의 카드만 보유할 수 있습니다. 다섯 장에 도달해도 카드 조작 차례는 이어집니다.` },
-    abilityLock: { name: "능력 봉쇄", english: "Ability Lock", short: "두 종류의 능력 잠김", help: "이번 라운드에서는 특수 능력과 스페셜 능력을 사용할 수 없습니다. 보유한 능력은 다음 라운드에서도 유지됩니다." }
+    abilityLock: { name: "능력 봉쇄", english: "Ability Lock", short: "두 종류의 능력 잠김", help: "이번 라운드에서는 랜덤 능력과 스페셜 능력을 사용할 수 없습니다. 보유한 능력은 다음 라운드에서도 유지됩니다." }
 };
 export const eventTitle = (event) => EVENTS[event.type].name + (event.luckyNumber ? ` ${event.luckyNumber}` : "");
 

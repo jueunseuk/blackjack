@@ -9,6 +9,7 @@ import { achievementFixture as fixture } from "../fixtures/achievements.js";
 it("운영 목록이 공개되고 두 유형 모두 같은 15개 분류를 사용할 수 있다", () => {
     expect(ACHIEVEMENT_DEFINITIONS).toHaveLength(182);
     expect(Object.keys(ACHIEVEMENT_CATEGORIES)).toHaveLength(15);
+    expect(ACHIEVEMENT_CATEGORIES).toMatchObject({ ABILITY: "랜덤 능력", SPECIAL_ABILITY: "스페셜 능력" });
     const definitions = Object.keys(ACHIEVEMENT_CATEGORIES).flatMap((category) => [
         fixture({ id: `${category}_ONE`, category }), fixture({ id: `${category}_TWO`, category, scope: "COOPERATIVE" })
     ]);
@@ -45,11 +46,14 @@ it("원본의 142개 개인 및 40개 공동 정의가 빠짐없이 고유 순�
 it.each(expected.map(([,name, description, chips], index) => [name, description, Number(chips), index]))(
     "요구사항의 %s 조건·보상과 평가 경계를 확인한다", (name, description, amount, index) => {
         const entry = definitions[index];
-        expect(entry).toMatchObject({ name, enabled: true, version: 1, scope: index < 142 ? "PERSONAL" : "COOPERATIVE",
+        const updated = updatedDefinitions[name];
+        expect(entry).toMatchObject({ name, enabled: true, version: updated?.version ?? 1, scope: index < 142 ? "PERSONAL" : "COOPERATIVE",
             reward: { type: "CHIPS", amount } });
-        const goal = expectedTargets[index];
+        const goal = updated?.target ?? expectedTargets[index];
         expect(entry.condition.target).toBe(goal);
-        expect(entry.description).toBe(descriptionOverrides[name] ?? description);
+        const currentDescription = description.replace("특수 능력", "랜덤 능력").replace("일반·스페셜 능력", "랜덤·스페셜 능력");
+        expect(entry.description).toBe(updated?.description ?? descriptionOverrides[name] ?? currentDescription);
+        if (updated) expect(entry).toMatchObject({ id: updated.id, category: updated.category });
         if (!entry.evaluate) {
             for (const n of [goal - 1, goal, goal + 1]) {
                 const metrics = { [entry.condition.metric]: n };
@@ -63,6 +67,11 @@ it.each(expected.map(([,name, description, chips], index) => [name, description,
         }
     });
 
+const updatedDefinitions = {
+    "만능 플레이어": { id: "PERSONAL_ABILITY_INITIAL_10", category: "ABILITY", version: 2, target: 9, description: "선택을 제외한 랜덤 능력 9종 모두 사용" },
+    "능력의 정복자": { id: "COOPERATIVE_ABILITY_INITIAL_10", category: "ABILITY", version: 2, target: 9, description: "두 사람 각각 선택을 제외한 랜덤 능력 9종 모두 사용" },
+    "선택의 순간": { id: "PERSONAL_SETTLED_ABILITY_CHOICE_10", category: "SPECIAL_ABILITY", version: 2, target: 10, description: "이전 랜덤 선택과 스페셜 선택을 합산해 10회 사용" }
+};
 const descriptionOverrides = {
     "위기를 기회로": "목표 점수를 초과한 뒤 실제 마이너스 카드로 복구하여 정상 승리 10회", "역전의 달인": "목표 점수를 초과한 뒤 실제 마이너스 카드로 복구하여 정상 승리 50회",
     "완벽한 호흡": "같은 정상 정산 라운드에서 두 사람 모두 목표 점수 정확히 달성 10회", "환상의 호흡": "같은 정상 정산 라운드에서 두 사람 모두 목표 점수 정확히 달성 50회"
@@ -90,10 +99,31 @@ it("고정 능력·목표 점수의 종류와 두 사람의 장착·소유 교�
     expect(evaluate("숫자의 정복자")).toMatchObject({ value: 20, achieved: false });
     one["score.exact.35"] = 1;
     expect(evaluate("숫자의 정복자").achieved).toBe(true);
-    const abilities = ["undo","redraw","choice","reverse","swap","copy","erase","goldenBlessing","forcedDraw","donate"];
+    const abilities = ["undo", "redraw", "reverse", "swap", "copy", "erase", "goldenBlessing", "forcedDraw", "donate"];
     for (const type of abilities) one[`settled.ability.${type}`] = 1;
+    expect(evaluate("만능 플레이어")).toMatchObject({ achieved: true, value: 9 });
+    delete one["settled.ability.donate"];
+    one["settled.ability.choice"] = 7;
+    one["settled.ability.futureAbility"] = 99;
+    expect(evaluate("만능 플레이어")).toMatchObject({ achieved: false, value: 8 });
+    one["settled.ability.donate"] = 1;
+    one["settled.special.specialChoice"] = 2;
+    expect(evaluate("선택의 순간")).toMatchObject({ achieved: false, value: 9 });
+    one["settled.special.specialChoice"]++;
+    expect(evaluate("선택의 순간")).toMatchObject({ achieved: true, value: 10 });
+    const originals = ["insurance", "nullify", "surgicalRemoval", "precision", "steal"];
+    for (const id of [...originals.slice(0, -1), "specialChoice"]) {
+        one[`settled.special.${id}`] = 3;
+        one[`wallet.specialOwned.${id}`] = 1;
+    }
+    expect(evaluate("모든 가능성")).toMatchObject({ achieved: false, value: 4 });
+    expect(evaluate("능력 보관함")).toMatchObject({ achieved: false, value: 4 });
+    one["settled.special.steal"] = 1;
+    one["wallet.specialOwned.steal"] = 1;
+    expect(evaluate("모든 가능성")).toMatchObject({ achieved: true, value: 5 });
+    expect(evaluate("능력 보관함")).toMatchObject({ achieved: true, value: 5 });
     two["settled.ability.copy"] = 5;
-    expect(evaluate("능력의 정복자")).toMatchObject({ value: 1, achieved: false, contributions: { PLAYER_ONE: 10, PLAYER_TWO: 1 } });
+    expect(evaluate("능력의 정복자")).toMatchObject({ value: 1, achieved: false, contributions: { PLAYER_ONE: 9, PLAYER_TWO: 1 } });
     for (const type of abilities) two[`settled.ability.${type}`] = 1;
     expect(evaluate("능력의 정복자").achieved).toBe(true);
     for (const m of [one, two]) {

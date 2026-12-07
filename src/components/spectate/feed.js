@@ -1,4 +1,4 @@
-import { ABILITY_CATALOG } from "../../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, isChoiceAbility } from "../../../shared/abilities.js";
 import { eventTitle } from "../../../shared/strategy.js";
 
 const cardLabel = (card) => card && !card.isHidden ? `${card.rank}${card.suit}` : "";
@@ -30,15 +30,17 @@ export const describeEvent = (event, names) => {
         HAND_SPLIT: () => `${name} 님이 스플릿을 확정했습니다.`,
         HAND_DOUBLED: () => `${name} 님이 더블 다운을 확정했습니다.`,
         ABILITY_USED: () => {
-            const title = `${name} · ${ABILITY_CATALOG[ability].name}`;
+            const entry = ABILITY_CATALOG[ability];
+            const title = `${name} · ${ABILITY_LABELS[entry.category]} ${entry.name}`;
             if (pending) return `${title} 대상 지정 · 최종 정산에서 판정`;
-            if (ability === "choice") return `${title} 사용 · 후보 선택 중`;
+            if (isChoiceAbility(ability)) return `${title} 사용 · ${event.choiceCount ? "카드 세 장 중 한 장을 선택 중" : "후보 선택 중"}`;
             const action = { swap: "교환", redraw: "교체", copy: "복제", reverse: "반전", forcedDraw: "상대에게 지급", donate: "상대에게 이동" }[ability];
             const removed = event.removed ? `${cardLabel(event.removed)} 제거` : "";
             const changed = affectedCards(event);
             return `${title} 사용${removed ? ` · ${removed}` : ""}${changed ? ` · ${changed} ${action ?? "변경"}` : ""}`;
         },
-        CHOICE_SELECTED: () => `${name} 님이 후보 카드 선택을 완료했습니다. ${affectedCards(event)}`,
+        CHOICE_SELECTED: () => card ? `${name} 님이 ${cardLabel(card)} 카드를 선택했습니다.`
+            : `${name} 님이 후보 카드 선택을 완료했습니다. ${affectedCards(event)}`,
         SAFE_EFFECT: () => `${names[effect.playerId]} · ${ABILITY_CATALOG[effect.type].name} ${effect.status === "applied" ? "발동" :
             effect.status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략"}`,
         ROUND_FOLDED: () => `${name} 님이 폴드했습니다.`,

@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { withApi } from "../fixtures/http.js";
 import { memoryRepository } from "../fixtures/memory.js";
 import { achievementFixture } from "../fixtures/achievements.js";
+import { seedLegacyChoice } from "../fixtures/legacy.js";
 
 const authorize = (request, password = "test-room") => request("spectate/auth", null, "POST", { password });
 const stateFor = (request, cookie, cursor) => request(`spectate/state${cursor ? `?cursor=${cursor}` : ""}`, cookie);
@@ -73,13 +74,14 @@ it("두 플레이어의 비공개 카드·Choice·잠정 점수와 내부 이벤
         round.events.push({ sequence: 900, type: "PRIVATE_CANDIDATE", playerId: ids[0], card: round.deck[0] });
     });
     expect(await read()).toEqual(snapshot);
-    const { data: player } = await request("room", a.cookie);
-    const ability = player.game.abilities.items.find(({ type }) => type === "choice");
-    expect(ability).toBeDefined();
     await seed((state) => {
+        seedLegacyChoice(state);
         state.game.round.deck[0].id = randomUUID();
         state.game.round.deck.push({ id: randomUUID(), rank: "-1", suit: "♠" });
     });
+    const { data: player } = await request("room", a.cookie);
+    const ability = player.game.abilities.items.find(({ type }) => type === "choice");
+    expect(ability).toBeDefined();
     const choice = await context.command("game/ability/use", a.cookie, room, { gameId: room.game.id, abilityId: ability.id });
     expect(choice.status, JSON.stringify(choice.error)).toBe(200);
     expect(choice.data.game.abilities.choice.options).toHaveLength(2);
@@ -94,7 +96,7 @@ it("두 플레이어의 비공개 카드·Choice·잠정 점수와 내부 이벤
     expect(result.events.find((event) => event.type === "CHOICE_SELECTED").changed).toHaveLength(2);
     expect(result.game.round.hands[ids[1]][0].cards.at(-1).isHidden).toBeUndefined();
     expect(result.events.map(({ sequence }) => sequence)).toEqual(result.events.map((_, i) => pending.sequence + i + 1));
-}, { randomAbility: () => 2 }));
+}));
 
 it("같은 라운드를 한 번 정산하고 커서 재시도·초과·취소·게임 전환을 복구한다", () => withApi(async (context) => {
     const { request, command, commandBody } = context;

@@ -1,7 +1,13 @@
-import { matchedCommonBet, opponentOf } from "../../server/game/betting.js";
+import { ABILITY_REWORK_VERSION, LEGACY_CHOICE } from "../../shared/abilities.js";
+import { IDS, matchedCommonBet, opponentOf } from "../../server/game/betting.js";
 import { drawCard } from "../../server/game/cards.js";
 import { recordEvent } from "../../server/game/events.js";
 import { roundTarget, score, STRATEGY_RULES_VERSION } from "../../server/game/roundRules.js";
+
+export const seedLegacyChoice = (state, ids = IDS, version = ABILITY_REWORK_VERSION) => {
+    state.game.round.rulesVersion = version;
+    for (const id of ids) state.game.inventories[id][0].type = LEGACY_CHOICE;
+};
 
 // Represent a saved round after the removed actions, before loading it into the current engine.
 export const seedLegacyHands = (state, id, { split = false, doubled = false, now = 0 } = {}) => {

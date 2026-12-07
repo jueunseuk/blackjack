@@ -5,7 +5,7 @@ import { act, actionsFor, deal, newRound, publicHands, RULES_VERSION } from "../
 import { publicEvents } from "../../server/game/events.js";
 import { eventCandidates, scoreHand, SINGLE_HAND_RULES_VERSION } from "../../server/game/roundRules.js";
 import { specialRefund } from "../../server/game/specialEffects.js";
-import { PRECISION_VALUES } from "../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, PRECISION_VALUES, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { GAME_DEFAULTS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 
 const [one, two] = ["PLAYER_ONE", "PLAYER_TWO"];
@@ -14,7 +14,8 @@ const fixture = (ranks, { a = [], b = [], event = null, target = 21, enabled = t
     const settings = { ...GAME_DEFAULTS, eventChance: 0, abilities: enabled };
     const inventories = Object.fromEntries([[one, a], [two, b]].map(([id, types]) => [id, types.map((type) => ({ id: id + type, type }))]));
     const assets = Object.fromEntries([one, two].map((id) => [id, {
-        specialAbilities: { precision: 2, nullify: 2, insurance: 2, ...(rulesVersion === RULES_VERSION && { steal: 2, surgicalRemoval: 2 }) }
+        specialAbilities: { precision: 2, nullify: 2, insurance: 2, ...(rulesVersion === RULES_VERSION && { [SPECIAL_CHOICE]: 2 }),
+            ...(rulesVersion >= ABILITY_REWORK_VERSION && { steal: 2, surgicalRemoval: 2 }) }
     }]));
     const round = newRound(1, 0, undefined, () => 0, { settings, inventories, random: () => target - 15 });
     Object.assign(round, { rulesVersion, event, initialBet: 100, bets: { [one]: 100, [two]: 100 } });
@@ -32,6 +33,90 @@ const fixture = (ranks, { a = [], b = [], event = null, target = 21, enabled = t
     const normal = (id, type, input, options) => useAbility(game, id, { abilityId: id + type, ...input }, round.events.length, options);
     return { game, state, round, action, normal, special, assets };
 };
+
+it.each([
+    { name: "목표 달성 또는 초과", own: ["K", "9", "4"], candidates: ["4", "8", "-2"], expected: [27, 31, 21] },
+    { name: "J·Q·K", own: ["8", "9"], candidates: ["J", "Q", "K"], expected: [27, 27, 27] },
+    { name: "복수 에이스·마이너스", own: ["A", "A"], candidates: ["-1", "8", "A"], expected: [21, 20, 13], target: 21 },
+    { name: "황금 카드", own: ["A", "7"], candidates: ["7", "2", "-3"], expected: [29, 27, 22], event: { type: "goldenCard" } },
+    { name: "마이너스의 날로 초과 복구", own: ["K", "Q", "9"], candidates: ["-1", "-2", "-3"], expected: [27, 25, 23], event: { type: "negativeDay" } },
+    { name: "복제·반전·보정 반영", own: ["A", "K", "6", "-2"], candidates: ["A", "7", "10"], expected: [27, 23, 26], modified: true },
+    { name: "가이드의 30점 복구", own: ["10", "K", "Q"], candidates: ["5", "-1", "-3"], expected: [35, 29, 27] },
+    { name: "가이드의 원하는 후보가 없는 경우", own: ["10", "K", "6"], candidates: ["5", "8", "10"], expected: [31, 34, 36] }
+])("스페셜 선택은 $name 예상 점수를 현재 핸드 기준으로 계산한다", ({ own, candidates, expected, modified, event, target = 27 }) => {
+    const { game, round, action, special, assets } = fixture([own[0], "5", own[1], "6", ...own.slice(2), ...candidates],
+        { rulesVersion: RULES_VERSION, target, event });
+    for (let i = 2; i < own.length; i++) action(one, "hit");
+    const hand = round.hands[one][0];
+    if (modified) {
+        hand.cards[2].reversed = true;
+        hand.cards[3].copy = true;
+        hand.precision = 3;
+    }
+    const wallet = assets[one];
+    expect(special(one, SPECIAL_CHOICE)).toBeNull();
+    const choices = abilityView(game, one, false, wallet).choice.options;
+    expect(choices.map(({ rank, previewScore }) => [rank, previewScore])).toEqual(candidates.map((rank, i) => [rank, expected[i]]));
+    expect(abilityView(game, two, false).choice).toEqual({ playerId: one, ability: SPECIAL_CHOICE });
+    expect(round.hands[two][0].cards).toHaveLength(2);
+    expect(wallet.specialAbilities[SPECIAL_CHOICE]).toBe(1);
+    expect(chooseCard(game, one, choices[1].id, 42)).toBeNull();
+    expect(scoreHand(hand, target, event).total).toBe(expected[1]);
+    expect(round.discard.map(({ id }) => id)).toEqual([choices[0].id, choices[2].id]);
+    expect(round.hands[two][0].cards).toHaveLength(2);
+    expect(round.turn.id).toBe(one);
+    expect(wallet.specialAbilities[SPECIAL_CHOICE]).toBe(1);
+});
+
+it("제한된 선택은 내 마지막 한 자리만 확인하며 동일 랭크·문양의 실제 후보는 서로 다른 카드로 유지한다", () => {
+    const { round, game, action, special, normal, assets } = fixture(["8", "6", "7", "8", "3", "2", "2", "5", "6", "4", "4", "4", "-2"],
+        { rulesVersion: RULES_VERSION, event: { type: "limitedChoice" }, b: ["goldenBlessing"] });
+    for (let i = 0; i < 3; i++) action(one, "hit");
+    expect(special(one, SPECIAL_CHOICE)).toMatch(/한 장/);
+    expect(assets[one].specialAbilities[SPECIAL_CHOICE]).toBe(2);
+    action(one, "stand");
+    action(two, "hit");
+    action(two, "hit");
+    expect(normal(two, "goldenBlessing")).toBeNull();
+    expect(special(two, SPECIAL_CHOICE)).toBeNull();
+    const options = round.choice.options;
+    expect(options.map(({ rank, suit }) => [rank, suit])).toEqual(Array(3).fill(["4", "♠"]));
+    expect(new Set(options.map(({ id }) => id)).size).toBe(3);
+    expect(actionsFor({ game, players: {} }, two)).toEqual([]);
+    expect(special(two, SPECIAL_CHOICE)).toMatch(/먼저 완료/);
+    expect(chooseCard(game, two, options[0].id, 42)).toBeNull();
+    expect(round.hands[two][0].cards).toHaveLength(5);
+    expect(round.hands[one][0].cards).toHaveLength(5);
+    expect(round.deck).toMatchObject([{ rank: "-2" }]);
+});
+
+it("후보 부족과 스페셜 사용 제한은 덱·보관함을 유지하며 이전 규칙에는 새 선택을 열지 않는다", () => {
+    const stateFor = (extra, event = null, rulesVersion = RULES_VERSION) => fixture(["8", "6", "7", "8", ...extra], { event, rulesVersion });
+    const short = stateFor(["4", "7"]);
+    expect(short.special(one, SPECIAL_CHOICE)).toMatch(/세 장/);
+    expect(short.round.deck).toHaveLength(2);
+    expect(short.round.choice).toBeNull();
+    expect(short.assets[one].specialAbilities[SPECIAL_CHOICE]).toBe(2);
+    const locked = stateFor(["4", "7", "8"], { type: "abilityLock" });
+    expect(locked.special(one, SPECIAL_CHOICE)).toMatch(/능력 봉쇄/);
+    const old = stateFor(["4", "7", "8"], null, ABILITY_REWORK_VERSION);
+    old.assets[one].specialAbilities[SPECIAL_CHOICE] = 1;
+    expect(old.special(one, SPECIAL_CHOICE)).toMatch(/규칙/);
+    const used = stateFor(["4", "7", "8"]);
+    expect(used.special(two, SPECIAL_CHOICE)).toMatch(/자신의 카드/);
+    expect(used.special(one, "insurance")).toBeNull();
+    expect(used.special(one, SPECIAL_CHOICE)).toMatch(/이미 사용/);
+    expect(used.assets[one].specialAbilities[SPECIAL_CHOICE]).toBe(2);
+    const wagering = stateFor(["4", "7", "8"]);
+    wagering.action(one, "bet", 140);
+    expect(wagering.special(one, SPECIAL_CHOICE)).toMatch(/카드 조작/);
+    const empty = stateFor(["4", "7", "8"]);
+    empty.assets[one].specialAbilities[SPECIAL_CHOICE] = 0;
+    expect(empty.special(one, SPECIAL_CHOICE)).toMatch(/보관함/);
+    empty.action(one, "stand");
+    empty.action(two, "stand");
+    expect(empty.special(two, SPECIAL_CHOICE)).toMatch(/카드 조작/);
+});
 
 it.each(targets)("목표 %i에서 모든 정밀 보정값과 복수 에이스의 최적점을 계산한다", (target) => {
     const ranks = ["A", "5", "A", "6", "-3", "7"];
@@ -266,9 +351,9 @@ it.each([
     expect(b.safeEffects[0]).toMatchObject({ status: "returned", cardId: target.id });
 });
 
-it("새 선택은 대기 동안에만 후보를 숨기고 두 카드를 나눈 뒤 상대 버스트와 카드 턴을 정확히 유지한다", () => {
+it("버전 7 랜덤 선택은 두 카드를 나눈 뒤 상대 버스트와 카드 턴을 그대로 처리한다", () => {
     const { game, action, normal } = fixture(["K", "8", "Q", "9", "4", "3"], {
-        b: ["choice"], rulesVersion: RULES_VERSION
+        b: ["choice"], rulesVersion: ABILITY_REWORK_VERSION
     });
     action(one, "stand");
     expect(normal(two, "choice")).toBeNull();
@@ -286,7 +371,7 @@ it("새 선택은 대기 동안에만 후보를 숨기고 두 카드를 나눈 �
 
 it.each(["choice", "forcedDraw", "donate"])("제한된 선택의 상대 카드 수 제한으로 %s가 잠긴다", (type) => {
     const { game, round, action, normal } = fixture(["8", "6", "7", "8", "2", "2", "-1", "4", "2", "3"], {
-        b: [type], event: { type: "limitedChoice" }, rulesVersion: RULES_VERSION
+        b: [type], event: { type: "limitedChoice" }, rulesVersion: type === "choice" ? ABILITY_REWORK_VERSION : RULES_VERSION
     });
     for (let index = 0; index < 3; index++) action(one, "hit");
     action(one, "stand");
@@ -371,7 +456,7 @@ it("정밀 제거는 공개한 복제 카드를 정확히 지정할 수 있고 �
 
 it("양쪽이 예약한 강탈은 사용 순서대로 평가하고 첫 효과를 반영한 다음 두 번째 효과를 판정한다", () => {
     const { game, round, action, normal, special } = fixture(["4", "7", "4", "7", "6", "5"], {
-        a: ["choice"], rulesVersion: RULES_VERSION, event: { type: "luckyNumber", luckyNumber: 6 }
+        a: ["choice"], rulesVersion: ABILITY_REWORK_VERSION, event: { type: "luckyNumber", luckyNumber: 6 }
     });
     expect(normal(one, "choice")).toBeNull();
     const [six, five] = round.choice.options;
@@ -400,7 +485,7 @@ it("스탠드한 상대의 공개 카드를 강탈할 수 있고 내추럴을 �
 });
 
 it("안전 발동 예약의 대상이 사라지거나 폴드하면 예약 당시 카드에 효과를 덧붙이지 않는다", () => {
-    const make = () => fixture(["4", "7", "4", "7", "6", "5"], { a: ["choice"], b: ["undo"], rulesVersion: RULES_VERSION });
+    const make = () => fixture(["4", "7", "4", "7", "6", "5"], { a: ["choice"], b: ["undo"], rulesVersion: ABILITY_REWORK_VERSION });
     const active = make();
     const prepare = ({ normal, special, round, game }) => {
         expect(normal(one, "choice")).toBeNull();

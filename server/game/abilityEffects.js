@@ -9,6 +9,12 @@ const realPublicIds = (hand) => hand.cards.filter((card) => !card.initial && !ca
 const missingLast = "마지막으로 획득한 공개 카드가 필요합니다.";
 const roomForCard = ({ round, own }) => hasCardRoom(round, own.hand) ? {} : { reason: `핸드당 최대 ${HAND_LIMIT}장까지 보유할 수 있습니다.` };
 
+export const beginChoice = ({ round, own }, count, ability) => {
+    round.choice = { playerId: own.id, options: Array.from({ length: count }, () => drawCard(round)),
+        ...(round.turn.index != null && { handIndex: own.index }), ...(ability && { ability }) };
+    return {};
+};
+
 const replaceLast = (round, hand, card) => {
     const [removed] = hand.cards.splice(hand.cards.indexOf(lastPublic(hand)), 1);
     round.discard.push(removed);
@@ -44,10 +50,7 @@ export const legacyNormalEffects = {
             const room = roomForCard(context);
             return room.reason || context.round.deck.length >= 2 ? room : { reason: "덱에 후보 카드 두 장이 필요합니다." };
         },
-        apply: ({ round, own }) => {
-            round.choice = { playerId: own.id, options: [drawCard(round), drawCard(round)], ...(round.turn.index != null && { handIndex: own.index }) };
-            return {};
-        }
+        apply: (context) => beginChoice(context, 2)
     },
     reverse: {
         availability: ({ own }) => {

@@ -62,6 +62,7 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
         if (event.targetIds) view.targetIds = event.targetIds;
         if (event.selectedIds) view.selectedIds = event.selectedIds;
         if (event.pending) view.pending = true;
+        if (event.choiceCount) view.choiceCount = event.choiceCount;
         view.changes = event.changes.map((change) => {
             const visible = change.playerId === actorId;
             return {
@@ -71,7 +72,9 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
             };
         });
     }
-    if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED"].includes(type)) view.card = publicCard(card, own || type === "CARD_REVEALED", round.event);
+    if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED", "CHOICE_SELECTED"].includes(type)) {
+        view.card = publicCard(card, own || type === "CARD_REVEALED", round.event);
+    }
     if (own && ["CARD_DEALT", "CARD_DRAWN", "HAND_FINISHED", "HAND_STOOD"].includes(type)) view.score = score;
     if (own && (type === "HAND_FINISHED" || type === "HAND_STOOD")) view.reason = reason;
     if (own && (type === "CARD_DEALT" || type === "CARD_DRAWN") && natural !== undefined) view.natural = natural;

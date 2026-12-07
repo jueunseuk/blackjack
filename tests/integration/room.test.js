@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { DEFAULTS, IDS, RULES_VERSION } from "../../server/game/engine.js";
 import { createRoom, OFFLINE, RECONNECT } from "../../server/services/room.js";
 import { createShop } from "../../server/services/shop.js";
-import { seedLegacyHands } from "../fixtures/legacy.js";
+import { seedLegacyChoice, seedLegacyHands } from "../fixtures/legacy.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
 const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8", "3"],
@@ -43,7 +43,14 @@ const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8",
         await repository.commit(before, JSON.stringify(state), []);
         return room.read(a);
     };
-    return { room, a, b, command, prepare, start, bet, finish, restoreLegacy, repository, advance: (ms) => { time += ms; } };
+    const restoreChoice = async (version) => {
+        const before = await repository.read();
+        const state = JSON.parse(before);
+        seedLegacyChoice(state, undefined, version);
+        expect(await repository.commit(before, JSON.stringify(state), [])).toBe(true);
+        return room.read(a);
+    };
+    return { room, a, b, command, prepare, start, bet, finish, restoreLegacy, restoreChoice, repository, advance: (ms) => { time += ms; } };
 };
 
 it("초기 베팅은 선공 제안, 상향 제안, 취소를 거쳐 수락할 때만 양쪽을 한 번 차감", async () => {
@@ -774,9 +781,10 @@ it("스키마 4 게임의 고정 목표와 베팅을 보존하고 새 라운드�
 });
 
 it("이전 스키마의 Choice 대기, 개별 베팅과 재접속 유예를 이어서 처리한다", async () => {
-    const { a, b, command, room, start, bet, repository, restoreLegacy } = setup(1000, ["8", "10", "8", "9", "3", "K", "8", "3", "4"], { randomAbility: () => 2 });
+    const { a, b, command, room, start, bet, repository, restoreLegacy, restoreChoice } = setup(1000, ["8", "10", "8", "9", "3", "K", "8", "3", "4"]);
     await bet(await start());
-    const dealt = await restoreLegacy({ split: true, doubled: true });
+    await restoreLegacy({ split: true, doubled: true });
+    const dealt = await restoreChoice(5);
     const pending = await command(a, "ability", dealt, { gameId: dealt.game.id, abilityId: dealt.game.abilities.items[0].id });
     const choice = pending.game.abilities.choice;
     expect(choice.options.map(({ rank }) => rank)).toEqual(["3", "4"]);
@@ -832,7 +840,7 @@ it("완료된 더블 다운과 다중 핸드 결과를 재계산하지 않고 �
 
 it("선택 능력의 차감과 후보 확정은 중복 요청과 재접속에도 한 번만 일어난다", async () => {
     const ranks = ["K", "7", "Q", "8", "5", "-3", "2"];
-    const { room, a, b, command, prepare, bet, finish, repository } = setup(1000, ranks, { randomAbility: () => 2 });
+    const { room, a, b, command, prepare, bet, finish, restoreChoice, repository } = setup(1000, ranks);
     const ready = await prepare();
     const startId = randomUUID();
     const [started, replay] = await Promise.all([command(a, "start", ready, undefined, startId), command(a, "start", ready, undefined, startId)]);
@@ -844,7 +852,7 @@ it("선택 능력의 차감과 후보 확정은 중복 요청과 재접속에도
     const { id: abilityId } = started.game.abilities.items[0];
     const details = { gameId: started.game.id, abilityId };
     await expect(command(a, "ability", started, details)).rejects.toMatchObject({ code: "INVALID_ABILITY" });
-    const active = await bet(started);
+    const active = await bet(await restoreChoice());
     const requestId = randomUUID();
     const [pending, duplicate] = await Promise.all([command(a, "ability", active, details, requestId), command(a, "ability", active, details, requestId)]);
     expect(pending.game.abilities.choice).toEqual(duplicate.game.abilities.choice);
@@ -881,7 +889,7 @@ it("선택 능력의 차감과 후보 확정은 중복 요청과 재접속에도
 it("소거의 단일 후보 선택은 CAS 재시도와 성공한 요청 재전송 및 새로고침에서 유지된다", async () => {
     let draws = 0;
     const { a, b, room, start, bet, command, repository } = setup(1000, ["8", "6", "9", "7", "4", "-1"], {
-        randomAbility: () => 7, randomEffect: () => draws++ % 2
+        randomAbility: () => 6, randomEffect: () => draws++ % 2
     });
     let view = await bet(await start());
     view = await command(a, "action", view, { action: "hit" });
@@ -911,8 +919,9 @@ it("소거의 단일 후보 선택은 CAS 재시도와 성공한 요청 재전�
 });
 
 it.each(["hit", "stand", "bet", "fold"])("능력과 %s 요청이 경합해도 한 번의 CAS만 반영한다", async (action) => {
-    const { a, b, room, start, bet, command } = setup(1000, ["K", "7", "Q", "8", "5", "-3", "2"], { randomAbility: () => 2 });
-    const active = await bet(await start());
+    const { a, b, room, start, bet, command, restoreChoice } = setup(1000, ["K", "7", "Q", "8", "5", "-3", "2"]);
+    await start();
+    const active = await bet(await restoreChoice());
     const abilityId = active.game.abilities.items[0].id;
     const mutations = await Promise.allSettled([
         command(a, "ability", active, { gameId: active.game.id, abilityId }),
@@ -962,7 +971,7 @@ it.each([
 
 it.each([false, true])("황금의 축복을 사용한 쪽이 패배해도 승자에게만 두 개를 지급한다(fold=%s)", async (fold) => {
     const values = [6, 0, 2, 6];
-    const { a, b, bet, command, room, start } = setup(1000, ["2", "8", "3", "10"], { randomRound: () => values.shift(), randomAbility: () => 6 });
+    const { a, b, bet, command, room, start } = setup(1000, ["2", "8", "3", "10"], { randomRound: () => values.shift(), randomAbility: () => 5 });
     const active = await bet(await start());
     const details = (view) => ({ gameId: view.game.id, abilityId: view.game.abilities.items[0].id });
     let view = await command(a, "ability", active, details(active));
@@ -1024,9 +1033,10 @@ it("최종 정산과 전체 초기화가 경합해도 코인 지급을 보존하
     expect(resetAfter.players.map(({ gold, goldEarned }) => [gold, goldEarned])).toEqual([[1, 0], [0, 0]]);
 });
 
-it.each(["end", "expiry"])("특수 능력 사용 중 %s로 취소하면 골드를 지급하지 않고 베팅을 환급한다", async (mode) => {
-    const { a, b, advance, bet, command, room, start } = setup(1000, undefined, { randomAbility: () => 2 });
-    const dealView = await bet(await start());
+it.each(["end", "expiry"])("랜덤 능력 사용 중 %s로 취소하면 골드를 지급하지 않고 베팅을 환급한다", async (mode) => {
+    const { a, b, advance, bet, command, room, start, restoreChoice } = setup();
+    await start();
+    const dealView = await bet(await restoreChoice());
     const pending = await command(a, "ability", dealView, { gameId: dealView.game.id, abilityId: dealView.game.abilities.items[0].id });
     if (mode === "end") await command(a, "end", pending, { gameId: pending.game.id });
     else {

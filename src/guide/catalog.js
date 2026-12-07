@@ -1,7 +1,9 @@
 import { SpectateGuide } from "@/guide/documents/spectate";
+import { Abilities, Specials } from "@/guide/documents/abilities";
 import { CardScores, Gameplay, GettingStarted, Introduction, Results } from "@/guide/documents/basics";
-import { AchievementsGuide, Chips, Faq, Gold, Inventory, Shop } from "@/guide/documents/economy";
-import { Abilities, BettingRules, Events, Payout, Specials } from "@/guide/documents/strategy";
+import { AchievementsGuide, Chips, Gold, Inventory, Shop } from "@/guide/documents/economy";
+import { Faq } from "@/guide/documents/faq";
+import { BettingRules, Events, Payout } from "@/guide/documents/strategy";
 
 const article = (id, title, Body, related) => ({ id, title, Body, related });
 
@@ -21,8 +23,8 @@ export const guideGroups = [
     ] },
     { group: "전략", entries: [
         article("events", "랜덤 이벤트", Events, ["abilities", "special-abilities"]),
-        article("abilities", "특수 능력", Abilities, ["events", "special-abilities"]),
-        article("special-abilities", "스페셜 능력", Specials, ["shop", "inventory"])
+        article("abilities", "랜덤 능력", Abilities, ["events", "special-abilities"]),
+        article("special-abilities", "스페셜 능력", Specials, ["shop", "inventory", "abilities"])
     ] },
     { group: "재화", entries: [
         article("chips", "칩", Chips, ["betting", "payout"]),

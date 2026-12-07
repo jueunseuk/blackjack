@@ -28,7 +28,7 @@
 | 카드 행동 | `cards.gained`, `cards.gained.<랭크>`, `cards.hits`, `negative.gained`, `negative.recovered`, `score.exceeded`, `score.recovered` | 도입 이후의 확정 행동. 과거 강탈의 공개 발동 카드처럼 기록으로 증명되는 일부 획득은 소급 가능합니다. |
 | 베팅·정산 | `bet.wagered`, `bet.maxConfirmed`, `bet.paid`, `bet.net`, `bet.initialConfirmed`, `bet.initialChips`, `bet.roundsWithAdditional`, `bet.additionalChips` | 전적의 최초·최종 베팅과 지급액, 해당 통계. `initialConfirmed`는 정산까지 마친 라운드를 셉니다. |
 | 베팅 협의 | `bet.initialOffers`, `bet.initialWithdrawals`, `bet.initialAccepted`, `bet.initialDebited`, `bet.additionalOffers`, `bet.additionalRequestedChips`, `bet.additionalConfirmed`, `bet.calls`, `bet.raises`, `bet.folds`, `bet.unmatchedRefunds`, `bet.unmatchedRefundChips`, `bet.cancelledConfirmedRefundChips` | 도입 이후. 확정 베팅 수락 이력과 미수락 차액의 이전 전체 목록은 보존되지 않았습니다. |
-| 특수·스페셜 능력 | `ability.used`, `ability.used.<종류>`, `ability.activated.<종류>`, `special.used`, `special.used.<종류>`, `special.activated.<종류>`, `special.reserved.<종류>`, `special.returned.<종류>`, `special.skipped.<종류>`, `special.insuranceChips` | 통계와 전적에 남은 사용, 확인 가능한 효과 및 반환. 실패한 요청은 성공한 사용 횟수에 포함하지 않습니다. |
+| 랜덤·스페셜 능력 | `ability.used`, `ability.used.<종류>`, `ability.activated.<종류>`, `special.used`, `special.used.<종류>`, `special.activated.<종류>`, `special.reserved.<종류>`, `special.returned.<종류>`, `special.skipped.<종류>`, `special.insuranceChips` | 통계와 전적에 남은 사용, 확인 가능한 효과 및 반환. 실패한 요청은 성공한 사용 횟수에 포함하지 않습니다. |
 | 능력에 따른 변경 | `ability.cardsChanged`, `special.cardsChanged`, `ability.scoreDelta`, `special.scoreDelta`, `ability.scoreChange.up`·`down`, `special.scoreChange.up`·`down` | 도입 이후 정산 공개된 카드 변경과 점수 차이. 일부 과거 공개 효과는 반환·발동 상태와 함께 남습니다. |
 | 랜덤 이벤트 | `event.rounds`, `event.rounds.<종류>`, `event.luckyChips`, `event.generated.<종류>` | 정산한 이벤트와 보너스는 전적·통계에서 반영합니다. 생성 단계는 도입 이후입니다. |
 | 거래 | `shop.specialPurchases`, `shop.specialQuantity`, `shop.specialQuantity.<상품>`, `shop.animalPurchases`, `shop.animalPurchased.<상품>`, `shop.goldSpent`, `shop.exchanges`, `shop.exchangeChips`, `shop.rescues`, `shop.rescueChips` | 보존된 영수증 전부. 단순 방문과 동일 요청 재전송은 집계하지 않습니다. |
@@ -50,6 +50,12 @@
 보상 요청은 HttpOnly 세션, Origin, 서버의 활성 정의, 확정 달성과 미수령 상태를 확인합니다. 같은 Redis CAS가 칩, `claims[프로필 ID][업적 ID]`와 영구 영수증을 저장합니다. 동일 요청은 이전 영수증과 최신 지갑으로 복구됩니다. 함께 업적에는 현재 두 프로필의 안정적인 그룹 ID를 사용하며 각 프로필의 수령 표식은 독립적입니다.
 
 기록·전체 초기화에도 수집 지표, 백필 커서, 달성·미수령·수령 정보는 유지됩니다. 보상은 직접 수령해야 지급됩니다. 확정된 실시간 달성은 해당 플레이어의 화면에 짧게 표시하고, 과거 기록의 일괄 달성은 목록에 반영합니다.
+
+### 선택과 고정 능력 컬렉션
+
+만능 플레이어와 능력의 정복자는 현재 랜덤 능력 아홉 종류의 고정 ID를 평가합니다. 선택의 순간은 완료 라운드의 `settled.ability.choice`와 `settled.special.specialChoice`를 합산해 10회에 도달하면 달성합니다. 모든 가능성과 능력 보관함은 기존 스페셜 다섯 종류의 고정 ID를 평가합니다.
+
+스페셜 선택의 사용은 후보를 확정하는 이벤트에서 한 번, 실제 발동과 공개 카드 획득은 최종 선택 이벤트에서 한 번 집계합니다. 일반 사용·구매·소유 지표에는 새 종류가 포함됩니다. 조건이 바뀐 업적 세 개의 정의 버전을 올렸으며 기존 업적 ID, 확정 기록, 보상과 수령 표식을 승계합니다. 기존 집계와 커서를 사용합니다. [업적 전체 목록](ACHIEVEMENTS_CATALOG.md)
 
 ## 2차 지표와 판정
 

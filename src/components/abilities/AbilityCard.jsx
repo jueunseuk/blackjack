@@ -1,19 +1,20 @@
 import { useEffect, useRef } from "react";
-import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Layers3, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_LABELS, ABILITY_RARITIES, abilityDefinition, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
 import { HelpButton } from "@/components/game/HelpButton";
 import { formatChips } from "@/constants/app";
 import { motion } from "@/styles/theme";
 
 const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
     erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield,
-    forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet };
+    forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet, [SPECIAL_CHOICE]: Layers3 };
 const motifs = {
     undo: "M37 53a25 25 0 1 1 39 0M38 17l-7 12 13-1M58 4v7m23 7-4 5m7 25 6 2",
     redraw: "M43 11l-8 45 29 5m10-50 8 45-27 5M24 34l8 7-9 5m72-14-8-7 9-5",
     choice: "M62 54V42L38 19m23 23 22-23M34 11h16v23H34zM76 11h16v23H76z",
+    [SPECIAL_CHOICE]: "M28 20l20-4 7 39-20 4zm52-4 20 4-7 39-20-4zM48 11h25v44H48zM55 31l5 5 8-11M61 1v6m0 51v8",
     reverse: "M16 34h31m26 0h31M34 23v22m19-35L43 62m33-51L65 62",
     swap: "M19 23h82l-11-9M100 45H19l11 9M32 17v36m54-36v36",
     copy: "M33 22h31v40H33zM45 12h31v40H45zM57 4h31v40H57z",
@@ -27,26 +28,27 @@ const motifs = {
     surgicalRemoval: "M37 13h21v43H37zM68 13h15v43H68M62 8v6m0 5v5m0 22v5m0 5v6",
     steal: "M73 13l22 7-10 33-22-7zM58 23H32l8-7m-8 7 8 7m12 18H19l8-7m-8 7 8 7"
 };
-const rarity = { common: "일반", rare: "희귀", epic: "영웅", legendary: "전설" };
 const rarityColor = { rare: "#9abfff", epic: "#d3aaff", legendary: "#f8d992" };
 
-const CardArt = ({ type }) => {
+export const AbilityIcon = ({ type, size = 20 }) => {
     const Icon = icons[type];
-    return <Artwork aria-hidden="true">
+    return Icon ? <Icon size={size} strokeWidth={1.65} aria-hidden="true" /> : <Zero aria-hidden="true">0</Zero>;
+};
+
+const CardArt = ({ type }) => <Artwork aria-hidden="true">
         <svg viewBox="0 0 120 70" fill="none">
             <path d="M8 35 60 3l52 32-52 32Z" fill="currentColor" opacity=".07" />
             <ellipse cx="60" cy="35" rx="39" ry="26" stroke="currentColor" strokeDasharray="2 4" opacity=".35" />
             <path d={motifs[type]} stroke="currentColor" strokeWidth="1.25" opacity=".56" />
         </svg>
-        {Icon ? <Icon size={28} strokeWidth={1.65} /> : <Zero>0</Zero>}
+        <AbilityIcon type={type} size={28} />
     </Artwork>;
-};
 
 export const AbilityCard = ({ type, count, reason, rulesVersion, selected = false, pending = false, consumed = false, onSelect, onInfo }) => {
     const ability = abilityDefinition(type, rulesVersion);
     const special = ability.category === SPECIAL_ABILITY;
     const label = ability.safe ? "안전 발동" : ability.random || ability.selection === "random" ? "RANDOM"
-        : special && ability.selection !== "none" ? "직접 선택" : special ? "SPECIAL" : "ABILITY";
+        : special && ability.selection !== "none" ? "직접 선택" : ABILITY_LABELS[ability.category];
     const hold = useRef(null);
     const opened = useRef(false);
     useEffect(() => () => window.clearTimeout(hold.current?.timer), []);
@@ -85,7 +87,7 @@ export const AbilityCard = ({ type, count, reason, rulesVersion, selected = fals
             <Name><strong>{ability.name}</strong><small>{ability.english}</small></Name>
             <Description>{ability.short}</Description>
         </Face>
-        <Foot><small>{consumed ? "사용 완료" : rarity[ability.rarity]}</small>
+        <Foot><small>{consumed ? "사용 완료" : ABILITY_RARITIES[ability.rarity]}</small>
             {onInfo && <HelpButton above label={`${ability.name} 도움말`} description={reason ?? ability.short} onClick={handleInfo} />}</Foot>
     </Card>;
 };
@@ -116,10 +118,14 @@ const Artwork = styled.span`
     > :nth-child(2) { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 4px #151821); }
 `;
 const Zero = styled.b`font: 750 1.6rem/1 system-ui;`;
-const Name = styled.span`display: grid; gap: 2px; strong { font-size: .94rem; } small { color: var(--ability); font-size: .6875rem; }`;
+const Name = styled.span`
+    display: grid; gap: 2px;
+    strong { font-size: var(--ability-name-size, .94rem); }
+    small { color: var(--ability); font-size: var(--ability-english-size, .6875rem); }
+`;
 const Description = styled.span`color: ${({ theme }) => theme.muted}; font-size: .73rem; overflow-wrap: anywhere;`;
 const Foot = styled.footer`
     display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding-inline: 10px 3px;
-    color: var(--rim); small { font-size: .68rem; font-weight: 700; }
+    color: var(--rim); small { font-size: var(--ability-rarity-size, .68rem); font-weight: 700; }
     button { background: transparent; border: 0; }
 `;

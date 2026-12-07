@@ -11,8 +11,8 @@
 | 베팅 | 12 | 5 | 17 |
 | 카드 | 11 | 1 | 12 |
 | 마이너스 카드 | 8 | 0 | 8 |
-| 특수 능력 | 19 | 5 | 24 |
-| 스페셜 능력 | 11 | 2 | 13 |
+| 랜덤 능력 | 18 | 5 | 23 |
+| 스페셜 능력 | 12 | 2 | 14 |
 | 랜덤 이벤트 | 9 | 2 | 11 |
 | 상점 | 8 | 0 | 8 |
 | 재화 | 19 | 0 | 19 |
@@ -100,36 +100,36 @@
 | `PERSONAL_NEGATIVE_RECOVERY_WINS_10` | 위기를 기회로 | 마이너스 카드 | 목표 점수를 초과한 뒤 실제 마이너스 카드로 복구하여 정상 승리 10회 | `negative.recoveryWins` | SELF | 10 | 20 | 순서 수집 |
 | `PERSONAL_NEGATIVE_RECOVERY_WINS_50` | 역전의 달인 | 마이너스 카드 | 목표 점수를 초과한 뒤 실제 마이너스 카드로 복구하여 정상 승리 50회 | `negative.recoveryWins` | SELF | 50 | 50 | 순서 수집 |
 | `PERSONAL_NEGATIVE_PERFECT_WINS_1` | 완벽한 복구 | 마이너스 카드 | 마이너스 카드로 정확한 목표 점수까지 복구하고 정확한 목표 점수로 승리 | `negative.perfectWins` | SELF | 1 | 30 | 순서 수집 |
-| `PERSONAL_SETTLED_ABILITY_1` | 새로운 가능성 | 특수 능력 | 특수 능력 1회 사용 | `settled.ability` | SELF | 1 | 5 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_10` | 능력 사용자 | 특수 능력 | 특수 능력 10회 사용 | `settled.ability` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_50` | 능력 전문가 | 특수 능력 | 특수 능력 50회 사용 | `settled.ability` | SELF | 50 | 20 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_100` | 능력의 달인 | 특수 능력 | 특수 능력 100회 사용 | `settled.ability` | SELF | 100 | 30 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_500` | 능력 마스터 | 특수 능력 | 특수 능력 500회 사용 | `settled.ability` | SELF | 500 | 50 | 정산 근거 |
-| `PERSONAL_ABILITY_VARIETY_5` | 다재다능 | 특수 능력 | 서로 다른 특수 능력 5종 사용 | `ability.variety` | SELF·개별식 | 5 | 20 | 정산 근거 |
-| `PERSONAL_ABILITY_INITIAL_10` | 만능 플레이어 | 특수 능력 | 초기 특수 능력 10종 모두 사용 | `ability.initial` | SELF·개별식 | 10 | 30 | 정산 근거 |
-| `PERSONAL_ABILITY_UNUSED_WINS_10` | 실력으로 승부 | 특수 능력 | 일반·스페셜 능력을 모두 사용하지 않고 10회 승리 | `ability.unusedWins` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_ABILITY_UNUSED_WINS_50` | 순수한 실력 | 특수 능력 | 일반·스페셜 능력을 모두 사용하지 않고 50회 승리 | `ability.unusedWins` | SELF | 50 | 30 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_UNDO_10` | 없던 일로 | 특수 능력 | Undo 10회 사용 | `settled.ability.undo` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_REDRAW_10` | 새로운 기회 | 특수 능력 | Redraw 10회 사용 | `settled.ability.redraw` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_CHOICE_10` | 선택의 순간 | 특수 능력 | Choice 10회 사용 | `settled.ability.choice` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_REVERSE_10` | 거꾸로 세상 | 특수 능력 | Reverse 10회 사용 | `settled.ability.reverse` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_SWAP_10` | 바꿔 볼까 | 특수 능력 | Swap 10회 사용 | `settled.ability.swap` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_COPY_10` | 데칼코마니 | 특수 능력 | Copy 10회 사용 | `settled.ability.copy` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_ERASE_10` | 지우개 | 특수 능력 | Erase 10회 사용 | `settled.ability.erase` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_GOLDEN_BLESSING_10` | 황금빛 축복 | 특수 능력 | Golden Blessing 10회 사용 | `settled.ability.goldenBlessing` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_FORCED_DRAW_10` | 원치 않는 선물 | 특수 능력 | Forced Draw 10회 사용 | `settled.ability.forcedDraw` | SELF | 10 | 10 | 정산 근거 |
-| `PERSONAL_SETTLED_ABILITY_DONATE_10` | 나눔의 미학 | 특수 능력 | Donate 10회 사용 | `settled.ability.donate` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_1` | 새로운 가능성 | 랜덤 능력 | 랜덤 능력 1회 사용 | `settled.ability` | SELF | 1 | 5 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_10` | 능력 사용자 | 랜덤 능력 | 랜덤 능력 10회 사용 | `settled.ability` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_50` | 능력 전문가 | 랜덤 능력 | 랜덤 능력 50회 사용 | `settled.ability` | SELF | 50 | 20 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_100` | 능력의 달인 | 랜덤 능력 | 랜덤 능력 100회 사용 | `settled.ability` | SELF | 100 | 30 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_500` | 능력 마스터 | 랜덤 능력 | 랜덤 능력 500회 사용 | `settled.ability` | SELF | 500 | 50 | 정산 근거 |
+| `PERSONAL_ABILITY_VARIETY_5` | 다재다능 | 랜덤 능력 | 서로 다른 랜덤 능력 5종 사용 | `ability.variety` | SELF·개별식 | 5 | 20 | 정산 근거 |
+| `PERSONAL_ABILITY_INITIAL_10` | 만능 플레이어 | 랜덤 능력 | 선택을 제외한 랜덤 능력 9종 모두 사용 | `ability.initial` | SELF·개별식 | 9 | 30 | 정산 근거 |
+| `PERSONAL_ABILITY_UNUSED_WINS_10` | 실력으로 승부 | 랜덤 능력 | 랜덤·스페셜 능력을 모두 사용하지 않고 10회 승리 | `ability.unusedWins` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_ABILITY_UNUSED_WINS_50` | 순수한 실력 | 랜덤 능력 | 랜덤·스페셜 능력을 모두 사용하지 않고 50회 승리 | `ability.unusedWins` | SELF | 50 | 30 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_UNDO_10` | 없던 일로 | 랜덤 능력 | Undo 10회 사용 | `settled.ability.undo` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_REDRAW_10` | 새로운 기회 | 랜덤 능력 | Redraw 10회 사용 | `settled.ability.redraw` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_REVERSE_10` | 거꾸로 세상 | 랜덤 능력 | Reverse 10회 사용 | `settled.ability.reverse` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_SWAP_10` | 바꿔 볼까 | 랜덤 능력 | Swap 10회 사용 | `settled.ability.swap` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_COPY_10` | 데칼코마니 | 랜덤 능력 | Copy 10회 사용 | `settled.ability.copy` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_ERASE_10` | 지우개 | 랜덤 능력 | Erase 10회 사용 | `settled.ability.erase` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_GOLDEN_BLESSING_10` | 황금빛 축복 | 랜덤 능력 | Golden Blessing 10회 사용 | `settled.ability.goldenBlessing` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_FORCED_DRAW_10` | 원치 않는 선물 | 랜덤 능력 | Forced Draw 10회 사용 | `settled.ability.forcedDraw` | SELF | 10 | 10 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_DONATE_10` | 나눔의 미학 | 랜덤 능력 | Donate 10회 사용 | `settled.ability.donate` | SELF | 10 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_1` | 특별한 선택 | 스페셜 능력 | 스페셜 능력 1회 사용 | `settled.special` | SELF | 1 | 5 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_10` | 비장의 무기 | 스페셜 능력 | 스페셜 능력 10회 사용 | `settled.special` | SELF | 10 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_50` | 특별한 전략가 | 스페셜 능력 | 스페셜 능력 50회 사용 | `settled.special` | SELF | 50 | 30 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_100` | 스페셜 마스터 | 스페셜 능력 | 스페셜 능력 100회 사용 | `settled.special` | SELF | 100 | 50 | 정산 근거 |
 | `PERSONAL_SPECIAL_INITIAL_5` | 모든 가능성 | 스페셜 능력 | 초기 스페셜 능력 5종 모두 사용 | `special.initial` | SELF·개별식 | 5 | 30 | 정산 근거 |
+| `PERSONAL_SETTLED_ABILITY_CHOICE_10` | 선택의 순간 | 스페셜 능력 | 이전 랜덤 선택과 스페셜 선택을 합산해 10회 사용 | `special.choiceCombined` | SELF·개별식 | 10 | 10 | 정산 근거 |
 | `PERSONAL_SPECIAL_INSURANCE_PAYOUTS_5` | 안전제일 | 스페셜 능력 | Insurance 보상 5회 실제 수령 | `special.insurancePayouts` | SELF | 5 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_ACTIVATED_NULLIFY_5` | 무효 선언 | 스페셜 능력 | Nullify 5회 실제 발동 | `settled.activated.nullify` | SELF | 5 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_SURGICAL_REMOVAL_5` | 정교한 제거 | 스페셜 능력 | Surgical Removal 5회 사용 | `settled.special.surgicalRemoval` | SELF | 5 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_SPECIAL_PRECISION_5` | 오차 수정 | 스페셜 능력 | Precision 5회 사용 | `settled.special.precision` | SELF | 5 | 10 | 정산 근거 |
 | `PERSONAL_SETTLED_ACTIVATED_STEAL_5` | 내 카드로 | 스페셜 능력 | Steal 5회 실제 발동 | `settled.activated.steal` | SELF | 5 | 10 | 정산 근거 |
-| `PERSONAL_ABILITY_COMBINED_WINS_1` | 준비된 전략 | 스페셜 능력 | 같은 라운드에서 일반·스페셜 능력을 각각 사용하고 승리 | `ability.combinedWins` | SELF | 1 | 20 | 정산 근거 |
+| `PERSONAL_ABILITY_COMBINED_WINS_1` | 준비된 전략 | 스페셜 능력 | 같은 라운드에서 랜덤·스페셜 능력을 각각 사용하고 승리 | `ability.combinedWins` | SELF | 1 | 20 | 정산 근거 |
 | `PERSONAL_EVENT_ROUNDS_1` | 예상 밖의 순간 | 랜덤 이벤트 | 랜덤 이벤트 1회 경험 | `event.rounds` | SELF | 1 | 5 | 정산 근거 |
 | `PERSONAL_EVENT_ROUNDS_50` | 변화무쌍 | 랜덤 이벤트 | 랜덤 이벤트 50회 경험 | `event.rounds` | SELF | 50 | 20 | 정산 근거 |
 | `PERSONAL_EVENT_ROUNDS_200` | 혼돈에 익숙한 자 | 랜덤 이벤트 | 랜덤 이벤트 200회 경험 | `event.rounds` | SELF | 200 | 50 | 정산 근거 |
@@ -199,13 +199,13 @@
 | `COOPERATIVE_BET_ROUNDS_WITH_ADDITIONAL_100` | 우리의 승부 | 베팅 | 추가 베팅이 확정된 라운드 100회 완료 | `bet.roundsWithAdditional` | GROUP | 100 | 30 | 정산 근거 |
 | `COOPERATIVE_BET_WAGERED_10000` | 함께한 만 칩 | 베팅 | 공동 누적 베팅 10,000칩 | `bet.wagered` | SUM | 10000 | 20 | 정산 근거 |
 | `COOPERATIVE_BET_WAGERED_100000` | 함께한 십만 칩 | 베팅 | 공동 누적 베팅 100,000칩 | `bet.wagered` | SUM | 100000 | 50 | 정산 근거 |
-| `COOPERATIVE_ABILITY_BOTH_USED_1` | 능력자 커플 | 특수 능력 | 같은 라운드에서 둘 다 특수 능력 사용 | `ability.bothUsed` | GROUP | 1 | 5 | 정산 근거 |
-| `COOPERATIVE_ABILITY_BOTH_USED_20` | 환상의 콤비 | 특수 능력 | 둘 다 특수 능력을 사용한 라운드 20회 완료 | `ability.bothUsed` | GROUP | 20 | 20 | 정산 근거 |
+| `COOPERATIVE_ABILITY_BOTH_USED_1` | 능력자 커플 | 랜덤 능력 | 같은 라운드에서 둘 다 랜덤 능력 사용 | `ability.bothUsed` | GROUP | 1 | 5 | 정산 근거 |
+| `COOPERATIVE_ABILITY_BOTH_USED_20` | 환상의 콤비 | 랜덤 능력 | 둘 다 랜덤 능력을 사용한 라운드 20회 완료 | `ability.bothUsed` | GROUP | 20 | 20 | 정산 근거 |
 | `COOPERATIVE_SPECIAL_BOTH_USED_1` | 특별한 두 사람 | 스페셜 능력 | 같은 라운드에서 둘 다 스페셜 능력 사용 | `special.bothUsed` | GROUP | 1 | 10 | 정산 근거 |
 | `COOPERATIVE_SPECIAL_BOTH_USED_10` | 비장의 승부 | 스페셜 능력 | 둘 다 스페셜 능력을 사용한 라운드 10회 완료 | `special.bothUsed` | GROUP | 10 | 20 | 정산 근거 |
-| `COOPERATIVE_ABILITY_BOTH_COMBINED_1` | 모든 능력을 다해 | 특수 능력 | 같은 라운드에서 두 사람 모두 일반·스페셜 능력을 각각 사용 | `ability.bothCombined` | GROUP | 1 | 30 | 정산 근거 |
-| `COOPERATIVE_ABILITY_BOTH_UNUSED_50` | 정정당당 | 특수 능력 | 두 사람 모두 어떤 능력도 사용하지 않은 정상 점수 정산 라운드 50회 완료 | `ability.bothUnused` | GROUP | 50 | 20 | 정산 근거 |
-| `COOPERATIVE_ABILITY_INITIAL_10` | 능력의 정복자 | 특수 능력 | 두 사람 각각 초기 특수 능력 10종 모두 사용 | `ability.initial` | EACH·개별식 | 10 | 30 | 정산 근거 |
+| `COOPERATIVE_ABILITY_BOTH_COMBINED_1` | 모든 능력을 다해 | 랜덤 능력 | 같은 라운드에서 두 사람 모두 랜덤·스페셜 능력을 각각 사용 | `ability.bothCombined` | GROUP | 1 | 30 | 정산 근거 |
+| `COOPERATIVE_ABILITY_BOTH_UNUSED_50` | 정정당당 | 랜덤 능력 | 두 사람 모두 어떤 능력도 사용하지 않은 정상 점수 정산 라운드 50회 완료 | `ability.bothUnused` | GROUP | 50 | 20 | 정산 근거 |
+| `COOPERATIVE_ABILITY_INITIAL_10` | 능력의 정복자 | 랜덤 능력 | 두 사람 각각 선택을 제외한 랜덤 능력 9종 모두 사용 | `ability.initial` | EACH·개별식 | 9 | 30 | 정산 근거 |
 | `COOPERATIVE_STYLE_MATCHES_1` | 커플 카드 | 꾸미기 | 동일한 문양 하나 이상에 두 사람 모두 동일한 동물 장착 | `style.matches` | GROUP·개별식 | 1 | 5 | 상태 관측 |
 | `COOPERATIVE_STYLE_BOTH_FILLED_5` | 우리의 취향 | 꾸미기 | 두 사람 모두 다섯 문양에 동물 스타일 장착 | `style.bothFilled` | GROUP·개별식 | 5 | 10 | 상태 관측 |
 | `COOPERATIVE_STYLE_MATCHES_5` | 커플 덱 | 꾸미기 | 두 사람의 다섯 문양 장착 스타일이 모두 동일하고 DEFAULT가 없음 | `style.matches` | GROUP·개별식 | 5 | 10 | 상태 관측 |

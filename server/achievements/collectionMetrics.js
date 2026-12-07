@@ -1,7 +1,7 @@
 import { ANIMALS, STYLE_SLOTS } from "../../shared/cosmetics.js";
 
 export const initialAnimals = ["RABBIT", "CHICK", "OTTER", "PUPPY", "HAMSTER", "KITTEN"];
-export const initialAbilities = ["undo", "redraw", "choice", "reverse", "swap", "copy", "erase", "goldenBlessing", "forcedDraw", "donate"];
+export const initialAbilities = ["undo", "redraw", "reverse", "swap", "copy", "erase", "goldenBlessing", "forcedDraw", "donate"];
 export const initialSpecials = ["insurance", "nullify", "surgicalRemoval", "precision", "steal"];
 export const initialEvents = ["negativeDay", "goldenCard", "luckyNumber", "limitedChoice", "abilityLock"];
 export const stylesOf = (styles = {}) => STYLE_SLOTS.map((slot) => Object.hasOwn(ANIMALS, styles[slot]) ? styles[slot] : null);

@@ -1,4 +1,4 @@
-import { ABILITY_CATALOG, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, isChoiceAbility, SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { ANIMALS, DEFAULT_CARD_STYLE, STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { BLACKJACK_TARGET, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { EVENTS } from "../../shared/strategy.js";
@@ -330,16 +330,15 @@ export const collectRoundEvents = (round, checkpoint, target) => {
                 scoreTransition(hidden, checkpoint.hands?.[id]?.[handIndex]?.score, score, target, card.rank.startsWith("-"));
             }
         }
-        if (type === "ABILITY_USED") {
+        if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
             const category = Object.hasOwn(SPECIAL_ABILITIES, ability) ? "special" : "ability";
-            useCount(visible, category, ability);
-            if (pending) add(visible, `special.reserved.${ability}`);
-            if (!pending && !["insurance", "goldenBlessing", "choice"].includes(ability)) activation(visible, category, ability);
+            if (type === "CHOICE_SELECTED") activation(visible, category, ability);
+            else {
+                useCount(visible, category, ability);
+                if (pending) add(visible, `special.reserved.${ability}`);
+                if (!pending && !isChoiceAbility(ability) && !["insurance", "goldenBlessing"].includes(ability)) activation(visible, category, ability);
+            }
             recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, category, round.event);
-        }
-        if (type === "CHOICE_SELECTED") {
-            activation(visible, "ability", "choice");
-            recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, "ability", round.event);
         }
     }
 };

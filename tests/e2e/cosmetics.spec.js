@@ -189,7 +189,8 @@ test("공개 카드는 양쪽에 보이고 교환 후 소유자 디자인으로 
         await expect(own(b).locator("svg[data-expression=HAPPY]")).toHaveCount(3);
         await expect(opponent(a).locator("svg[data-animal=CHICK][data-expression=DEFAULT]")).toHaveCount(1);
         await button(b, "교환 ×3").click();
-        await button(b, "능력 사용").click();
+        await button(b, "랜덤 능력 사용").click();
+        await button(b.getByRole("dialog", { name: "Player 2 랜덤 능력 사용" }), "닫기").click();
         await expect(opponent(a).locator(`[data-table-card="${two}"] svg[data-animal=CHICK]`)).toBeVisible();
         await expect(own(a).locator("svg[data-animal=PUPPY]")).toHaveCount(3);
         await button(b, "스탠드").click();

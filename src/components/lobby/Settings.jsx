@@ -73,9 +73,9 @@ export const Settings = ({ settings, editable, disabled, save }) => {
             </FieldGrid>
         </Fields>
         <Fields disabled={fieldsDisabled}>
-            <legend>특수 능력 설정</legend>
+            <legend>랜덤 능력 설정</legend>
             <FieldGrid>
-                <label>특수 능력 사용<Select value={String(values.abilities)} onChange={(event) => handleChange("abilities", event.target.value === "true")}>
+                <label>랜덤 능력 사용<Select value={String(values.abilities)} onChange={(event) => handleChange("abilities", event.target.value === "true")}>
                     <option value="true">사용</option><option value="false">미사용</option>
                 </Select></label>
                 {values.abilities && <label>초기 지급 개수<Select value={values.abilityCount} onChange={(event) => handleChange("abilityCount", Number(event.target.value))}>

@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDownLeft, CircleAlert, CircleCheck, Layers3 } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, isChoiceAbility, NORMAL_ABILITY, PRECISION_VALUES,
+    SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
 import { cardStyleSlot } from "../../../shared/cosmetics.js";
 import { score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { signedChips } from "@/components/game/ChipAmount";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { formatChips } from "@/constants/app";
-import { Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
+import { breakpoint, Button, motion, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";
 
 const describeCard = (card) => `${card.rank} ${card.suit}${card.points == null ? "" : ` · ${card.points}점`}`;
 
@@ -38,9 +40,54 @@ const CardPreview = ({ hand, round, type, targetCards }) => {
         {type === "steal" && " · 강탈 발동 시"}</p>;
 };
 
+const prediction = (points, current, target) => {
+    if (points > target) return { tone: "danger", label: "목표 초과", Icon: CircleAlert };
+    if (current > target) return { tone: "primary", label: points === target ? "복구 · 목표 달성" : "유효 점수로 복구", Icon: ArrowDownLeft };
+    if (points === target) return { tone: "primary", label: "목표 달성", Icon: CircleCheck };
+    return { tone: "muted", label: "유효 점수" };
+};
+
+const SpecialChoice = ({ options, round, hand, player, disabled, busy, obscured, instant, onChoose }) => {
+    const [picked, setPicked] = useState(null);
+    const [error, setError] = useState("");
+    const heading = useRef(null);
+    const panel = useRef(null);
+    const target = round.targetScore;
+    const current = hand.score;
+    const choice = abilityDefinition(SPECIAL_CHOICE, round.rulesVersion);
+    useEffect(() => {
+        if (obscured) return;
+        heading.current.focus({ preventScroll: true });
+        panel.current.scrollIntoView({ block: "start" });
+    }, [obscured]);
+    const handleSubmit = () => {
+        setError("");
+        onChoose(picked, setError);
+    };
+    return <ChoicePanel ref={panel} aria-labelledby="choice-heading">
+        <ChoiceHeader><span>스페셜 능력 · {ABILITY_RARITIES[choice.rarity]} (Epic)</span>
+            <h2 id="choice-heading" ref={heading} tabIndex={-1}><Layers3 size={21} aria-hidden="true" />{choice.name} <small>{choice.english}</small></h2></ChoiceHeader>
+        <p id="choice-instructions">후보 세 장 중 가져갈 카드 한 장을 고르세요.</p>
+        <ChoiceScores><span>목표 <b>{target}점</b></span><span>내 현재 점수 <b>{current}점</b></span></ChoiceScores>
+        <ChoiceGrid role="group" aria-labelledby="choice-instructions">{options.map((card, index) => {
+            const { label, tone, Icon } = prediction(card.previewScore, current, target);
+            return <Forecast key={card.id} type="button" $animate={!instant} disabled={disabled}
+                aria-label={`${index + 1}번 ${describeCard(card)} · 예상 ${card.previewScore}점 · ${label}`}
+                aria-pressed={picked === card.id} onClick={() => { setPicked(card.id); setError(""); }}>
+                <PlayingCard card={card} animal={round.cardStyles?.[player]?.[cardStyleSlot(card)]} />
+                <strong><small>예상</small> {card.previewScore}점</strong><ForecastStatus $tone={tone}>{Icon && <Icon size={13} aria-hidden="true" />}{label}</ForecastStatus>
+            </Forecast>;
+        })}</ChoiceGrid>
+        <Muted as="small">선택한 카드는 공개되며 나머지 두 장은 폐기됩니다. 예상 점수는 현재 내 핸드 기준입니다.</Muted>
+        {error && <Notice role="alert">{error}</Notice>}
+        <Button $primary type="button" disabled={!picked || disabled} onClick={handleSubmit}>{busy ? "선택 확인 중…" : "선택한 카드 받기"}</Button>
+    </ChoicePanel>;
+};
+
 export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
-    onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
+    choiceObscured, onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
     const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
+    const categoryLabel = ABILITY_LABELS[tab];
     const { choice, remaining, used, special } = view;
     const showSpecial = tab === SPECIAL_ABILITY;
     const primary = showSpecial ? special : { items: groupAbilities(view.items), used };
@@ -51,8 +98,13 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
     const ability = item && abilityDefinition(item.type, round.rulesVersion);
     const canConfirm = item && !disabled && !item.reason && (!item.cardIds || targetCards.mine) &&
         (!item.otherCardIds || targetCards.theirs) && (ability.selection !== "number" || selected.adjustment != null);
+    if (choice?.ability === SPECIAL_CHOICE) {
+        return choice.options && hand ? <SpecialChoice key={choice.options[0].id} options={choice.options} round={round} hand={hand} player={me.id}
+            disabled={disabled} busy={busy} obscured={choiceObscured} instant={instant} onChoose={onChoose} />
+            : <AbilityPanel><Muted role="status">{other.name}님이 스페셜 선택으로 카드 세 장 중 한 장을 고르고 있습니다.</Muted></AbilityPanel>;
+    }
     return <AbilityPanel aria-labelledby="abilities-title"><Stack>
-        <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">선택한 분류 {count}개 보유</Muted></InventoryHead>
+        <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">{categoryLabel} {count}개 보유</Muted></InventoryHead>
         {choice ? <Stack>
             {choice.options ? <>
                 <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. {round.rulesVersion >= ABILITY_REWORK_VERSION
@@ -64,19 +116,19 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
             </> : <Muted role="status">{other.name}님이 카드 한 장을 고르고 있습니다.</Muted>}
         </Stack> : <>
             <Categories role="group" aria-label="능력 분류">
-                {[[NORMAL_ABILITY, "특수 능력"], [SPECIAL_ABILITY, "스페셜 능력"]].map(([category, label]) =>
+                {Object.entries(ABILITY_LABELS).map(([category, label]) =>
                     <Button key={category} aria-pressed={tab === category} onClick={() => { setTab(category); onCancel(); }}>{label}</Button>)}
             </Categories>
-            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 특수 능력 ${remaining[other.id]}개`}</Muted>
-            {items.length > 0 && <AbilityRail aria-label={showSpecial ? "스페셜 능력 카드" : "특수 능력 카드"}>
+            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 랜덤 능력 ${remaining[other.id]}개`}</Muted>
+            {items.length > 0 && <AbilityRail role="group" aria-label={`${categoryLabel} 카드`}>
                 {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
                     reason={entry.reason ?? (entry.count === 0 ? "이번 라운드에서 이미 사용했습니다." : disabled ? "현재 카드 조작이 잠겨 있습니다." : undefined)}
                     pending={busy && item?.id === entry.id} consumed={entry.type === chosen && entry.count === 0}
                     onSelect={() => onSelect(entry.id)} onInfo={onHelp} />)}
             </AbilityRail>}
             {!items.length && <Muted as="small">{showSpecial ? "보유한 스페셜 능력이 없습니다."
-                : settings.abilities ? "보유한 특수 능력이 없습니다." : "이 게임은 특수 능력 지급이 꺼져 있습니다."}</Muted>}
-            {item && <Confirm aria-label={`${showSpecial ? "스페셜 능력" : "특수 능력"} 사용 확인`}>
+                : settings.abilities ? "보유한 랜덤 능력이 없습니다." : "이 게임은 랜덤 능력 지급이 꺼져 있습니다."}</Muted>}
+            {item && <Confirm role="group" aria-label={`${categoryLabel} 사용 확인`}>
                 <strong>{ability.name}</strong><p>{ability.help}</p>
                 {showSpecial && <Muted as="small">{ability.safe ? "한 개를 예약합니다. 정상 정산에서 미발동하면 반환합니다. 폴드와 게임 취소에는 소모가 확정됩니다."
                     : "확정하면 보관함에서 한 개를 사용합니다."}</Muted>}
@@ -89,7 +141,7 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                 </p>}
                 {hand && <CardPreview hand={hand} round={round} type={ability.id} targetCards={targetCards} />}
                 <Row><Button type="button" onClick={onCancel}>선택 취소</Button>
-                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{item.type === "choice" ? "후보 카드 보기" : "능력 사용"}</Button></Row>
+                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{isChoiceAbility(item.type) ? "후보 카드 보기" : `${categoryLabel} 사용`}</Button></Row>
             </Confirm>}
         </>}
     </Stack></AbilityPanel>;
@@ -119,4 +171,33 @@ const appear = keyframes`from { opacity: .3; transform: translateY(6px); } to { 
 const Candidate = styled(Button)`
     padding: 5px; --card-width: 51px;
     ${({ $animate }) => $animate && css`animation: ${appear} ${motion.card}ms ${motion.ease} both;`}
+`;
+const ChoicePanel = styled(Panel)`
+    display: grid; gap: 10px; min-width: 0; border-color: #c0a4ff84; scroll-margin-top: 1rem;
+    @media (max-width: calc(${breakpoint.tablet} - 1px)) { scroll-margin-top: 10rem; }
+    p { line-height: 1.55; }
+    > button { justify-self: start; }
+`;
+const ChoiceHeader = styled.div`
+    display: grid; gap: 3px;
+    > span { color: #d3baff; font-size: .78rem; font-weight: 700; }
+    h2 { display: flex; align-items: center; gap: 7px; }
+    h2 svg { color: #d3baff; }
+    small { font-size: .75rem; color: ${({ theme }) => theme.muted}; font-weight: 650; }
+`;
+const ChoiceScores = styled(Row)`
+    font-size: .84rem; gap: 5px 16px; color: ${({ theme }) => theme.muted};
+    b { margin-left: 3px; color: ${({ theme }) => theme.text}; font-variant-numeric: tabular-nums; }
+`;
+const ChoiceGrid = styled.div`display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(4px, 2vw, 12px); max-width: 470px;`;
+const Forecast = styled(Candidate)`
+    display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: start; align-content: start;
+    gap: 5px; padding: clamp(5px, 2vw, 12px) 2px; min-width: 0; --card-width: clamp(40px, 14vw, 76px); --card-mark: clamp(1.55rem, 5vw, 2.2rem);
+    > strong { font-variant-numeric: tabular-nums; font-size: clamp(.96rem, 3vw, 1.25rem); }
+    > strong small { color: ${({ theme }) => theme.muted}; font-size: .66em; font-weight: 650; }
+    &[aria-pressed="true"] { border-color: ${({ theme }) => theme.primary}; box-shadow: inset 0 0 0 1px ${({ theme }) => theme.primary}; }
+`;
+const ForecastStatus = styled.small`
+    display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 2px 4px; text-align: center;
+    color: ${({ theme, $tone }) => theme[$tone]}; font-size: clamp(.68rem, 2.55vw, .85rem); font-weight: 750; line-height: 1.25; word-break: keep-all;
 `;

@@ -356,9 +356,9 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
         await expect(chance(b)).toBeDisabled();
         await chance(a).selectOption("0");
         await a.getByLabel("초기 지급 개수").selectOption("10");
-        await a.getByLabel("특수 능력 사용").selectOption("false");
+        await a.getByLabel("랜덤 능력 사용").selectOption("false");
         await expect(a.getByLabel("초기 지급 개수")).toHaveCount(0);
-        await a.getByLabel("특수 능력 사용").selectOption("true");
+        await a.getByLabel("랜덤 능력 사용").selectOption("true");
         await expect(a.getByLabel("초기 지급 개수")).toHaveValue("10");
         await a.getByLabel("특별 배당").selectOption("6:5");
         await a.getByLabel("카드 덱 수").selectOption("2");
@@ -489,6 +489,7 @@ test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라�
         await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
         await action(a, "게임 시작").click();
         await expect(action(b, "행운의 숫자 5 도움말")).toBeVisible();
+        expect((await request.post("/__browser/legacy-choice")).status()).toBe(204);
         await expect(a.getByText("목표 점수 25점", { exact: true })).toBeVisible();
         await action(a, "행운의 숫자 5 도움말").tap();
         const eventHelp = a.getByRole("dialog", { name: "행운의 숫자 5 도움말" });
@@ -504,6 +505,7 @@ test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라�
         await action(abilityHelp, "닫기").click();
         await action(a, "선택").click();
         await action(a, "후보 카드 보기").click();
+        await action(a.getByRole("dialog", { name: "Player 1 랜덤 능력 사용" }), "닫고 후보 보기").tap();
         const candidates = a.getByRole("group", { name: /두 카드 중/ });
         await expect(candidates.getByRole("img")).toHaveCount(2);
         await expect(b.getByRole("group", { name: /두 카드 중/ })).toHaveCount(0);
@@ -525,7 +527,7 @@ test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라�
 
         await action(a, "스탠드").click();
         await action(b, "황금의 축복").click();
-        await action(b, "능력 사용").click();
+        await action(b, "랜덤 능력 사용").click();
         await expect(a.getByText("황금의 축복 · 골드 2배", { exact: true })).toBeVisible();
         await action(b, "스탠드").click();
         await expect(seat(a)).toContainText("행운의 숫자 +50칩");
@@ -568,7 +570,7 @@ test("무작위 교환은 서버가 고른 공개 카드를 강조하고 먼저 
         await b.getByRole("button", { name: /교환.*×3/ }).tap();
         await expect(b.locator("article", { has: b.getByRole("button", { name: /교환.*×3/ }) })).toContainText("RANDOM");
         await expect(b.getByRole("button", { name: /카드 선택$/ })).toHaveCount(0);
-        await expect(action(b, "능력 사용")).toBeEnabled();
+        await expect(action(b, "랜덤 능력 사용")).toBeEnabled();
         await b.evaluate(() => {
             window.abilityHighlights = [];
             new MutationObserver(() => {
@@ -578,7 +580,8 @@ test("무작위 교환은 서버가 고른 공개 카드를 강조하고 먼저 
                 }
             }).observe(document.body, { subtree: true, childList: true, attributes: true });
         });
-        await action(b, "능력 사용").tap();
+        await action(b, "랜덤 능력 사용").tap();
+        await action(b.getByRole("dialog", { name: "Player 2 랜덤 능력 사용" }), "닫기").tap();
         await expect(seat(a)).toContainText("19점");
         await expect(seat(a)).not.toContainText("BUST");
         await expect(seat(b, "상대 자리")).toContainText("점수 비공개");
@@ -619,10 +622,11 @@ test("정밀 보정, 소거로 인한 무효화 반환, 다음 라운드 보험�
         await expect(help).toBeHidden();
         await action(a, "스페셜 능력").click();
         await action(a, "정밀 보정").click();
-        await expect(action(a, "능력 사용")).toBeDisabled();
+        await expect(action(a, "스페셜 능력 사용")).toBeDisabled();
         await action(a, "−3").click();
         await expect(a.getByText("예상 점수 17점")).toBeVisible();
-        await action(a, "능력 사용").click();
+        await action(a, "스페셜 능력 사용").click();
+        await action(a.getByRole("dialog", { name: "Player 1 스페셜 능력 사용" }), "닫기").click();
         await expect(seat(a)).toContainText("정밀 보정 −3점");
         await action(a, "히트").click();
         await expect(seat(a)).toContainText("21점");
@@ -630,14 +634,14 @@ test("정밀 보정, 소거로 인한 무효화 반환, 다음 라운드 보험�
         await action(b, "무효화").tap();
         await expect(action(b, "비공개 카드 선택 불가")).toHaveCount(2);
         await seat(b, "상대 자리").getByRole("button", { name: "4 ♠ 카드 선택" }).tap();
-        await action(b, "능력 사용").tap();
+        await action(b, "스페셜 능력 사용").tap();
         await expect(seat(b, "상대 자리").locator('[data-safe-target="nullify"]')).toContainText("예정");
         await expect(seat(b, "상대 자리").getByRole("img", { name: "4 ♠", exact: true })).toBeVisible();
         await expect(seat(b, "상대 자리")).toContainText("점수 비공개");
-        await action(b, "특수 능력").tap();
+        await action(b, "랜덤 능력").tap();
         await action(b, "소거 ×3").tap();
         await expect(seat(b, "상대 자리").locator("[data-erase-target]")).toHaveCount(1);
-        await action(b, "능력 사용").tap();
+        await action(b, "랜덤 능력 사용").tap();
         await expect(seat(a).getByRole("img", { name: /4 ♠/ })).toHaveCount(0);
         await expect(b.getByRole("button", { name: "소거 ×2", exact: true })).toBeDisabled();
         for (const width of [360, 390, 430, 768, 1024, 1440]) await fits(b, width);
@@ -650,7 +654,7 @@ test("정밀 보정, 소거로 인한 무효화 반환, 다음 라운드 보험�
         await action(b, "스페셜 능력").tap();
         await expect(action(b, "무효화 도움말")).toBeVisible();
         await action(b, "패배 보험").tap();
-        await action(b, "능력 사용").tap();
+        await action(b, "스페셜 능력 사용").tap();
         await expect(seat(b)).toContainText("패배 보험 활성화");
         await b.reload();
         await expect(seat(b)).toContainText("패배 보험 활성화");
@@ -685,7 +689,7 @@ test("정밀 제거와 강탈은 내 예상 점수를 표시하고 강탈 결과
         await action(a, "정밀 제거").click();
         await seat(a).getByRole("button", { name: "4 ♠ 카드 선택" }).click();
         await expect(a.getByText("내 예상 점수 20점", { exact: true })).toBeVisible();
-        await action(a, "능력 사용").click();
+        await action(a, "스페셜 능력 사용").click();
         await expect(seat(a)).toContainText("20점");
         await expect(cards(a)).toHaveCount(2);
         await action(a, "스탠드").click();
@@ -698,7 +702,7 @@ test("정밀 제거와 강탈은 내 예상 점수를 표시하고 강탈 결과
         await action(a, "강탈").click();
         await seat(a, "상대 자리").getByRole("button", { name: "3 ♠ 카드 선택" }).click();
         await expect(a.getByText("내 예상 점수 14점 · 강탈 발동 시")).toBeVisible();
-        await action(a, "능력 사용").click();
+        await action(a, "스페셜 능력 사용").click();
         await expect(seat(a, "상대 자리").locator('[data-safe-target="steal"]')).toBeVisible();
         await expect(a.getByRole("status", { name: "안전 발동 결과" })).toHaveCount(0);
         await expect(seat(a, "상대 자리")).toContainText("점수 비공개");

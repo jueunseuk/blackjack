@@ -4,10 +4,10 @@ const icons = { PLAY: "trophy", RESULT: "award", STREAK: "sparkles", SCORE: "tar
     NEGATIVE: "cards", ABILITY: "sparkles", SPECIAL_ABILITY: "sparkles", EVENT: "sparkles", SHOP: "chips", CURRENCY: "chips",
     COSMETICS: "collection", COLLECTION: "collection" };
 
-const series = (scope, category, source, metric, entries) => entries.map(([id, name, description, target, chips]) => {
+const series = (scope, category, source, metric, entries) => entries.map(([id, name, description, target, chips, version = 1]) => {
     const domain = metric.startsWith("style.") || metric.startsWith("wallet.") ? "wallet" : metric.startsWith("shop.") ? "shop" : "game";
     return { id, name, description, scope, category, condition: { metric, source, operator: "GTE", target },
-        reward: { type: "CHIPS", amount: chips }, version: 1, enabled: true, retroactive: true, icon: icons[category],
+        reward: { type: "CHIPS", amount: chips }, version, enabled: true, retroactive: true, icon: icons[category],
         domains: [domain], evaluate: customEvaluator(metric, source, target) };
 });
 
@@ -143,21 +143,21 @@ export const catalog = [
         ["PERSONAL_NEGATIVE_PERFECT_WINS_1", "완벽한 복구", "마이너스 카드로 정확한 목표 점수까지 복구하고 정확한 목표 점수로 승리", 1, 30]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability", [
-        ["PERSONAL_SETTLED_ABILITY_1", "새로운 가능성", "특수 능력 1회 사용", 1, 5],
-        ["PERSONAL_SETTLED_ABILITY_10", "능력 사용자", "특수 능력 10회 사용", 10, 10],
-        ["PERSONAL_SETTLED_ABILITY_50", "능력 전문가", "특수 능력 50회 사용", 50, 20],
-        ["PERSONAL_SETTLED_ABILITY_100", "능력의 달인", "특수 능력 100회 사용", 100, 30],
-        ["PERSONAL_SETTLED_ABILITY_500", "능력 마스터", "특수 능력 500회 사용", 500, 50]
+        ["PERSONAL_SETTLED_ABILITY_1", "새로운 가능성", "랜덤 능력 1회 사용", 1, 5],
+        ["PERSONAL_SETTLED_ABILITY_10", "능력 사용자", "랜덤 능력 10회 사용", 10, 10],
+        ["PERSONAL_SETTLED_ABILITY_50", "능력 전문가", "랜덤 능력 50회 사용", 50, 20],
+        ["PERSONAL_SETTLED_ABILITY_100", "능력의 달인", "랜덤 능력 100회 사용", 100, 30],
+        ["PERSONAL_SETTLED_ABILITY_500", "능력 마스터", "랜덤 능력 500회 사용", 500, 50]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "ability.variety", [
-        ["PERSONAL_ABILITY_VARIETY_5", "다재다능", "서로 다른 특수 능력 5종 사용", 5, 20]
+        ["PERSONAL_ABILITY_VARIETY_5", "다재다능", "서로 다른 랜덤 능력 5종 사용", 5, 20]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "ability.initial", [
-        ["PERSONAL_ABILITY_INITIAL_10", "만능 플레이어", "초기 특수 능력 10종 모두 사용", 10, 30]
+        ["PERSONAL_ABILITY_INITIAL_10", "만능 플레이어", "선택을 제외한 랜덤 능력 9종 모두 사용", 9, 30, 2]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "ability.unusedWins", [
-        ["PERSONAL_ABILITY_UNUSED_WINS_10", "실력으로 승부", "일반·스페셜 능력을 모두 사용하지 않고 10회 승리", 10, 10],
-        ["PERSONAL_ABILITY_UNUSED_WINS_50", "순수한 실력", "일반·스페셜 능력을 모두 사용하지 않고 50회 승리", 50, 30]
+        ["PERSONAL_ABILITY_UNUSED_WINS_10", "실력으로 승부", "랜덤·스페셜 능력을 모두 사용하지 않고 10회 승리", 10, 10],
+        ["PERSONAL_ABILITY_UNUSED_WINS_50", "순수한 실력", "랜덤·스페셜 능력을 모두 사용하지 않고 50회 승리", 50, 30]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.undo", [
         ["PERSONAL_SETTLED_ABILITY_UNDO_10", "없던 일로", "Undo 10회 사용", 10, 10]
@@ -165,8 +165,8 @@ export const catalog = [
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.redraw", [
         ["PERSONAL_SETTLED_ABILITY_REDRAW_10", "새로운 기회", "Redraw 10회 사용", 10, 10]
     ]),
-    ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.choice", [
-        ["PERSONAL_SETTLED_ABILITY_CHOICE_10", "선택의 순간", "Choice 10회 사용", 10, 10]
+    ...series("PERSONAL", "SPECIAL_ABILITY", "SELF", "special.choiceCombined", [
+        ["PERSONAL_SETTLED_ABILITY_CHOICE_10", "선택의 순간", "이전 랜덤 선택과 스페셜 선택을 합산해 10회 사용", 10, 10, 2]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.reverse", [
         ["PERSONAL_SETTLED_ABILITY_REVERSE_10", "거꾸로 세상", "Reverse 10회 사용", 10, 10]
@@ -214,7 +214,7 @@ export const catalog = [
         ["PERSONAL_SETTLED_ACTIVATED_STEAL_5", "내 카드로", "Steal 5회 실제 발동", 5, 10]
     ]),
     ...series("PERSONAL", "SPECIAL_ABILITY", "SELF", "ability.combinedWins", [
-        ["PERSONAL_ABILITY_COMBINED_WINS_1", "준비된 전략", "같은 라운드에서 일반·스페셜 능력을 각각 사용하고 승리", 1, 20]
+        ["PERSONAL_ABILITY_COMBINED_WINS_1", "준비된 전략", "같은 라운드에서 랜덤·스페셜 능력을 각각 사용하고 승리", 1, 20]
     ]),
     ...series("PERSONAL", "EVENT", "SELF", "event.rounds", [
         ["PERSONAL_EVENT_ROUNDS_1", "예상 밖의 순간", "랜덤 이벤트 1회 경험", 1, 5],
@@ -349,21 +349,21 @@ export const catalog = [
         ["COOPERATIVE_BET_WAGERED_100000", "함께한 십만 칩", "공동 누적 베팅 100,000칩", 100000, 50]
     ]),
     ...series("COOPERATIVE", "ABILITY", "GROUP", "ability.bothUsed", [
-        ["COOPERATIVE_ABILITY_BOTH_USED_1", "능력자 커플", "같은 라운드에서 둘 다 특수 능력 사용", 1, 5],
-        ["COOPERATIVE_ABILITY_BOTH_USED_20", "환상의 콤비", "둘 다 특수 능력을 사용한 라운드 20회 완료", 20, 20]
+        ["COOPERATIVE_ABILITY_BOTH_USED_1", "능력자 커플", "같은 라운드에서 둘 다 랜덤 능력 사용", 1, 5],
+        ["COOPERATIVE_ABILITY_BOTH_USED_20", "환상의 콤비", "둘 다 랜덤 능력을 사용한 라운드 20회 완료", 20, 20]
     ]),
     ...series("COOPERATIVE", "SPECIAL_ABILITY", "GROUP", "special.bothUsed", [
         ["COOPERATIVE_SPECIAL_BOTH_USED_1", "특별한 두 사람", "같은 라운드에서 둘 다 스페셜 능력 사용", 1, 10],
         ["COOPERATIVE_SPECIAL_BOTH_USED_10", "비장의 승부", "둘 다 스페셜 능력을 사용한 라운드 10회 완료", 10, 20]
     ]),
     ...series("COOPERATIVE", "ABILITY", "GROUP", "ability.bothCombined", [
-        ["COOPERATIVE_ABILITY_BOTH_COMBINED_1", "모든 능력을 다해", "같은 라운드에서 두 사람 모두 일반·스페셜 능력을 각각 사용", 1, 30]
+        ["COOPERATIVE_ABILITY_BOTH_COMBINED_1", "모든 능력을 다해", "같은 라운드에서 두 사람 모두 랜덤·스페셜 능력을 각각 사용", 1, 30]
     ]),
     ...series("COOPERATIVE", "ABILITY", "GROUP", "ability.bothUnused", [
         ["COOPERATIVE_ABILITY_BOTH_UNUSED_50", "정정당당", "두 사람 모두 어떤 능력도 사용하지 않은 정상 점수 정산 라운드 50회 완료", 50, 20]
     ]),
     ...series("COOPERATIVE", "ABILITY", "EACH", "ability.initial", [
-        ["COOPERATIVE_ABILITY_INITIAL_10", "능력의 정복자", "두 사람 각각 초기 특수 능력 10종 모두 사용", 10, 30]
+        ["COOPERATIVE_ABILITY_INITIAL_10", "능력의 정복자", "두 사람 각각 선택을 제외한 랜덤 능력 9종 모두 사용", 9, 30, 2]
     ]),
     ...series("COOPERATIVE", "COSMETICS", "GROUP", "style.matches", [
         ["COOPERATIVE_STYLE_MATCHES_1", "커플 카드", "동일한 문양 하나 이상에 두 사람 모두 동일한 동물 장착", 1, 5]
