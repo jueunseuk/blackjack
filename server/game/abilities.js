@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import { ABILITY_CATALOG, ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../shared/abilities.js";
 import { appendCard, legacyNormalEffects, normalEffects } from "./abilityEffects.js";
 import { IDS, opponentOf } from "./betting.js";
 import { publicCard, recordEvent } from "./events.js";
@@ -25,13 +25,13 @@ const contextFor = (game, id) => {
 };
 
 const restriction = ({ round, settings }, id, paused, category = NORMAL_ABILITY) => {
-    if (category === NORMAL_ABILITY && !settings.abilities) return "이 게임에서는 특수 능력을 사용하지 않습니다.";
+    if (category === NORMAL_ABILITY && !settings.abilities) return "이 게임에서는 랜덤 능력을 사용하지 않습니다.";
     if (category === SPECIAL_ABILITY && usesLegacyHands(round)) return "이전 규칙으로 시작한 게임입니다. 새 게임에서 스페셜 능력을 사용할 수 있습니다.";
     if (paused) return "두 플레이어가 다시 연결되면 사용할 수 있습니다.";
     if (round.event?.type === "abilityLock") return "능력 봉쇄가 적용된 라운드입니다.";
     if (round.choice) return "선택 능력의 카드 선택을 먼저 완료해 주세요.";
     const used = category === SPECIAL_ABILITY ? round.specialUsed?.[id] : round.abilityUsed?.[id];
-    const name = category === SPECIAL_ABILITY ? "스페셜 능력" : "특수 능력";
+    const name = ABILITY_LABELS[category];
     if (used) return `이번 라운드의 ${name}을 이미 사용했습니다. 다음 라운드에 다시 사용할 수 있습니다.`;
     if (round.phase !== "PLAYER_TURN") return "카드 배분이 끝난 뒤 자신의 카드 조작 차례에 사용할 수 있습니다.";
     const hand = activeHand(round, id);
@@ -90,7 +90,7 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
     const ability = Object.hasOwn(ABILITY_CATALOG, type) ? abilityDefinition(type, game.round.rulesVersion) : null;
     const counts = inventory?.specialAbilities;
     if (special && (abilityId !== undefined || ability?.category !== SPECIAL_ABILITY || !(counts?.[type] > 0))) return "보관함에 있는 스페셜 능력을 선택해 주세요.";
-    if (!special && (!item || ability?.category !== NORMAL_ABILITY)) return "보유 중인 특수 능력을 선택해 주세요.";
+    if (!special && (!item || ability?.category !== NORMAL_ABILITY)) return "보유 중인 랜덤 능력을 선택해 주세요.";
     if (!ability.enabled) return "현재 사용할 수 없는 능력입니다.";
     if (special && !specialAvailableFor(type, game.round)) return "이 능력은 새 규칙의 게임에서 사용할 수 있습니다.";
     const blocked = restriction(game, id, false, ability.category);

@@ -232,7 +232,8 @@ const Store = ({ category, room, status, syncRoom }) => {
                 ? <p>원하는 상품과 수량을 선택한 뒤 개당 가격, 총 결제액과 남을 골드를 확인하세요. 구매한 카드는 내 보관함에 들어갑니다.</p>
                 : info === "animal" ? <p>동물 한 종을 구매하면 다섯 문양이 영구 해금됩니다. 내 보관함에서 문양마다 무료로 장착하고, 저장한 디자인은 다음 라운드부터 적용합니다.</p>
                     : <><p>{ABILITY_CATALOG[info].help}</p><p>{ABILITY_CATALOG[info].condition}</p><Muted>카드의 × 숫자는 보유 수량입니다. 희귀도는 카드 분류를 나타냅니다.</Muted></>}
-            <div><Button as={Link} to={`/guide/${info === "gold" ? "gold" : info === "shop" || info === "animal" ? "shop" : "special-abilities"}`}>게임 가이드에서 보기</Button></div>
+            <div><Button as={Link} to={`/guide/${info === "gold" ? "gold" : info === "shop" ? "shop#buy-special"
+                : info === "animal" ? "shop#animals" : `special-abilities#${info}`}`}>게임 가이드에서 보기</Button></div>
         </InfoDialog>}
     </Stack>;
 };

@@ -1,8 +1,8 @@
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS } from "../../shared/abilities.js";
 import { formatChips } from "@/constants/app";
 
 const ending = (reason, targetScore) => {
-    if (reason === "bust") return `이 핸드가 ${targetScore}점을 넘은 채 종료되어 버스트가 확정됐어요.`;
+    if (reason === "bust") return `이 핸드는 ${targetScore}점을 넘긴 채 스탠드해 현재 버스트예요.`;
     return null;
 };
 
@@ -12,8 +12,10 @@ export const safeEffectText = ({ type, status, card }) => {
     return `${ABILITY_CATALOG[type].name}${target} · ${result}`;
 };
 
-const abilityMessage = ({ ability, pending }, name) => pending ? `${name}님이 ${ABILITY_CATALOG[ability].name} 대상을 지정했어요.`
-    : `${name}님이 ${ABILITY_CATALOG[ability].name} 능력을 사용했어요.`;
+const abilityMessage = ({ ability, pending }, name) => {
+    const entry = ABILITY_CATALOG[ability];
+    return `${name}님이 ${ABILITY_LABELS[entry.category]} ‘${entry.name}’${pending ? "의 대상을 지정했어요." : " 사용을 확정했어요."}`;
+};
 
 export const actionFeedback = (event, me, other, targetScore) => {
     if (!event) return "";

@@ -1,15 +1,15 @@
 import styled, { keyframes } from "styled-components";
 
-import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 
 export const isSpecialCue = (event) => ABILITY_CATALOG[event.ability]?.category === SPECIAL_ABILITY;
 
 export const AbilitySpotlight = ({ event, name, mine, large, duration, rulesVersion }) => {
     if (!event || !Object.hasOwn(ABILITY_CATALOG, event.ability)) return null;
-    const special = isSpecialCue(event);
-    return <Spotlight key={event.sequence} $large={large} $duration={duration} role="status" aria-label={`${name} 능력 사용`}>
-        <div><b>{special ? "스페셜 능력" : "특수 능력"}</b><strong>{name}{large ? "" : mine ? " · 내 능력" : " · 상대 능력"}</strong></div>
+    const label = ABILITY_LABELS[ABILITY_CATALOG[event.ability].category];
+    return <Spotlight key={event.sequence} $large={large} $duration={duration} role="status" aria-label={`${name} ${label} 사용`}>
+        <div><b>{label}</b><strong>{name}{large ? "" : mine ? " · 내 능력" : " · 상대 능력"}</strong></div>
         <AbilityCard type={event.ability} rulesVersion={rulesVersion} />
         <p>{event.pending ? "대상 지정 · 정산 시 발동 판정" : event.ability === "choice" ? "능력 사용 · 후보 선택 중" : "능력 사용 확정"}</p>
     </Spotlight>;

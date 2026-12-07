@@ -1,4 +1,4 @@
-import { ABILITY_CATALOG } from "../../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS } from "../../../shared/abilities.js";
 import { eventTitle } from "../../../shared/strategy.js";
 
 const cardLabel = (card) => card && !card.isHidden ? `${card.rank}${card.suit}` : "";
@@ -30,7 +30,8 @@ export const describeEvent = (event, names) => {
         HAND_SPLIT: () => `${name} 님이 스플릿을 확정했습니다.`,
         HAND_DOUBLED: () => `${name} 님이 더블 다운을 확정했습니다.`,
         ABILITY_USED: () => {
-            const title = `${name} · ${ABILITY_CATALOG[ability].name}`;
+            const entry = ABILITY_CATALOG[ability];
+            const title = `${name} · ${ABILITY_LABELS[entry.category]} ${entry.name}`;
             if (pending) return `${title} 대상 지정 · 최종 정산에서 판정`;
             if (ability === "choice") return `${title} 사용 · 후보 선택 중`;
             const action = { swap: "교환", redraw: "교체", copy: "복제", reverse: "반전", forcedDraw: "상대에게 지급", donate: "상대에게 이동" }[ability];

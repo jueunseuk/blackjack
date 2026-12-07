@@ -15,7 +15,7 @@ import { useSpectate } from "@/hooks/useSpectate";
 import { Button, Input, Muted, Notice } from "@/styles/theme";
 
 const defaults = { abilities: true, results: true, feed: true, achievements: true, wake: true };
-const preferences = { abilities: "능력 사용 대형 연출", results: "라운드 결과 연출", feed: "실시간 진행 내역",
+const preferences = { abilities: "랜덤·스페셜 능력 대형 연출", results: "라운드 결과 연출", feed: "실시간 진행 내역",
     achievements: "업적 달성 연출", wake: "화면 절전 방지" };
 const settingsKey = "blackjack:spectate:display";
 const readPreferences = () => {

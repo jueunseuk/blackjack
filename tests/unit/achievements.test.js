@@ -9,6 +9,7 @@ import { achievementFixture as fixture } from "../fixtures/achievements.js";
 it("운영 목록이 공개되고 두 유형 모두 같은 15개 분류를 사용할 수 있다", () => {
     expect(ACHIEVEMENT_DEFINITIONS).toHaveLength(182);
     expect(Object.keys(ACHIEVEMENT_CATEGORIES)).toHaveLength(15);
+    expect(ACHIEVEMENT_CATEGORIES).toMatchObject({ ABILITY: "랜덤 능력", SPECIAL_ABILITY: "스페셜 능력" });
     const definitions = Object.keys(ACHIEVEMENT_CATEGORIES).flatMap((category) => [
         fixture({ id: `${category}_ONE`, category }), fixture({ id: `${category}_TWO`, category, scope: "COOPERATIVE" })
     ]);
@@ -49,7 +50,8 @@ it.each(expected.map(([,name, description, chips], index) => [name, description,
             reward: { type: "CHIPS", amount } });
         const goal = expectedTargets[index];
         expect(entry.condition.target).toBe(goal);
-        expect(entry.description).toBe(descriptionOverrides[name] ?? description);
+        const currentDescription = description.replace("특수 능력", "랜덤 능력").replace("일반·스페셜 능력", "랜덤·스페셜 능력");
+        expect(entry.description).toBe(descriptionOverrides[name] ?? currentDescription);
         if (!entry.evaluate) {
             for (const n of [goal - 1, goal, goal + 1]) {
                 const metrics = { [entry.condition.metric]: n };

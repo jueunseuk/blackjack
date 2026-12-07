@@ -1,7 +1,7 @@
 import { useState } from "react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITY, PRECISION_VALUES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { cardStyleSlot } from "../../../shared/cosmetics.js";
 import { score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
@@ -41,6 +41,7 @@ const CardPreview = ({ hand, round, type, targetCards }) => {
 export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
     onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
     const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
+    const categoryLabel = ABILITY_LABELS[tab];
     const { choice, remaining, used, special } = view;
     const showSpecial = tab === SPECIAL_ABILITY;
     const primary = showSpecial ? special : { items: groupAbilities(view.items), used };
@@ -52,7 +53,7 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
     const canConfirm = item && !disabled && !item.reason && (!item.cardIds || targetCards.mine) &&
         (!item.otherCardIds || targetCards.theirs) && (ability.selection !== "number" || selected.adjustment != null);
     return <AbilityPanel aria-labelledby="abilities-title"><Stack>
-        <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">선택한 분류 {count}개 보유</Muted></InventoryHead>
+        <InventoryHead><h2 id="abilities-title">능력 카드</h2><Muted as="small">{categoryLabel} {count}개 보유</Muted></InventoryHead>
         {choice ? <Stack>
             {choice.options ? <>
                 <p id="choose-card-title">두 카드 중 가져갈 한 장을 선택하세요. {round.rulesVersion >= ABILITY_REWORK_VERSION
@@ -64,19 +65,19 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
             </> : <Muted role="status">{other.name}님이 카드 한 장을 고르고 있습니다.</Muted>}
         </Stack> : <>
             <Categories role="group" aria-label="능력 분류">
-                {[[NORMAL_ABILITY, "특수 능력"], [SPECIAL_ABILITY, "스페셜 능력"]].map(([category, label]) =>
+                {Object.entries(ABILITY_LABELS).map(([category, label]) =>
                     <Button key={category} aria-pressed={tab === category} onClick={() => { setTab(category); onCancel(); }}>{label}</Button>)}
             </Categories>
-            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 특수 능력 ${remaining[other.id]}개`}</Muted>
-            {items.length > 0 && <AbilityRail aria-label={showSpecial ? "스페셜 능력 카드" : "특수 능력 카드"}>
+            <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 랜덤 능력 ${remaining[other.id]}개`}</Muted>
+            {items.length > 0 && <AbilityRail aria-label={`${categoryLabel} 카드`}>
                 {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
                     reason={entry.reason ?? (entry.count === 0 ? "이번 라운드에서 이미 사용했습니다." : disabled ? "현재 카드 조작이 잠겨 있습니다." : undefined)}
                     pending={busy && item?.id === entry.id} consumed={entry.type === chosen && entry.count === 0}
                     onSelect={() => onSelect(entry.id)} onInfo={onHelp} />)}
             </AbilityRail>}
             {!items.length && <Muted as="small">{showSpecial ? "보유한 스페셜 능력이 없습니다."
-                : settings.abilities ? "보유한 특수 능력이 없습니다." : "이 게임은 특수 능력 지급이 꺼져 있습니다."}</Muted>}
-            {item && <Confirm aria-label={`${showSpecial ? "스페셜 능력" : "특수 능력"} 사용 확인`}>
+                : settings.abilities ? "보유한 랜덤 능력이 없습니다." : "이 게임은 랜덤 능력 지급이 꺼져 있습니다."}</Muted>}
+            {item && <Confirm aria-label={`${categoryLabel} 사용 확인`}>
                 <strong>{ability.name}</strong><p>{ability.help}</p>
                 {showSpecial && <Muted as="small">{ability.safe ? "한 개를 예약합니다. 정상 정산에서 미발동하면 반환합니다. 폴드와 게임 취소에는 소모가 확정됩니다."
                     : "확정하면 보관함에서 한 개를 사용합니다."}</Muted>}
@@ -89,7 +90,7 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                 </p>}
                 {hand && <CardPreview hand={hand} round={round} type={ability.id} targetCards={targetCards} />}
                 <Row><Button type="button" onClick={onCancel}>선택 취소</Button>
-                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{item.type === "choice" ? "후보 카드 보기" : "능력 사용"}</Button></Row>
+                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{item.type === "choice" ? "후보 카드 보기" : `${categoryLabel} 사용`}</Button></Row>
             </Confirm>}
         </>}
     </Stack></AbilityPanel>;

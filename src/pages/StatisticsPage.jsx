@@ -17,7 +17,7 @@ const metrics = [
     ["pushes", "무승부"], ["rate", "승률"], ["blackjacks", "블랙잭"], ["perfectHands", "퍼펙트 핸드"], ["busts", "버스트"],
     ["foldWins", "폴드 승리"], ["foldLosses", "폴드 패배"], ["wagered", "누적 베팅"], ["profit", "누적 손익"],
     ["refills", "이전 충전 횟수"], ["refillChips", "이전 충전량"], ["gold", "보유 골드 코인"], ["goldEarned", "기록 초기화 후 골드 획득"],
-    ["abilitiesUsed", "특수 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
+    ["abilitiesUsed", "랜덤 능력 사용"], ["specialAbilitiesUsed", "스페셜 능력 사용"], ["eventRounds", "이벤트 적용 라운드"], ["luckyChips", "행운의 숫자 추가 보상"]
 ];
 const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
@@ -72,8 +72,8 @@ const History = ({ players, generation, historyCount }) => {
                 {row.negativeCards === true && row.negativeCardCounts && ` · 덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${row.negativeCardCounts[rank]}장`).join(" · ")}`}
             </Muted>
             {(row.event || row.ability || row.specialAbility || row.goldenBlessing || row.goldEarned) && <Muted>
-                {[row.event && eventTitle(row.event), row.ability && `${ABILITY_CATALOG[row.ability].name} 사용`,
-                    row.specialAbility && `${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
+                {[row.event && eventTitle(row.event), row.ability && `랜덤 능력 · ${ABILITY_CATALOG[row.ability].name} 사용`,
+                    row.specialAbility && `스페셜 능력 · ${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
                     row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
             </Muted>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}

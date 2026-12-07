@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight } from "lucide-react";
-import { Link, Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 
 import { APP_NAME } from "@/constants/app";
@@ -9,6 +9,7 @@ import { breakpoint, Button, Muted, Panel, Row, Select } from "@/styles/theme";
 
 export const GuidePage = () => {
     const { documentId } = useParams();
+    const { hash, key: locationKey } = useLocation();
     const navigate = useNavigate();
     const index = guideDocuments.findIndex(({ id }) => id === documentId);
     const selected = guideDocuments[index];
@@ -18,6 +19,14 @@ export const GuidePage = () => {
         document.title = `${title} · 게임 가이드 · ${APP_NAME}`;
         return () => { document.title = APP_NAME; };
     }, [title]);
+    useEffect(() => {
+        if (!title) return;
+        const heading = hash && document.getElementById(hash.slice(1));
+        if (heading) {
+            heading.focus({ preventScroll: true });
+            heading.scrollIntoView({ block: "start" });
+        } else window.scrollTo(0, 0);
+    }, [title, hash, locationKey]);
 
     if (!selected) return <Navigate to={guideDocuments[0].path} replace />;
     const { Body, group, related } = selected;
@@ -44,7 +53,7 @@ export const GuidePage = () => {
                 <span aria-current="page">{title}</span>
             </Breadcrumb>
             <h1>{title}</h1>
-            <Body />
+            <Body key={selected.id} />
             <Related><strong>관련 문서</strong>
                 {related.map((id) => <Link key={id} to={guidePath(id)}>{guideDocuments.find((entry) => entry.id === id).title}</Link>)}
             </Related>
@@ -73,11 +82,13 @@ const Sidebar = styled(Panel)`
     div > strong { font-size: .88rem; }
 `;
 const DocumentPanel = styled(Panel)`
-    display: grid; min-width: 0; gap: 20px; padding: clamp(15px, 4vw, 38px);
+    display: grid; min-width: 0; gap: 20px; padding: clamp(15px, 4vw, 38px); word-break: keep-all; overflow-wrap: anywhere;
     > section { gap: 10px; }
+    h2[id] { scroll-margin-top: 16px; overflow-wrap: anywhere; }
+    h2[id]:focus { outline-offset: 4px; }
     p { line-height: 1.7; }
-    ol { padding-inline-start: 1.2em; margin-block: 0; }
-    li + li { margin-top: 4px; }
+    ol, section > ul { padding-inline-start: 1.2em; margin-block: 0; }
+    section li + li { margin-top: 4px; }
     details { border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 9px 12px; }
     summary { cursor: pointer; font-weight: 700; }
     details[open] p { margin-top: 6px; }

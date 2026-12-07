@@ -18,7 +18,7 @@ const settingsRows = (settings, round) => {
     return [
         ["목표 점수", `${round.targetScore}점`],
         ["이벤트 발생 확률", `${settings.eventChance}%`],
-        ["특수 능력", settings.abilities ? `게임 시작 때 ${settings.abilityCount}개 지급` : "미사용"],
+        ["랜덤 능력", settings.abilities ? `게임 시작 때 ${settings.abilityCount}개 지급` : "미사용"],
         ["카드 덱 수", `${settings.decks}덱 · 덱당 ${total}장`],
         ["마이너스 카드", settings.negativeCards ? `덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${byRank[rank]}장`).join(" · ")}` : "미사용"],
         ["최소 베팅", `${formatChips(settings.min)}칩`],
@@ -34,9 +34,9 @@ const glossary = (settings, round) => {
         ["2인 대결", "두 플레이어가 직접 승부하고 딜러는 카드 배분과 게임 진행을 담당합니다. 첫 라운드의 선행 플레이어를 무작위로 정하고 다음 라운드마다 교대합니다."],
         ["목표 점수 (Target Score)", targetHelp(round, settings)],
         ...(event ? [[eventTitle(event), eventHelp(event)]] : []),
-        ["특수 능력", "자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."
+        ["랜덤 능력", "게임 시작 때 무작위로 받아 자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."
             + (round.rulesVersion >= ABILITY_REWORK_VERSION ? " RANDOM 표시는 대상이나 뽑을 카드가 서버에서 결정된다는 뜻입니다." : "")],
-        ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 특수 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
+        ["스페셜 능력", "보관함에서 라운드당 하나를 사용합니다. 랜덤 능력과 별개이며 능력 봉쇄에는 두 분류가 모두 잠깁니다."],
         ...(round.rulesVersion >= ABILITY_REWORK_VERSION ? [["안전 발동", "무효화와 강탈은 대상으로 예약한 뒤 정상 정산에서 판정합니다. 조건을 충족하지 못하면 보관함으로 돌려줍니다. 폴드나 취소 시 소모는 유지됩니다."]] : []),
         ["골드 코인", GOLD_HELP],
         ["칩 충전", `한국 시간 매 정각에 무료 칩 ${MIN_FREE_CHIPS}~${MAX_FREE_CHIPS}개를 자동으로 적립합니다. 미접속 중 지급분도 쌓입니다. 골드를 교환할 수 있고, 라운드 정산 뒤 보유량이 ${CHIP_RESCUE_MIN}칩 미만이면 파산 구제를 신청할 수 있습니다.`],
@@ -111,7 +111,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
                 <p>{explanation[1]}</p>
                 {card && <><p>{card.condition}</p>{card.safe && <p>발동 여부는 정산 결과에 표시됩니다. 폴드와 게임 취소 시에는 예약 수량이 소모됩니다.</p>}</>}
                 {reason && <Reason><strong>사용할 수 없는 이유</strong><p>{reason}</p></Reason>}
-                <div><Button as={Link} to={`/guide/${article}`}>게임 가이드에서 보기</Button></div>
+                <div><Button as={Link} to={`/guide/${article}${card ? `#${card.id}` : rule === "event" && round.event ? `#${round.event.type}` : ""}`}>게임 가이드에서 보기</Button></div>
             </> : <Definitions $settings={visibleDetail === "settings"}>
                 {(visibleDetail === "settings" ? settingsRows(settings, round) : glossary(settings, round)).map(([term, description]) => (
                     <div key={term}><dt>{term}</dt><dd>{description}</dd></div>

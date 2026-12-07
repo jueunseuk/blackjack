@@ -1,5 +1,6 @@
 export const NORMAL_ABILITY = "ability";
 export const SPECIAL_ABILITY = "special";
+export const ABILITY_LABELS = { [NORMAL_ABILITY]: "랜덤 능력", [SPECIAL_ABILITY]: "스페셜 능력" };
 export const ABILITY_REWORK_VERSION = 7;
 
 const definition = (id, category, name, english, short, help, condition, color, selection, rarity, price, extra = {}) => ({

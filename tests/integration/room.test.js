@@ -1024,7 +1024,7 @@ it("최종 정산과 전체 초기화가 경합해도 코인 지급을 보존하
     expect(resetAfter.players.map(({ gold, goldEarned }) => [gold, goldEarned])).toEqual([[1, 0], [0, 0]]);
 });
 
-it.each(["end", "expiry"])("특수 능력 사용 중 %s로 취소하면 골드를 지급하지 않고 베팅을 환급한다", async (mode) => {
+it.each(["end", "expiry"])("랜덤 능력 사용 중 %s로 취소하면 골드를 지급하지 않고 베팅을 환급한다", async (mode) => {
     const { a, b, advance, bet, command, room, start } = setup(1000, undefined, { randomAbility: () => 2 });
     const dealView = await bet(await start());
     const pending = await command(a, "ability", dealView, { gameId: dealView.game.id, abilityId: dealView.game.abilities.items[0].id });

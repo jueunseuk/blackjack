@@ -1,79 +1,87 @@
-import { useState } from "react";
-import styled from "styled-components";
+import { Link } from "react-router-dom";
 
-import { ABILITY_CATALOG, NORMAL_ABILITIES, SPECIAL_ABILITIES } from "../../../shared/abilities.js";
-import { AbilityCard } from "@/components/abilities/AbilityCard";
-import { InfoDialog } from "@/components/InfoDialog";
-import { EVENTS, EVENT_PROBABILITIES } from "@/constants/app";
-import { GuideList, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
-import { Muted } from "@/styles/theme";
+import { GOLDEN_POINTS, LUCKY_RANGE, NEGATIVE_MULTIPLIER } from "../../../shared/strategy.js";
+import { BET_STEP, DEFAULTS, EVENTS, EVENT_PROBABILITIES, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT } from "@/constants/app";
+import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
 
 export const BettingRules = () => <>
-    <p>한 사람이 10칩 단위로 초기 금액을 제안합니다. 두 사람 모두 감당할 수 있는 방 설정 범위에서 제안하고, 수락하면 같은 금액을 양쪽에서 차감합니다.</p>
-    <Section title="라운드 중 베팅">
-        <GuideTable headers={["행동", "쓰는 때"]} rows={[
-            ["벳(Bet)", "내 카드 조작 차례에 누적 공통 베팅의 새 목표를 제안합니다."],
-            ["콜(Call)", "차액을 내고 공통 베팅을 확정한 뒤 원래 카드 차례를 재개합니다."],
-            ["레이즈(Raise)", "기존 제안액에 동의한 뒤 금액을 더 올립니다. 상대에게 응답 차례가 넘어갑니다."],
-            ["폴드(Fold)", "내 카드 차례나 베팅 응답 차례에 라운드를 포기합니다."]
-        ]} />
-        <p>칩과 최대 베팅 한도 안에서 여러 번 베팅할 수 있습니다. 스탠드한 사람도 콜·레이즈·폴드로 응답합니다. 베팅 협의 중 카드 조작과 능력 사용은 잠깁니다.</p>
+    <p>베팅은 두 사람의 공통 금액을 정하는 협의입니다. 방의 최소·최대 베팅과 두 사람의 지갑 범위에서 {BET_STEP}칩 단위로 정합니다.</p>
+    <GuideContents entries={[["initial-bet", "초기 베팅"], ["add-wager", "추가 베팅"], ["fold", "기권과 미수락 차액"]]} />
+    <Section id="initial-bet" title="초기 베팅으로 카드 받기">
+        <p>선공이 <b>베팅 제안</b>을 누릅니다. 상대는 <b>수락</b>하거나 <b>금액 올리기</b>로 최소 {BET_STEP}칩 높은 금액을 다시 제안할 수 있습니다. 새 제안이 오면 그 상대에게 응답 차례가 넘어갑니다. 양쪽 모두 <b>취소</b>로 협의를 지울 수 있으며 선공부터 다시 제안합니다.</p>
+        <GuideExample title="첫 베팅을 50칩에서 70칩으로" situation="A와 B가 각각 500칩을 보유했고 A가 선공입니다."
+            action="A가 50칩을 제안하자 B가 70칩으로 올립니다. A가 70칩을 수락합니다."
+            result="수락하기 전에는 둘 다 500칩입니다. 수락과 동시에 각각 70칩이 차감되어 430칩이 남고, 최초 카드 두 장씩을 받습니다. 카드 조작은 A부터 시작합니다." />
+    </Section>
+    <Section id="add-wager" title="추가 베팅에서 콜과 레이즈">
+        <p>내 카드 차례에 <b>Bet · 추가 베팅</b>을 누르고 새 누적 금액을 제안하세요. 이미 걸어 둔 금액과의 차이만 내 지갑에서 즉시 빠집니다. 원래 카드 차례를 기억한 채 상대에게 베팅 응답 차례를 줍니다. 협의 중에는 히트·스탠드·능력이 잠깁니다.</p>
+        <p><b>Call · 콜</b>은 표시된 차액을 내서 양쪽 누적 금액을 일치시킵니다. <b>Raise · 레이즈</b>는 상대의 제안액까지 수락하면서 더 높은 누적 금액을 제안합니다. 두 사람이 이미 각각 낸 금액 중 작은 쪽이 공통 확정액입니다. 초과분은 새 제안자의 미수락 차액으로 남습니다.</p>
+        <GuideExample title="100칩에서 150칩, 다시 200칩" situation="양쪽이 100칩을 확정했고 A의 카드 차례입니다."
+            action="A가 150칩을 제안합니다. B는 200칩으로 레이즈합니다. A가 콜합니다."
+            result="A가 50칩을 내면 확정액은 각 100칩, 미수락은 A의 50칩입니다. B가 100칩을 더 내면 각 150칩이 확정되고 B의 50칩이 미수락으로 남습니다. A가 50칩을 콜하면 각 200칩이 확정되며 A의 카드 차례로 돌아갑니다." />
+        <p>한도 안에서 같은 라운드에 더 제안할 수 있습니다. 이미 스탠드한 사람도 상대의 제안에는 응답할 수 있습니다.</p>
+    </Section>
+    <Section id="fold" title="기권하면 어디까지 정산되나요?">
+        <p><b>Fold · 기권</b>을 눌러 확인하면 상대가 승리합니다. 위 사례에서 A가 마지막 콜 대신 기권하면 B에게 미수락 50칩을 먼저 돌려주고, 각 150칩의 공통 확정분으로 정산합니다. 아직 아무도 수락하지 않은 증액분은 승자가 가져가는 상대 칩에 포함되지 않습니다.</p>
     </Section>
 </>;
 
 export const Payout = () => <>
-    <p>초기 베팅과 양쪽이 수락한 추가 베팅을 합해 확정 원금을 계산합니다. 아래 배당은 원금이 포함된 지급액입니다.</p>
-    <GuideTable headers={["결과", "지급액"]} rows={[
-        ["일반 승리", "확정 베팅의 2배"], ["특별 배당", "3:2 설정은 2.5배, 6:5는 2.2배"], ["무승부", "확정 원금 반환"],
-        ["폴드 승리", "양쪽 확정 베팅 지급, 미수락 차액은 제안자에 반환"], ["미정산 취소", "차감된 베팅 칩 모두 반환"]
+    <p>지급액에는 내 베팅 원금이 포함될 수 있습니다. 순손익은 정산 지급액에서 내 확정 베팅을 뺀 값입니다. 미수락 차액 반환은 별도로 처리됩니다.</p>
+    <GuideTable headers={["라운드 결과", "정산에서 받는 칩"]} rows={[
+        ["일반 승리", "확정 베팅의 2배. 순이익은 확정 베팅 1배입니다."],
+        ["블랙잭·퍼펙트 핸드 승리", "3:2는 확정 베팅의 2.5배(순이익 1.5배), 6:5는 2.2배(순이익 1.2배)입니다."],
+        ["일반 패배·버스트 패배", "기본 지급은 0칩입니다. 패배 보험을 사용했다면 최종 확정액의 50%를 별도로 반환합니다."],
+        ["무승부", "확정 베팅 원금을 각자 돌려받습니다."],
+        ["폴드 승리·패배", "승자는 양쪽 확정 베팅을 받고 패자는 0칩을 받습니다. 미수락 차액은 제안자에게 돌아갑니다. 특별 배당·행운의 숫자·보험은 적용되지 않습니다."],
+        ["미정산 라운드 취소", "초기 베팅, 확정 추가 베팅, 미수락 차액 등 해당 라운드에서 실제로 낸 칩을 각자 돌려받습니다."]
     ]} />
-    <Section title="예시"><p>A가 150칩을 제안하고 B가 200칩으로 레이즈한 뒤 A가 폴드하면, B는 미수락 50칩을 돌려받고 확정 베팅 합계 300칩을 지급받습니다.</p>
-        <p>패배 보험은 점수 비교의 패배나 버스트에 확정 원금의 50%를 별도로 돌려줍니다. 원금 300칩이면 +150칩이 들어오며 최종 손실은 −150칩입니다.</p></Section>
+    <Section id="chip-example" title="지급액과 순손익 비교">
+        <GuideExample title="미수락 50칩이 남은 폴드" situation="베팅 전 둘 다 500칩입니다. 초기 100칩 후 A의 150칩 제안에 B가 200칩으로 레이즈했습니다."
+            action="A가 콜 대신 폴드합니다." result="각 150칩으로 정산합니다. B가 양쪽 확정분 300칩과 자신의 미수락 50칩을 받습니다." />
+        <GuideTable caption="폴드 정산 전후" headers={["항목", "A · 폴드", "B · 승리"]} rows={[
+            ["베팅 전", "500칩", "500칩"], ["실제 차감", "150칩", "200칩"], ["공통 확정 베팅", "150칩", "150칩"],
+            ["미수락 차액 반환", "0칩", "50칩"], ["정산 지급액", "0칩", "300칩"], ["최종 지갑", "350칩", "650칩"], ["순손익", "−150칩", "+150칩"]
+        ]} />
+        <p>같은 베팅 상태에서 미정산 게임을 종료하면 A는 150칩, B는 200칩을 그대로 환급받습니다. 정상 점수 비교에서는 <Link to="/guide/events#luckyNumber">행운의 숫자</Link> 보너스가 승자의 기본 배당에 더해질 수 있고, <Link to="/guide/special-abilities#insurance">패배 보험</Link>은 패자의 손실을 줄일 수 있습니다.</p>
+    </Section>
+    <GuideNote>칩 지급과 별도로 라운드 승자는 골드 1개를 받습니다. 황금의 축복이 적용되면 승자에게 2개를 지급합니다. 폴드 승리도 포함되며 무승부나 취소에는 골드를 지급하지 않습니다.</GuideNote>
 </>;
 
-export const Events = () => <>
-    <p>서버가 라운드마다 최대 이벤트 하나를 뽑습니다. 기본 확률은 30%이고 같은 이벤트를 양쪽에 적용합니다.</p>
-    <Muted>{Object.entries(EVENT_PROBABILITIES).map(([chance, name]) => `${name} ${chance}%`).join(" · ")}</Muted>
-    <GuideList>{Object.values(EVENTS).map(({ name, english, help }) => <div key={name}><dt>{name} ({english})</dt><dd>{help}</dd></div>)}</GuideList>
-    <GuideNote>마이너스 카드가 덱에 없으면 마이너스의 날이 후보에서 빠집니다. 두 플레이어 모두 두 분류의 능력을 보유하지 않았으면 능력 봉쇄가 후보에서 빠집니다.</GuideNote>
-    <p>100칩을 걸고 행운의 숫자 카드 세 장으로 일반 승리를 하면 기본 200칩에 보너스 150칩을 더해 350칩을 받습니다.</p>
-</>;
-
-const AbilityExamples = ({ entries }) => {
-    const [info, setInfo] = useState(null);
-    return <>
-        <ExampleGrid>{entries.map(({ id, help, condition, price }) => <section key={id}>
-            <AbilityCard type={id} onInfo={({ ability }) => setInfo(ability)} />
-            <p>{help}</p><Muted as="small">{condition}</Muted>
-            {price != null && <strong>{price} 골드 / 개</strong>}
-        </section>)}</ExampleGrid>
-        {info && <InfoDialog title={`${ABILITY_CATALOG[info].name} 도움말`} onDismiss={() => setInfo(null)}>
-            <p>{ABILITY_CATALOG[info].help}</p><p>{ABILITY_CATALOG[info].condition}</p>
-        </InfoDialog>}
-    </>;
+const eventDetails = {
+    negativeDay: {
+        text: `−1·−2·−3을 각각 −2·−4·−6점으로 계산합니다. 실제 덱에 마이너스 카드가 있어야 후보에 들어갑니다. 반전은 ${NEGATIVE_MULTIPLIER}배를 적용한 뒤 부호를 바꾸므로 반전된 −3은 +6점입니다.`,
+        example: ["마이너스 한 장으로 복구", "목표 27점에서 10·10·10으로 30점입니다.", "히트로 −2를 받습니다.", "−4점이 적용되어 26점이 됩니다. 카드를 계속 조작할 수 있습니다."]
+    },
+    goldenCard: {
+        text: `두 사람의 숫자 7을 모두 ${GOLDEN_POINTS}점으로 계산합니다. 최초 카드와 공개 카드, 복제 카드에도 적용합니다. 다른 목표에서 퍼펙트 핸드를 만들 수 있는 조합이 달라집니다.`,
+        example: ["최초 A와 7로 퍼펙트 핸드", "목표 25점, 처음 받은 두 장이 A와 7입니다.", "카드 추가 없이 스탠드하고 상대의 결과를 기다립니다.", "A가 11점, 7이 14점으로 퍼펙트 핸드입니다. 단독 승리하면 특별 배당을 받습니다."]
+    },
+    luckyNumber: {
+        text: `이벤트가 정해지면 ${LUCKY_RANGE.min}~${LUCKY_RANGE.max} 중 숫자 하나를 따로 뽑습니다. 정상 정산으로 이긴 핸드에 원래 랭크가 같은 실제 카드가 있으면, 서로 다른 카드 한 장당 최종 확정 베팅의 ${LUCKY_PERCENT}%를 지급합니다. 총 보너스는 원금의 ${LUCKY_CAP}%까지이고 소수점은 버립니다. 같은 숫자가 여러 장이면 각각 셉니다. 복제본, J·Q·K, 버린 카드는 제외합니다. 반전·무효화는 랭크를 보존하므로 핸드에 남아 있는 실제 카드는 셉니다. 강탈한 실제 카드는 정산 후 보유한 쪽에서 셉니다.`,
+        example: ["기본 배당과 보너스 합산", "목표 27점, 행운의 숫자 5, 확정 베팅 각 100칩입니다. 내 최종 카드가 실제 5 세 장과 10으로 25점입니다.", "스탠드 후 점수 비교에서 일반 승리합니다.", "기본 지급 200칩에 3 × 50칩을 더해 350칩을 받습니다. 원금 100칩을 뺀 순이익은 250칩입니다."],
+        note: "위 5 중 하나가 복제본이면 보너스는 100칩입니다. 블랙잭이나 퍼펙트 핸드로 이겨도 해당 카드가 있다면 특별 배당에 보너스를 더합니다. 폴드로 이기거나 무승부라면 보너스는 0칩입니다."
+    },
+    limitedChoice: {
+        text: `최초 카드까지 포함해 동시에 보유할 수 있는 카드 수가 핸드당 ${HAND_LIMIT}장으로 제한됩니다. 히트와 복제는 내 자리를, 강제 드로우와 기부는 상대 자리를, 선택은 양쪽 자리를 확인합니다. 강탈은 예약 때와 정산 때 내 자리를 확인합니다. 교환과 재추첨은 장수가 유지됩니다.`,
+        example: ["다섯 장을 채운 이후", "내 핸드가 다섯 장이고 공개 카드가 있습니다.", "카드 수를 유지하는 재추첨을 쓰거나, 되돌리기로 공개 카드 한 장을 제거합니다.", "재추첨 후에는 다섯 장이 유지됩니다. 되돌리기로 네 장이 되면 덱이 남아 있는 동안 다시 히트할 수 있습니다. 다섯 장에 도달해도 카드 차례는 이어집니다."]
+    },
+    abilityLock: {
+        text: "랜덤 능력과 스페셜 능력 모두 이번 라운드에서 사용할 수 없습니다. 두 사람이 보유한 분류 중 하나라도 사용할 수 있는 재고가 있어야 이 이벤트가 후보에 들어갑니다. 카드 조작과 베팅은 평소대로 진행합니다.",
+        example: ["보관함의 능력 아끼기", "내게 랜덤 능력과 패배 보험이 있고 능력 봉쇄가 표시됩니다.", "이번 라운드는 히트와 스탠드로 진행합니다.", "능력이 차감되지 않습니다. 다음 라운드에 봉쇄가 없으면 그 라운드의 사용 조건에 따라 이용할 수 있습니다."]
+    }
 };
 
-export const Abilities = () => <>
-    <p>게임 시작 시 열 종류에서 각각 같은 확률로 뽑아 기본 세 개를 받습니다. 방장이 1~10개로 조절하거나 지급을 끌 수 있고 같은 종류가 중복될 수 있습니다.</p>
-    <GuideNote>내 카드 조작 차례에 라운드당 한 개를 사용합니다. 선택한 카드를 쓰면 한 개를 소모하고, 남은 카드는 다음 라운드에 이어집니다. 게임이 끝나면 남은 특수 능력도 사라집니다.</GuideNote>
-    <Section title="특수 능력 카드"><AbilityExamples entries={Object.values(NORMAL_ABILITIES).filter(({ enabled }) => enabled)} /></Section>
-    <p>RANDOM 능력의 대상은 서버가 허용 후보 중 균등하게 고릅니다. 공개 카드가 무작위로 바뀌거나 덱에서 어떤 카드가 나오느냐에 따라 상대에게 유리할 수 있습니다. 선택은 두 후보를 본 사람에게 한 장, 상대에게 다른 한 장을 지급합니다.</p>
-    <p>최초 두 장은 비공개 상태에서 효과의 대상이 될 수 없습니다. 강제 드로우와 기부, 선택으로 상대에게 카드가 들어가면 점수를 다시 계산하고 기존 스탠드는 유지합니다.</p>
+export const Events = () => <>
+    <p>목표가 정해질 때 방의 확률로 라운드 이벤트 발생 여부를 뽑습니다. 발생하면 가능한 후보 중 하나를 같은 확률로 고릅니다. 이벤트는 해당 라운드 동안 양쪽에 적용됩니다.</p>
+    <p>선택 가능한 확률은 {Object.keys(EVENT_PROBABILITIES).join("·")}%이며 기본은 {DEFAULTS.eventChance}%입니다. 이벤트는 초기 베팅 전에 표시됩니다.</p>
+    <GuideContents entries={Object.entries(EVENTS).map(([id, { name }]) => [id, name])} />
+    {Object.entries(EVENTS).map(([id, { name, english }]) => {
+        const { text, example: [title, situation, action, result], note } = eventDetails[id];
+        return <Section key={id} id={id} title={`${name} (${english})`}>
+            <p>{text}</p>
+            <GuideExample title={title} situation={situation} action={action} result={result} />
+            {note && <GuideNote>{note}</GuideNote>}
+        </Section>;
+    })}
 </>;
-
-export const Specials = () => <>
-    <p>상점에서 원하는 종류를 골드로 구매합니다. 같은 능력을 여러 개 보관할 수 있고, 게임 종료·로그아웃·전체 초기화 후에도 사용하기 전까지 보관됩니다.</p>
-    <GuideNote>내 카드 조작 차례에 스페셜 능력과 일반 특수 능력을 각각 한 번 쓸 수 있습니다. 능력 봉쇄는 둘 다 막습니다. 정밀 보정은 보정값을, 정밀 제거·무효화·강탈은 대상 카드를 고를 수 있습니다.</GuideNote>
-    <Section title="스페셜 능력 카드"><AbilityExamples entries={Object.values(SPECIAL_ABILITIES).filter(({ enabled }) => enabled)} /></Section>
-    <Section title="안전 발동과 반환">
-        <p>무효화와 강탈은 공개 카드에 대상을 지정한 뒤 정상 정산 직전에 평가합니다. 내 핸드가 약해지거나 상대가 강해지면 발동하지 않습니다. 양쪽에서 예약했다면 먼저 사용한 효과부터 판정합니다.</p>
-        <p>정상 정산에서 발동 조건을 충족하지 못하면 능력 한 개가 보관함에 돌아옵니다. 폴드·게임 취소·재접속 기한 만료 시 예약한 능력은 소모됩니다. 실제 발동한 능력은 승패에 관계없이 사용이 확정됩니다.</p>
-        <p>무효화·강탈 이후에도 실제 카드의 랭크를 사용해 행운의 숫자를 판정합니다.</p>
-    </Section>
-</>;
-
-const ExampleGrid = styled.div`
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr)); gap: 15px;
-    > section { display: grid; gap: 7px; align-content: start; min-width: 0; }
-    p { font-size: .9rem; }
-`;

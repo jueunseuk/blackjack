@@ -36,6 +36,10 @@ test("헤더와 직접 주소로 운영 업적에 접근하고 검색·필터·�
     await page.getByLabel("카테고리").selectOption("");
     await page.getByLabel("상태", { exact: true }).selectOption("");
     await expect(page.getByRole("article")).toHaveCount(142);
+    const category = page.getByLabel("카테고리");
+    await expect(category.getByRole("option", { name: /^랜덤 능력/ })).toBeAttached();
+    await category.selectOption("ABILITY");
+    await expect(card(page, "새로운 가능성")).toContainText("랜덤 능력 1회 사용");
     await page.getByLabel("업적 검색").fill("  reDRAW ");
     await expect(card(page, "새로운 기회")).toBeVisible();
     await expect(page.getByRole("article")).toHaveCount(1);
@@ -46,6 +50,7 @@ test("헤더와 직접 주소로 운영 업적에 접근하고 검색·필터·�
     await expect(button(page, "모두 받기")).toBeDisabled();
     await expect(nav.getByRole("link", { name: "업적", exact: true })).toBeVisible();
     await page.getByLabel("업적 검색").fill("");
+    await category.selectOption("");
     await page.getByLabel("정렬").selectOption("available");
     await page.getByLabel("상태", { exact: true }).selectOption("CLAIMED");
     await expect(card(page, "작은 저축")).toBeVisible();

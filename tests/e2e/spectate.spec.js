@@ -55,14 +55,15 @@ test("세 독립 화면에서 관전 입장, 카드·능력·정산, 전체 화�
         const { game } = await room(a);
         const precision = action(a, "game/ability/use", { gameId: game.id, specialId: "precision", adjustment: -1 });
         await Promise.all([precision,
-            expect(b.getByRole("status", { name: "Player 1 능력 사용" })).toContainText("상대 능력"),
-            expect(tv.getByRole("status", { name: "Player 1 능력 사용" })).toContainText("정밀 보정")]);
-        await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText("Player 1 · 정밀 보정 사용", { exact: true }).last()).toBeVisible();
+            expect(b.getByRole("status", { name: "Player 1 스페셜 능력 사용" })).toContainText("상대 능력"),
+            expect(tv.getByRole("status", { name: "Player 1 스페셜 능력 사용" })).toContainText("정밀 보정")]);
+        await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText("Player 1 · 스페셜 능력 정밀 보정 사용", { exact: true }).last()).toBeVisible();
         await capture(tv, "ability");
         const used = (await room(a)).game.abilities.items.find(({ type }) => type === "reverse");
         await Promise.all([action(a, "game/ability/use", { gameId: game.id, abilityId: used.id }),
-            expect(b.getByRole("status", { name: "Player 1 능력 사용" })).toContainText("반전"),
-            expect(a.getByRole("status", { name: "Player 1 능력 사용" })).toContainText("내 능력")]);
+            expect(b.getByRole("status", { name: "Player 1 랜덤 능력 사용" })).toContainText("반전"),
+            expect(a.getByRole("status", { name: "Player 1 랜덤 능력 사용" })).toContainText("내 능력")]);
+        await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText(/Player 1 · 랜덤 능력 반전 사용/).last()).toBeVisible();
         await action(a, "game/action", { action: "bet", amount: 140 });
         await expect(tv.getByText(/140칩 제안 · Player 2/)).toBeVisible();
         await action(b, "game/action", { action: "call" });
@@ -89,7 +90,7 @@ test("세 독립 화면에서 관전 입장, 카드·능력·정산, 전체 화�
         await tv.reload();
         await expect(tv.getByRole("heading", { name: "BLACKJACK LIVE BOARD" })).toBeVisible();
         await expect(tv.getByRole("heading", { name: /LIVE FEED/ })).toHaveCount(0);
-        await expect(tv.getByRole("status", { name: "Player 1 능력 사용" })).toHaveCount(0);
+        await expect(tv.getByRole("status", { name: /Player 1 (랜덤|스페셜) 능력 사용/ })).toHaveCount(0);
         await tv.route("**/api/spectate/state*", (route) => route.abort());
         await expect(tv.getByText("RECONNECTING", { exact: true })).toBeVisible();
         await expect(tv.getByLabel("현재 게임 스코어")).toContainText("정산 1라운드");

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_LABELS, abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
 import { HelpButton } from "@/components/game/HelpButton";
 import { formatChips } from "@/constants/app";
 import { motion } from "@/styles/theme";
@@ -46,7 +46,7 @@ export const AbilityCard = ({ type, count, reason, rulesVersion, selected = fals
     const ability = abilityDefinition(type, rulesVersion);
     const special = ability.category === SPECIAL_ABILITY;
     const label = ability.safe ? "안전 발동" : ability.random || ability.selection === "random" ? "RANDOM"
-        : special && ability.selection !== "none" ? "직접 선택" : special ? "SPECIAL" : "ABILITY";
+        : special && ability.selection !== "none" ? "직접 선택" : ABILITY_LABELS[ability.category];
     const hold = useRef(null);
     const opened = useRef(false);
     useEffect(() => () => window.clearTimeout(hold.current?.timer), []);

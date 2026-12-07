@@ -33,7 +33,7 @@ export const BoardSeat = ({ player, round, active, side, moves, removed, remaini
         <SeatMeta>
             {round && <strong>확정 베팅 {formatChips(round.wagers[id])}칩</strong>}
             {chips != null && <span><Coins size="1em" aria-hidden="true" />{formatChips(chips)}칩 · {formatChips(gold)}골드</span>}
-            {remaining != null && <span>특수 능력 {remaining}장</span>}
+            {remaining != null && <span>랜덤 능력 {remaining}장</span>}
         </SeatMeta>
         <Rack ref={rack} $dense={cards.length > 6 || hands.length > 1} aria-label={`${name} 카드`}>
             {hands.length ? hands.map((hand, index) => <Hand key={index}>

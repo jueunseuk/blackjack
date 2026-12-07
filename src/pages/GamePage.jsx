@@ -14,7 +14,7 @@ import { GameProgress } from "@/components/game/GameProgress";
 import { GameTable } from "@/components/game/GameTable";
 import { HelpButton } from "@/components/game/HelpButton";
 import { whyActionIsDisabled } from "@/components/game/actionDetails";
-import { ABILITY_CATALOG, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, SPECIAL_ABILITY } from "../../shared/abilities.js";
 import { CHIP_RESCUE_MIN } from "../../shared/economy.js";
 import { APP_NAME, CARD_ACTIONS } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
@@ -169,7 +169,10 @@ export const GamePage = () => {
             onCancel={() => setSelection(null)} onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {isSettled && <Controls><Stack>
             {usedAbilities.length > 0 && <Muted as="small">
-                {usedAbilities.map(([id, type]) => `${id === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name}`).join(" / ")}
+                {usedAbilities.map(([id, type]) => {
+                    const { name, category } = ABILITY_CATALOG[type];
+                    return `${id === me.id ? me.name : other.name} · ${ABILITY_LABELS[category]} ${name}`;
+                }).join(" / ")}
             </Muted>}
             {round.erased && <Muted as="small">소거 {Object.values(round.erased).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
             {round.nullified && !round.safeEffects && <Muted as="small">무효화 {Object.values(round.nullified).map(({ rank, suit }) => rank + suit).join(" · ")}</Muted>}
