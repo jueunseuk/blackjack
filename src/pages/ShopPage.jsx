@@ -3,7 +3,7 @@ import { Archive, CircleDollarSign, Layers, Sparkles } from "lucide-react";
 import { Link, Navigate, NavLink, useParams, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_RARITIES, abilityGuidePath } from "../../shared/abilities.js";
 import { ANIMALS } from "../../shared/cosmetics.js";
 import { CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
 import { api, errorText, newRequestId } from "@/apis/client";
@@ -231,9 +231,10 @@ const Store = ({ category, room, status, syncRoom }) => {
             {info === "gold" ? <p>{GOLD_HELP}</p> : info === "shop"
                 ? <p>원하는 상품과 수량을 선택한 뒤 개당 가격, 총 결제액과 남을 골드를 확인하세요. 구매한 카드는 내 보관함에 들어갑니다.</p>
                 : info === "animal" ? <p>동물 한 종을 구매하면 다섯 문양이 영구 해금됩니다. 내 보관함에서 문양마다 무료로 장착하고, 저장한 디자인은 다음 라운드부터 적용합니다.</p>
-                    : <><p>{ABILITY_CATALOG[info].help}</p><p>{ABILITY_CATALOG[info].condition}</p><Muted>카드의 × 숫자는 보유 수량입니다. 희귀도는 카드 분류를 나타냅니다.</Muted></>}
-            <div><Button as={Link} to={`/guide/${info === "gold" ? "gold" : info === "shop" ? "shop#buy-special"
-                : info === "animal" ? "shop#animals" : `special-abilities#${info}`}`}>게임 가이드에서 보기</Button></div>
+                    : <><p>{ABILITY_CATALOG[info].help}</p><p>{ABILITY_CATALOG[info].condition}</p>
+                        <Muted>{ABILITY_RARITIES[ABILITY_CATALOG[info].rarity]} · {catalog?.find(({ id }) => id === info)?.price ?? ABILITY_CATALOG[info].price} 골드 / 개</Muted></>}
+            <div><Button as={Link} to={info === "gold" ? "/guide/gold" : info === "shop" ? "/guide/shop#buy-special"
+                : info === "animal" ? "/guide/shop#animals" : abilityGuidePath(info)}>게임 가이드에서 보기</Button></div>
         </InfoDialog>}
     </Stack>;
 };

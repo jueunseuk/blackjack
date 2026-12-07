@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, ChevronRight } from "lucide-react";
 import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
@@ -11,6 +11,7 @@ export const GuidePage = () => {
     const { documentId } = useParams();
     const { hash, key: locationKey } = useLocation();
     const navigate = useNavigate();
+    const lastDocument = useRef(null);
     const index = guideDocuments.findIndex(({ id }) => id === documentId);
     const selected = guideDocuments[index];
     const title = selected?.title;
@@ -21,12 +22,15 @@ export const GuidePage = () => {
     }, [title]);
     useEffect(() => {
         if (!title) return;
+        const withinDocument = lastDocument.current === documentId;
+        lastDocument.current = documentId;
         const heading = hash && document.getElementById(hash.slice(1));
         if (heading) {
             heading.focus({ preventScroll: true });
-            heading.scrollIntoView({ block: "start" });
+            const smooth = withinDocument && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            heading.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "instant" });
         } else window.scrollTo(0, 0);
-    }, [title, hash, locationKey]);
+    }, [title, hash, locationKey, documentId]);
 
     if (!selected) return <Navigate to={guideDocuments[0].path} replace />;
     const { Body, group, related } = selected;
@@ -82,16 +86,23 @@ const Sidebar = styled(Panel)`
     div > strong { font-size: .88rem; }
 `;
 const DocumentPanel = styled(Panel)`
-    display: grid; min-width: 0; gap: 20px; padding: clamp(15px, 4vw, 38px); word-break: keep-all; overflow-wrap: anywhere;
-    > section { gap: 10px; }
-    h2[id] { scroll-margin-top: 16px; overflow-wrap: anywhere; }
-    h2[id]:focus { outline-offset: 4px; }
+    display: grid; min-width: 0; gap: 18px; padding: clamp(15px, 4vw, 38px); word-break: keep-all; overflow-wrap: anywhere;
+    > section { margin-top: 14px; }
+    > section + section { margin-top: 14px; }
+    > section + section[data-ability-section] { margin-top: 10px; }
+    > h1 + p { max-width: 64ch; font-size: clamp(1rem, 1.7vw, 1.12rem); color: ${({ theme }) => theme.muted}; }
     p { line-height: 1.7; }
+    > section a:not([class]) { color: ${({ theme }) => theme.primary}; }
     ol, section > ul { padding-inline-start: 1.2em; margin-block: 0; }
     section li + li { margin-top: 4px; }
     details { border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 9px 12px; }
     summary { cursor: pointer; font-weight: 700; }
     details[open] p { margin-top: 6px; }
+    @media (min-width: ${breakpoint.tablet}) {
+        gap: 22px;
+        > section { margin-top: 26px; }
+        > section + section[data-ability-section] { margin-top: 16px; }
+    }
 `;
 const Breadcrumb = styled(Row).attrs({ as: "nav" })`gap: 5px; color: ${({ theme }) => theme.muted}; font-size: .8125rem;`;
 const Related = styled(Row)`border-top: 1px solid ${({ theme }) => theme.border}; padding-top: 12px; font-size: .875rem; a { color: ${({ theme }) => theme.primary}; }`;

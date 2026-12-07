@@ -3,7 +3,7 @@ import styled from "styled-components";
 
 import { breakpoint, Button, Row, Stack } from "@/styles/theme";
 
-export const InfoDialog = ({ title, children, onDismiss }) => {
+export const InfoDialog = ({ title, children, onDismiss, closeFirst = false }) => {
     const dialog = useRef(null);
     const titleId = useId();
     const outside = useRef(false);
@@ -17,10 +17,11 @@ export const InfoDialog = ({ title, children, onDismiss }) => {
         };
     }, []);
 
+    const close = <Row><Button autoFocus onClick={() => dialog.current.close()}>닫기</Button></Row>;
     return <Dialog ref={dialog} aria-labelledby={titleId} onClose={onDismiss}
         onPointerDown={(event) => { outside.current = event.target === event.currentTarget; }}
         onClick={(event) => { if (outside.current && event.target === event.currentTarget) dialog.current.close(); }}>
-        <Stack><h2 id={titleId}>{title}</h2>{children}<Row><Button autoFocus onClick={() => dialog.current.close()}>닫기</Button></Row></Stack>
+        <Stack><h2 id={titleId}>{title}</h2>{closeFirst && close}{children}{!closeFirst && close}</Stack>
     </Dialog>;
 };
 

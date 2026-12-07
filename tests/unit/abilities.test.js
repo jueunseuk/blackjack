@@ -42,13 +42,14 @@ it.each([1, 3, 10])("같은 종류를 포함해 %i개씩 독립 지급하고 인
     expect(new Set(Object.values(inventories).flat().map(({ id }) => id)).size).toBe(abilityCount * 2);
 });
 
-it("열 무작위 지급 위치가 열 종류에 일대일 대응한다", () => {
+it("아홉 무작위 지급 위치가 Choice를 제외한 아홉 종류에 일대일 대응한다", () => {
     let index = 0;
-    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 10 }, (bound) => {
-        expect(bound).toBe(10);
+    const items = dealAbilities({ ...GAME_DEFAULTS, abilityCount: 9 }, (bound) => {
+        expect(bound).toBe(9);
         return index++ % bound;
     });
     expect(Object.values(items).map((inventory) => inventory.map(({ type }) => type))).toEqual(Array(2).fill(Object.keys(ABILITIES)));
+    expect(Object.values(items).flat().map(({ type }) => type)).not.toContain("choice");
 });
 
 it("소거는 상대 공개 카드만 무작위로 제거해 버스트와 행운의 숫자를 다시 계산한다", () => {

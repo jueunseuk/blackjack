@@ -98,15 +98,18 @@ const definitionView = (ledger, definition, id, names) => {
     const record = instanceFor(ledger, definition, id)[key];
     const claim = claimsFor(ledger, id)?.[key];
     const completed = record?.confirmedAt != null || Boolean(claim);
+    const previousCompletion = completed && record?.version !== definition.version;
+    const target = condition.target;
     const contributions = record?.contributions;
     const other = opponentOf(id);
     return { id: key, scope, category, name, description, icon, source: condition.source, reward: claim ? { type: "CHIPS", amount: claim.chips } : reward,
-        value: record?.value ?? null, target: record?.target ?? condition.target, percent: completed ? 100 : record?.percent ?? 0,
+        value: previousCompletion ? target : record?.value ?? null, target, percent: completed ? 100 : record?.percent ?? 0,
         status: claim ? "CLAIMED" : completed ? "COMPLETED" : "IN_PROGRESS",
         ...(record?.confirmedAt != null && { completedAt: record.completedAt, confirmedAt: record.confirmedAt }),
         ...(claim && { claimedAt: claim.time }),
         ...(scope === "COOPERATIVE" && { groupId: ledger.cooperative.id,
-            members: IDS.map((member) => ({ id: member, name: names[member], value: contributions?.[member] ?? null })),
+            members: IDS.map((member) => ({ id: member, name: names[member],
+                value: previousCompletion && contributions?.[member] != null ? Math.min(target, contributions[member]) : contributions?.[member] ?? null })),
             partnerClaimed: Boolean(claimsFor(ledger, other)?.[key]) }) };
 };
 

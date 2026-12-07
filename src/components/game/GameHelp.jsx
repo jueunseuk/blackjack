@@ -3,7 +3,8 @@ import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_REWORK_VERSION, abilityDefinition, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath } from "../../../shared/abilities.js";
+import { AbilityGuideExcerpt } from "@/components/abilities/AbilityGuideExcerpt";
 import { CHIP_RESCUE_MIN, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
 import { ACTIONS, BLACKJACK_TARGET, deckComposition, EVENTS, eventTitle, formatChips, GOLD_HELP, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS, TARGET_HELP } from "@/constants/app";
@@ -64,7 +65,7 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     const titleId = useId();
     const [lastDetail, setLastDetail] = useState("all");
     const visibleDetail = detail ?? lastDetail;
-    const { action, ability, rule, reason } = visibleDetail;
+    const { action, ability, rule, reason, guide } = visibleDetail;
     const card = ability && abilityDefinition(ability, round.rulesVersion);
     const ruleDetails = {
         target: ["목표 점수", targetHelp(round, settings)],
@@ -74,8 +75,8 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     };
     const explanation = action ? [ACTIONS[action][0], actionDetails[action].description, `${ACTIONS[action][1]} · ${actionDetails[action].caption}`]
         : card ? [card.name, card.help, card.english] : ruleDetails[rule];
-    const article = card ? (card.category === SPECIAL_ABILITY ? "special-abilities" : "abilities")
-        : ({ gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "stand"].includes(action) ? "gameplay" : "betting"));
+    const article = { gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "stand"].includes(action) ? "gameplay" : "betting");
+    const guidePath = card ? abilityGuidePath(card.id) : `/guide/${article}${rule === "event" && round.event ? `#${round.event.type}` : ""}`;
     const title = explanation ? `${explanation[0]} 도움말` : visibleDetail === "settings" ? "현재 게임 설정" : "게임 도움말";
 
     useEffect(() => {
@@ -107,11 +108,13 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
         <Header><h2 id={titleId}>{title}</h2><Close type="button" ref={close} onClick={() => dialog.current.close()}><X size={16} aria-hidden="true" />닫기</Close></Header>
         <Content>
             {explanation ? <>
-                {explanation[2] && <p><strong>{explanation[2]}</strong></p>}
-                <p>{explanation[1]}</p>
-                {card && <><p>{card.condition}</p>{card.safe && <p>발동 여부는 정산 결과에 표시됩니다. 폴드와 게임 취소 시에는 예약 수량이 소모됩니다.</p>}</>}
+                {guide && card ? <AbilityGuideExcerpt type={card.id} rulesVersion={round.rulesVersion} /> : <>
+                    {explanation[2] && <p><strong>{explanation[2]}</strong></p>}
+                    <p>{explanation[1]}</p>
+                    {card && <><p>{card.condition}</p>{card.safe && <p>발동 여부는 정산 결과에 표시됩니다. 폴드와 게임 취소 시에는 예약 수량이 소모됩니다.</p>}</>}
+                </>}
                 {reason && <Reason><strong>사용할 수 없는 이유</strong><p>{reason}</p></Reason>}
-                <div><Button as={Link} to={`/guide/${article}${card ? `#${card.id}` : rule === "event" && round.event ? `#${round.event.type}` : ""}`}>게임 가이드에서 보기</Button></div>
+                <div><Button as={Link} to={guidePath}>게임 가이드에서 보기</Button></div>
             </> : <Definitions $settings={visibleDetail === "settings"}>
                 {(visibleDetail === "settings" ? settingsRows(settings, round) : glossary(settings, round)).map(([term, description]) => (
                     <div key={term}><dt>{term}</dt><dd>{description}</dd></div>

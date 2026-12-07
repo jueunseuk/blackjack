@@ -33,7 +33,7 @@ const resultExplanation = (hand, opponentHands, targetScore) => {
 };
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
-const abilityDraws = ["ability-redraw", "ability-choice", "ability-copy", "ability-forcedDraw"];
+const abilityDraws = ["ability-redraw", "ability-choice", "ability-specialChoice", "ability-copy", "ability-forcedDraw"];
 const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget, animal, expression, instant }) => {
     let movement = move?.cardId === card.id ? move.kind : undefined;
     if (move?.changedIds?.includes(card.id)) {

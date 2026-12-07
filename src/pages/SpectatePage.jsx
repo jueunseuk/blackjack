@@ -3,10 +3,12 @@ import { ArrowUpRight, BookOpen, Circle, Clock3, Club, House, LogOut, Maximize, 
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, abilityGuidePath, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { EVENTS, eventTitle } from "../../shared/strategy.js";
 import { api, errorText } from "@/apis/client";
-import { AbilitySpotlight, isSpecialCue } from "@/components/game/AbilitySpotlight";
+import { AbilityGuideExcerpt } from "@/components/abilities/AbilityGuideExcerpt";
+import { AbilitySpotlight, spotlightDuration } from "@/components/game/AbilitySpotlight";
+import { InfoDialog } from "@/components/InfoDialog";
 import { TargetNumber } from "@/components/game/TargetNumber";
 import { BoardSeat, BroadcastCallout, LiveFeed, MatchScore } from "@/components/spectate/BoardParts";
 import { useBoardDisplay } from "@/hooks/useBoardDisplay";
@@ -27,7 +29,7 @@ const readPreferences = () => {
     }
 };
 const labels = { live: "LIVE", connected: "CONNECTED", reconnecting: "RECONNECTING", offline: "OFFLINE" };
-const duration = (event) => event.type === "ABILITY_USED" ? isSpecialCue(event) ? 1900 : 1500 : event.type === "ROUND_SETTLED" ? 1350 : 2100;
+const duration = (event) => event.type === "ABILITY_USED" ? spotlightDuration(event) : event.type === "ROUND_SETTLED" ? 1350 : 2100;
 const noMoves = Object.freeze({});
 
 const Elapsed = ({ startedAt, endedAt, observedAt, tick }) => {
@@ -83,7 +85,7 @@ const statusText = (game, names, paused) => {
     if (paused) return "플레이어 재접속 대기";
     const { round } = game;
     if (round.phase === "ROUND_RESULT") return round.foldedBy ? `${names[round.foldedBy]} 폴드 · 다음 라운드 대기` : "정산 완료 · 다음 라운드 대기";
-    if (round.choosing) return `${names[round.choosing]} 님이 후보 카드를 선택 중`;
+    if (round.choosing) return `${names[round.choosing]} 님이 ${round.choosingAbility === SPECIAL_CHOICE ? "카드 세 장 중 한 장을" : "후보 카드를"} 선택 중`;
     if (round.offer) return `${round.offer.amount.toLocaleString("ko-KR")}칩 제안 · ${names[round.offer.responderId]} 응답 대기`;
     if (round.phase === "BETTING") return `${names[round.starter]} 님의 초기 베팅 제안 차례`;
     return round.turn ? `${names[round.turn]} 님의 카드 조작 차례` : "카드 조작 진행 중";
@@ -94,7 +96,7 @@ const cardMovements = (events) => {
     let deals = 0;
     let reveals = 0;
     for (const event of events) {
-        if (event.card) moves[event.card.id] = { type: event.type === "CARD_REVEALED" ? "flip-in" : event.type,
+        if (event.card) moves[event.card.id] = { type: event.type === "CARD_REVEALED" ? "flip-in" : event.type === "CHOICE_SELECTED" ? "ability-draw" : event.type,
             delay: event.type === "CARD_DEALT" ? Math.min(deals++, 5) * 58 : event.type === "CARD_REVEALED" ? Math.min(reveals++, 5) * 44 : 0 };
         for (const { card } of event.changed ?? []) moves[card.id] = { type: card.reversed ? "ability-reverse" :
             card.nullified ? "ability-nullify" : "ability-draw" };
@@ -109,6 +111,8 @@ const LiveBoard = ({ data, status, onLogout }) => {
     const previousRound = useRef(round?.id);
     const newRound = previousRound.current !== round?.id;
     const [settings, setSettings] = useState(readPreferences);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [reference, setReference] = useState(null);
     const [error, setError] = useState("");
     const board = useRef(null);
     const options = useRef(null);
@@ -117,15 +121,17 @@ const LiveBoard = ({ data, status, onLogout }) => {
 
     const names = Object.fromEntries(players.map((player) => [player.id, player.name]));
     const hasLiveConnection = status === "live" || status === "connected";
+    const visibleReference = reference?.roundId === round?.id ? reference : null;
+    const paused = players.some((player) => !player.connected);
+    const showAbility = settings.abilities && !settingsOpen && !visibleReference && !paused && round?.phase !== "ROUND_RESULT";
     const roundEvents = useMemo(() => events.filter((event) => event.roundId === round?.id), [events, round?.id]);
-    const select = useCallback((event) => (event.type === "ABILITY_USED" && settings.abilities) ||
-        (event.type === "ROUND_SETTLED" && settings.results) || (event.type === "ACHIEVEMENTS" && settings.achievements), [settings]);
-    const cue = useLiveCues({ key: round?.id, events: roundEvents, sequence, observedAt, enabled: hasLiveConnection, select, duration, baseline });
+    const select = useCallback((event) => (event.type === "ABILITY_USED" && showAbility) ||
+        (event.type === "ROUND_SETTLED" && settings.results) || (event.type === "ACHIEVEMENTS" && settings.achievements), [showAbility, settings.results, settings.achievements]);
+    const { cue, dismiss } = useLiveCues({ key: round?.id, events: roundEvents, sequence, observedAt, enabled: hasLiveConnection, select, duration, baseline });
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const moves = baseline || !hasLiveConnection || reduced ? noMoves : cardMovements(settings.results ? roundEvents :
         roundEvents.filter((event) => event.type !== "CARD_REVEALED" && event.type !== "SAFE_EFFECT"));
     const removed = moves === noMoves ? null : roundEvents.findLast((event) => event.removedFrom);
-    const paused = players.some((player) => !player.connected);
     const active = paused || round?.result ? null : round?.choosing ?? round?.offer?.responderId ?? round?.turn ?? round?.starter;
 
     const handleSetting = (key, value) => {
@@ -146,6 +152,10 @@ const LiveBoard = ({ data, status, onLogout }) => {
     const handleLogout = async () => {
         try { await onLogout(); } catch (failure) { setError(errorText(failure)); }
     };
+    const handleCueDetails = () => {
+        dismiss();
+        setReference({ ability: cue.ability, roundId: round.id });
+    };
     const score = game?.score ?? ended?.score;
     const context = game ?? ended;
     return <Screen ref={board}>
@@ -155,7 +165,7 @@ const LiveBoard = ({ data, status, onLogout }) => {
                 {context && <Elapsed key={context.id} startedAt={context.startedAt} endedAt={context.endedAt} observedAt={observedAt} tick={data.tick} />}
                 <Button type="button" onClick={handleFullscreen} aria-label={fullscreen ? "전체 화면 해제" : "전체 화면"} title={fullscreen ? "전체 화면 해제" : "전체 화면"}>
                     {fullscreen ? <Minimize size="1em" /> : <Maximize size="1em" />}</Button>
-                <Button type="button" aria-label="관전 설정" title="관전 설정" onClick={() => options.current.showModal()}><Settings2 size="1em" /></Button>
+                <Button type="button" aria-label="관전 설정" title="관전 설정" onClick={() => { setSettingsOpen(true); options.current.showModal(); }}><Settings2 size="1em" /></Button>
                 {!fullscreen && <Button as={Link} to="/" aria-label="홈으로" title="홈으로"><House size="1em" /></Button>}
                 <Button type="button" aria-label="관전 로그아웃" title="관전 로그아웃" onClick={handleLogout}><LogOut size="1em" /></Button>
             </Tools>
@@ -179,9 +189,14 @@ const LiveBoard = ({ data, status, onLogout }) => {
                 {game?.previous && !round.result && <small>직전 라운드 {game.previous.number} · 목표 {game.previous.target}점</small>}</div>
             {settings.feed && <LiveFeed events={recent} names={names} roundId={round?.id} />}
         </Lower>
-        {cue?.type === "ABILITY_USED" && settings.abilities && !round?.result && <AbilitySpotlight large event={cue} name={names[cue.playerId]} duration={duration(cue)} rulesVersion={round?.rulesVersion} />}
+        {cue?.type === "ABILITY_USED" && showAbility && <AbilitySpotlight key={cue.id} large event={cue} name={names[cue.playerId]}
+            rulesVersion={round?.rulesVersion} onDismiss={dismiss} onDetails={handleCueDetails} />}
+        {visibleReference && <InfoDialog closeFirst title={`${ABILITY_CATALOG[visibleReference.ability].name} 도움말`} onDismiss={() => setReference(null)}>
+            <AbilityGuideExcerpt type={visibleReference.ability} rulesVersion={round.rulesVersion} />
+            <Button as={Link} to={abilityGuidePath(visibleReference.ability)}>게임 가이드에서 보기</Button>
+        </InfoDialog>}
         {((cue?.type === "ROUND_SETTLED" && settings.results) || (cue?.type === "ACHIEVEMENTS" && settings.achievements)) && <BroadcastCallout event={cue} names={names} />}
-        <Options ref={options} aria-labelledby="spectate-options">
+        <Options ref={options} aria-labelledby="spectate-options" onClose={() => setSettingsOpen(false)}>
             <h2 id="spectate-options">관전 설정</h2>
             {Object.entries(preferences).map(([key, label]) => <label key={key}>
                 <input type="checkbox" checked={settings[key]} onChange={(event) => handleSetting(key, event.target.checked)} /> {label}

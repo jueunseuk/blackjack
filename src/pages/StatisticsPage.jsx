@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, abilityGuidePath, LEGACY_CHOICE } from "../../shared/abilities.js";
 import { cardStyleSlot, DEFAULT_CARD_STYLE } from "../../shared/cosmetics.js";
 import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
@@ -23,7 +23,10 @@ const winRate = ({ wins, losses, pushes }) => {
     const total = wins + losses + pushes;
     return total ? (wins / total * 100).toFixed(1) : 0;
 };
-const ruleLabels = { 1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표", 5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동" };
+const ruleLabels = {
+    1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표",
+    5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택"
+};
 
 export const StatisticsPage = () => {
     const { room } = useRoom();
@@ -76,6 +79,7 @@ const History = ({ players, generation, historyCount }) => {
                     row.specialAbility && `스페셜 능력 · ${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
                     row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
             </Muted>}
+            {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
             {row.cardStyles && Object.values(row.cardStyles).some((style) => style !== DEFAULT_CARD_STYLE) && <HistoricalCards>

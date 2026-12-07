@@ -1,11 +1,12 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import { ABILITY_CATALOG, ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, LEGACY_CHOICE, NORMAL_ABILITIES, NORMAL_ABILITY,
+    SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
 import { appendCard, legacyNormalEffects, normalEffects } from "./abilityEffects.js";
 import { IDS, opponentOf } from "./betting.js";
 import { publicCard, recordEvent } from "./events.js";
 import { usesLegacyHands } from "./legacyHands.js";
-import { handNatural, hasCardRoom, roundTarget, scoreHand } from "./roundRules.js";
+import { handNatural, hasCardRoom, roundTarget, RULES_VERSION, scoreHand } from "./roundRules.js";
 import { specialAvailableFor, specialEffects } from "./specialEffects.js";
 
 const effects = { ...normalEffects, ...specialEffects };
@@ -41,8 +42,26 @@ const restriction = ({ round, settings }, id, paused, category = NORMAL_ABILITY)
 
 const eligibility = (context, type) => effectFor(context.round, type)?.availability?.(context) ?? {};
 
-export const hasOwnedSpecial = (inventories, round = { rulesVersion: ABILITY_REWORK_VERSION }) => Object.values(inventories).some(({ specialAbilities }) =>
+const unavailableInRound = (type, category, round) => category === SPECIAL_ABILITY ? !specialAvailableFor(type, round)
+    : type === LEGACY_CHOICE && round.rulesVersion >= SPECIAL_CHOICE_RULES_VERSION;
+
+export const hasOwnedSpecial = (inventories, round = { rulesVersion: RULES_VERSION }) => Object.values(inventories).some(({ specialAbilities }) =>
     Object.values(SPECIAL_ABILITIES).some(({ id, enabled }) => enabled && specialAvailableFor(id, round) && specialAbilities[id] > 0));
+
+const choiceView = (game, id) => {
+    const { round } = game;
+    const choice = round.choice;
+    if (!choice) return null;
+    const { playerId, ability } = choice;
+    const view = { playerId, ...(ability && { ability }) };
+    if (playerId !== id) return view;
+    const hand = activeHand(round, id);
+    view.options = choice.options.map((card) => ({
+        ...publicCard(card, true, round.event),
+        ...(ability === SPECIAL_CHOICE && { previewScore: scoreHand({ ...hand, cards: [...hand.cards, card] }, roundTarget(game), round.event).total })
+    }));
+    return view;
+};
 
 export const abilityView = (game, id, paused, inventory = { specialAbilities: {} }) => {
     const { round, inventories = {} } = game;
@@ -50,8 +69,8 @@ export const abilityView = (game, id, paused, inventory = { specialAbilities: {}
         const reason = restriction(game, id, paused, category);
         const context = reason ? null : contextFor(game, id);
         return items.map((item) => {
-            const unavailable = reason ?? (category === SPECIAL_ABILITY && !specialAvailableFor(item.type, round)
-                ? "이 능력은 새 규칙의 게임에서 사용할 수 있습니다." : null);
+            const unavailable = reason ?? (unavailableInRound(item.type, category, round)
+                ? "현재 게임의 규칙에서는 이 능력을 사용할 수 없습니다." : null);
             return { ...item, ...(unavailable ? { reason: unavailable } : eligibility(context, item.type)) };
         });
     };
@@ -66,10 +85,7 @@ export const abilityView = (game, id, paused, inventory = { specialAbilities: {}
         special: { items: viewItems(specialItems, SPECIAL_ABILITY), used: round.specialUsed ?? {} },
         goldenBlessing: !!round.goldenBlessing,
         ...(round.safeEffects?.length && { pending: round.safeEffects }),
-        choice: round.choice ? {
-            playerId: round.choice.playerId,
-            ...(round.choice.playerId === id && { options: round.choice.options.map((card) => publicCard(card, true, round.event)) })
-        } : null
+        choice: choiceView(game, id)
     };
 };
 
@@ -92,7 +108,7 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
     if (special && (abilityId !== undefined || ability?.category !== SPECIAL_ABILITY || !(counts?.[type] > 0))) return "보관함에 있는 스페셜 능력을 선택해 주세요.";
     if (!special && (!item || ability?.category !== NORMAL_ABILITY)) return "보유 중인 랜덤 능력을 선택해 주세요.";
     if (!ability.enabled) return "현재 사용할 수 없는 능력입니다.";
-    if (special && !specialAvailableFor(type, game.round)) return "이 능력은 새 규칙의 게임에서 사용할 수 있습니다.";
+    if (unavailableInRound(type, ability.category, game.round)) return "현재 게임의 규칙에서는 이 능력을 사용할 수 없습니다.";
     const blocked = restriction(game, id, false, ability.category);
     if (blocked) return blocked;
 
@@ -119,7 +135,8 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
         round.abilityUsed[id] = type;
     }
     recordEvent(round, "ABILITY_USED", now, { playerId: id, ability: type, handIndex: own.index,
-        changes: affected.map((target) => handChange(game, target)), sourceId, removedCard, targetIds, selectedIds, pending });
+        changes: affected.map((target) => handChange(game, target)), sourceId, removedCard, targetIds, selectedIds, pending,
+        ...(type === SPECIAL_CHOICE && { choiceCount: round.choice.options.length }) });
     return null;
 };
 
@@ -131,19 +148,21 @@ export const chooseCard = (game, id, cardId, now) => {
     if (round.phase !== "PLAYER_TURN" || pending?.playerId !== id || !hand || index !== (pending.handIndex ?? 0)) {
         return "본인이 선택 중인 카드가 없습니다.";
     }
+    const ability = pending.ability ?? LEGACY_CHOICE;
     const selected = pending.options.find((option) => option.id === cardId);
-    if (!selected || !hasCardRoom(round, hand)) return "지금 확인한 두 카드 중 한 장을 선택해 주세요.";
+    if (!selected || !hasCardRoom(round, hand)) return ability === LEGACY_CHOICE ? "지금 확인한 두 카드 중 한 장을 선택해 주세요."
+        : "지금 확인한 후보 세 장 중 한 장을 선택해 주세요.";
     const otherId = opponentOf(id);
-    const otherHand = round.rulesVersion >= ABILITY_REWORK_VERSION ? round.hands[otherId][0] : null;
+    const otherHand = ability === LEGACY_CHOICE && round.rulesVersion >= ABILITY_REWORK_VERSION ? round.hands[otherId][0] : null;
     if (otherHand && !hasCardRoom(round, otherHand)) return "상대 핸드에 카드를 추가할 수 없습니다.";
-    const remaining = pending.options.find((card) => card.id !== cardId);
+    const remaining = pending.options.filter((card) => card.id !== cardId);
     appendCard(hand, selected);
     const changes = [handChange(game, { id, index, hand })];
     if (otherHand) {
-        appendCard(otherHand, remaining);
+        appendCard(otherHand, remaining[0]);
         changes.push(handChange(game, { id: otherId, index: 0, hand: otherHand }));
-    } else round.discard.push(remaining);
+    } else round.discard.push(...remaining);
     round.choice = null;
-    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability: "choice", handIndex: index, changes });
+    recordEvent(round, "CHOICE_SELECTED", now, { playerId: id, ability, handIndex: index, changes, ...(ability === SPECIAL_CHOICE && { card: selected }) });
     return null;
 };

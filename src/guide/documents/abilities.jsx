@@ -1,10 +1,9 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_LABELS, NORMAL_ABILITIES, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY } from "../../../shared/abilities.js";
-import { AbilityCard } from "@/components/abilities/AbilityCard";
-import { InfoDialog } from "@/components/InfoDialog";
+import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath, LEGACY_CHOICE, NORMAL_ABILITIES,
+    NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
+import { AbilityIcon } from "@/components/abilities/AbilityCard";
 import { ABILITY_COUNT_RANGE, DEFAULTS, HAND_LIMIT } from "@/constants/app";
 import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
 
@@ -16,10 +15,6 @@ const randomDetails = {
     redraw: {
         text: "내 공개 카드와 남은 덱 카드 한 장이 필요합니다. 사용하면 핸드에서 가장 뒤에 들어온 공개 카드 한 장을 버리고, 덱의 다음 카드를 공개로 한 장 받습니다. 버릴 대상은 정해져 있고 새 카드가 무엇인지는 뽑기 전까지 알 수 없습니다. 핸드의 장수는 유지됩니다.",
         examples: [["마지막 공개 카드를 다른 카드로", "목표 25점, 내 최초 카드 K·9와 마지막 공개 8로 27점입니다.", "재추첨을 사용해 8을 버리고 덱에서 −2를 받습니다.", "합계가 17점으로 내려가 유효 점수가 됩니다. 더 큰 카드가 나오면 목표를 계속 넘길 수도 있습니다."]]
-    },
-    choice: {
-        text: `덱에 두 장이 필요하고 양쪽이 한 장씩 더 보유할 수 있어야 합니다. ‘후보 카드 보기’를 누르면 능력이 바로 소모되고 후보 두 장을 본인만 봅니다. 가져갈 카드 한 장을 고를 때까지 양쪽의 카드·베팅·능력 행동이 잠깁니다. 고른 카드는 내게, 남은 카드는 상대에게 공개로 들어갑니다. 제한된 선택에서 어느 쪽이든 이미 ${HAND_LIMIT}장이면 사용할 수 없습니다.`,
-        examples: [["나에게 필요한 카드와 상대에게 갈 카드", "목표 27점, 내 카드가 10·9로 19점입니다. 상대는 이미 스탠드했습니다.", "후보 −2와 8 중 8을 고릅니다.", "내 점수는 27점입니다. 상대는 공개 −2를 받고 점수를 다시 계산하지만 스탠드 상태를 유지합니다. 상대가 초과 상태였다면 복구될 수 있습니다. −2를 골랐다면 내 점수는 17점이 되고 상대가 8을 받습니다."]]
     },
     reverse: {
         text: "내 공개 카드 중 에이스와 무효화된 카드를 제외한 후보에서 한 장을 무작위로 고릅니다. 복제본도 대상으로 들어갑니다. 카드의 랭크와 장수는 유지하고 이벤트를 적용한 카드 점수의 부호를 즉시 바꿉니다. 음수가 선택되면 양수로 바뀝니다.",
@@ -93,43 +88,97 @@ const specialDetails = {
             ["양쪽 점수가 모두 그대로인 경우", "목표 27점, 내 A·6·5와 상대 A·6·5·공개 10이 모두 22점입니다.", "상대의 공개 10을 예약합니다.", "10을 받으면 내 A가 11점에서 1점으로, 상대 A는 1점에서 11점으로 바뀝니다. 두 핸드의 강도가 그대로여서 능력이 반환됩니다."],
             ["정산에서 대상이 없어지는 경우", "내가 상대의 실제 공개 카드를 예약했고 상대에게 아직 카드 차례가 남았습니다.", "상대가 정밀 제거로 예약된 카드를 없앱니다.", "정상 정산에서 이동할 카드가 없어 강탈 한 개가 돌아옵니다."]
         ]
+    },
+    [SPECIAL_CHOICE]: {
+        text: `내 카드 차례에 ‘후보 카드 보기’를 누르면 보관함에서 능력 한 개가 빠지고 서버가 덱의 다음 실제 카드 세 장을 확정합니다. 각 카드를 받았을 때의 예상 점수를 본인만 볼 수 있습니다. 한 장을 고르고 ‘선택한 카드 받기’를 누르면 내 공개 핸드에 즉시 들어갑니다. 남은 두 장은 폐기하며 상대에게 카드를 주지 않습니다.`,
+        condition: `덱에 세 장이 남아 있고 내 핸드에 카드 한 장을 더 넣을 수 있어야 합니다. 제한된 선택에서는 현재 ${HAND_LIMIT - 1}장까지 사용할 수 있고 상대 핸드의 장수와 관계없이 선택할 수 있습니다. 이미 랜덤 능력을 썼어도 사용할 수 있습니다. 능력 봉쇄나 스페셜 능력을 이미 쓴 라운드에는 사용할 수 없습니다.`,
+        note: "후보 확인 뒤 취소나 재추첨은 할 수 없습니다. 새로고침하거나 재접속해도 같은 세 장이 표시되며 그중 하나를 받아야 카드 조작과 베팅을 이어갈 수 있습니다. 게임을 종료하면 미정산 베팅은 환급되지만 소모된 선택은 돌아오지 않습니다. 연출을 닫아도 후보는 유지됩니다.",
+        examples: [
+            ["정확한 목표 점수에 도달", "목표 27점, 10·9·4로 23점입니다. 에이스나 점수 변경 효과가 없습니다.", "4·8·−2의 예상 점수는 각각 27·31·21점입니다. 4를 골라 받습니다.", "4가 공개 카드로 들어가 27점이 됩니다. 8과 −2는 폐기합니다."],
+            ["목표 초과 상태에서 복구", "목표 27점, 10·K·Q로 30점입니다. 점수 변경 효과는 없습니다.", "후보 5·−1·−3 중 −3을 고릅니다.", "−3이 공개 카드로 들어가 27점으로 복구됩니다."],
+            ["세 후보 모두 목표를 넘기는 경우", "목표 27점, 10·K·6으로 26점입니다. 에이스나 점수 변경 효과는 없습니다.", "5·8·10이 후보로 나오고 각각 31·34·36점이 예상됩니다. 5를 고릅니다.", "31점이라 여전히 목표를 초과합니다. 후보 확인 때 능력을 이미 소비했으므로 세 장 중 한 장을 받아야 다음 행동을 할 수 있습니다."]
+        ]
     }
 };
 
-const AbilityEntries = ({ entries, details }) => {
-    const [info, setInfo] = useState(null);
-    return <>
-        {entries.map((ability) => {
-            const { id, name, english, price } = ability;
-            const { text, note, examples } = details[id];
-            return <Section key={id} id={id} title={`${name} (${english})`}>
-                <AbilityIntro>
-                    <AbilityCard type={id} onInfo={() => setInfo(ability)} />
-                    <div>
-                        {price != null && <p><strong>{price} 골드 / 개</strong></p>}
-                        <p>{text}</p>
-                    </div>
-                </AbilityIntro>
-                {examples.map(([title, situation, action, result]) => <GuideExample key={title} title={title} situation={situation} action={action} result={result} />)}
-                {note && <GuideNote>{note}</GuideNote>}
-            </Section>;
-        })}
-        {info && <InfoDialog title={`${info.name} 도움말`} onDismiss={() => setInfo(null)}>
-            <p>{info.help}</p><p>{info.condition}</p>
-        </InfoDialog>}
-    </>;
+const legacyChoice = {
+    text: `규칙 7에서 이미 받은 랜덤 선택은 해당 게임까지 두 장을 보여 줍니다. 고른 카드는 내게, 남은 카드는 상대에게 공개로 들어갑니다. 제한된 선택에서 어느 쪽이든 이미 ${HAND_LIMIT}장이면 사용할 수 없습니다.`,
+    examples: [["나에게 필요한 카드와 상대에게 갈 카드", "목표 27점, 내 카드가 10·9로 19점입니다. 상대는 이미 스탠드했습니다.", "후보 −2와 8 중 8을 고릅니다.", "내 점수는 27점입니다. 상대는 공개 −2를 받아 점수를 다시 계산하지만 스탠드 상태는 유지합니다. −2를 골랐다면 내 점수는 17점이 되고 상대가 8을 받습니다."]]
 };
 
+const visuals = {
+    undo: [{ target: 25, cards: { situation: [{ cards: ["K♠", "9♥", "8♣", "2♦"] }], result: [{ cards: ["K♠", "9♥", "2♦"] }] },
+        changes: [["내 점수", "29점", "21점"]], outcome: { label: "유효 점수로 복구", tone: "positive" } }],
+    redraw: [{ target: 25, cards: { situation: [{ cards: ["K♠", "9♥", "8♣"] }], action: [{ label: "교체해 받은 카드", cards: ["-2♦"] }],
+        result: [{ cards: ["K♠", "9♥", "-2♦"] }] }, changes: [["내 점수", "27점", "17점"]], outcome: { label: "유효 점수로 복구", tone: "positive" },
+        note: "새 카드가 무엇일지는 교체 전까지 알 수 없습니다." }],
+    reverse: [{ target: 27, cards: { action: [{ label: "반전할 공개 카드", cards: ["4♦"] }], result: [{ cards: [{ rank: "4", suit: "♦", reversed: true, points: -4 }] }] },
+        changes: [["내 점수", "30점", "22점"]] }, { target: 27, changes: [["내 점수", "26점", "14점"]], outcome: { label: "유효 점수 하락", tone: "negative" } }],
+    swap: [{ target: 26, cards: { action: [{ label: "교환하는 공개 카드", cards: ["8♣", "-2♦"] }], result: [{ label: "내 핸드", cards: ["10♠", "9♥", "-2♦"] },
+        { label: "상대 핸드", cards: ["K♦", "10♥", "8♣"] }] }, changes: [["내 점수", "27점", "17점"], ["상대 점수", "18점", "28점"]] }],
+    copy: [{ target: 24, cards: { result: [{ label: "원본과 복제본", cards: ["-2♦", { rank: "-2", suit: "♦", copy: true }] }] }, changes: [["내 점수", "26점", "24점"]] }],
+    goldenBlessing: [{ changes: [["승자 골드 보상", "1골드", "2골드"]] }],
+    erase: [{ target: 25, cards: { situation: [{ label: "상대 핸드", cards: ["10♠", "9♥", "5♣"] }], result: [{ label: "제거 후", cards: ["10♠", "9♥"] }] },
+        changes: [["상대 점수", "24점", "19점"]] }, { target: 25, changes: [["상대 점수", "26점", "19점"]], outcome: { label: "상대가 유효 점수로 복구", tone: "negative" } }],
+    forcedDraw: [{ target: 25, cards: { action: [{ label: "상대에게 지급한 카드", cards: ["5♥"] }] }, changes: [["상대 점수", "24점", "29점"]] }],
+    donate: [{ target: 25, cards: { action: [{ label: "상대에게 건넨 카드", cards: ["7♥"] }], result: [{ label: "상대 핸드", cards: ["10♥", "9♦", "7♥"] }] },
+        changes: [["내 점수", "27점", "20점"], ["상대 점수", "19점", "26점"]] }],
+    insurance: [{ changes: [["패배 순손익", "−270칩", "보험 적용 후 −135칩"]] }],
+    nullify: [{ target: 27, cards: { situation: [{ label: "상대 핸드", cards: ["10♠", "9♥", "7♦"] }], result: [{ cards: ["10♠", "9♥", { rank: "7", suit: "♦", nullified: true, points: 0 }] }] },
+        changes: [["상대 점수", "26점", "19점"]], outcome: { label: "정산에서 발동", tone: "positive" } },
+        { target: 27, outcome: { label: "미발동 · 무효화 1개 반환", tone: "neutral" } },
+        { outcome: { label: "대상 없음 · 정상 정산 시 반환", tone: "neutral" } }],
+    surgicalRemoval: [{ target: 21, cards: { situation: [{ cards: ["A♠", "K♥", "8♣", "4♦"] }], result: [{ cards: ["A♠", "K♥", "4♦"] }] }, changes: [["내 점수", "23점", "15점"]] }],
+    precision: [{ target: 25, changes: [["내 점수", "25점", "16점"]] }, { target: 21, changes: [["내 점수", "21점", "20점"]] }],
+    steal: [{ target: 27, cards: { situation: [{ label: "내 핸드", cards: ["10♠", "9♥"] }], result: [{ label: "내 핸드", cards: ["10♠", "9♥", "7♦"] }] },
+        changes: [["내 점수", "19점", "26점"], ["상대 점수", "25점", "18점"]] },
+        { target: 27, outcome: { label: "미발동 · 강탈 1개 반환", tone: "neutral" } }, { target: 27, changes: [["상대 점수", "25점", "15점"]] }],
+    [SPECIAL_CHOICE]: [
+        { target: 27, cards: { situation: [{ cards: ["10♠", "9♥", "4♣"] }], action: [{ label: "나만 보는 후보", cards: ["4♥", "8♣", "-2♦"] }],
+            result: [{ label: "내 핸드에 추가", cards: ["4♥"] }] }, changes: [["내 점수", "23점", "27점"]], outcome: { label: "목표 달성", tone: "positive" } },
+        { target: 27, cards: { action: [{ label: "나만 보는 후보", cards: ["5♥", "-1♣", "-3♦"] }], result: [{ cards: ["-3♦"] }] },
+            changes: [["내 점수", "30점", "27점"]], outcome: { label: "목표 초과에서 복구", tone: "positive" } },
+        { target: 27, cards: { action: [{ label: "나만 보는 후보", cards: ["5♥", "8♣", "10♦"] }] },
+            changes: [["내 점수", "26점", "31점"]], outcome: { label: "목표 초과", tone: "negative" } }
+    ]
+};
+
+export const AbilityGuideDetails = ({ type, rulesVersion }) => {
+    const ability = abilityDefinition(type, rulesVersion);
+    if (rulesVersion < ABILITY_REWORK_VERSION) return <Detail><p>{ability.help}</p><p>{ability.condition}</p></Detail>;
+    const { text, condition = ability.condition, note, examples } = type === LEGACY_CHOICE ? legacyChoice : randomDetails[type] ?? specialDetails[type];
+    return <Detail>
+        <h3>핵심 효과</h3><p>{ability.short}</p>
+        <h3>사용 방법과 조건</h3><p>{condition}</p><p>{text}</p>
+        {type === SPECIAL_CHOICE && <p>예상 점수는 현재 내 핸드에 후보 한 장을 더한 값입니다. 에이스, 마이너스·황금 카드·반전 등과 현재 보정을 다시 계산합니다. 무효화나 강탈의 정산 효과는 포함하지 않으며 최종 승패는 정산에서 결정됩니다. 받은 카드 한 장으로 목표를 맞춰도 내추럴은 되지 않습니다.</p>}
+        {note && <GuideNote>{note}</GuideNote>}
+        {examples.map(([title, situation, action, result], index) => <GuideExample key={title} title={title} situation={situation} action={action} result={result} {...visuals[type]?.[index]} />)}
+    </Detail>;
+};
+
+const AbilityEntries = ({ entries }) => entries.map(({ id, name, english, price, rarity, color }) => <Section key={id} id={id} ability
+    titleLabel={`${name} (${english})`} title={<AbilityTitle $color={color}>
+        <span className="icon"><AbilityIcon type={id} size={23} /></span>
+        <span>{name}<small>{english}</small></span>
+        {price != null && <span className="meta"><span>{ABILITY_RARITIES[rarity]}</span><span>{price} 골드 / 개</span></span>}
+    </AbilityTitle>}>
+    <AbilityGuideDetails type={id} />
+</Section>);
+
 const eligible = (registry) => Object.values(registry).filter(({ enabled }) => enabled);
-const contents = (entries) => entries.map(({ id, name }) => [id, name]);
+const contents = (entries) => entries.map(({ id, name }) => [id, name, <AbilityIcon type={id} size={17} />]);
 const random = eligible(NORMAL_ABILITIES);
 const special = eligible(SPECIAL_ABILITIES);
 
 const AbilityTiming = () => <GuideNote>두 종류 모두 배분을 마친 뒤 <b>내 카드 조작 차례</b>에 각 한 번씩 사용할 수 있습니다. 같은 라운드에 한 종류씩 함께 쓸 수 있습니다. 초기 베팅·추가 베팅 응답 중, 상대 카드 차례, 스탠드한 뒤, 연결 대기 중, 후보 선택 중 또는 능력 봉쇄 라운드에는 사용할 수 없습니다. 최초 두 장은 직접 고르거나 무작위로 변경할 수 있는 공개 대상에 포함되지 않습니다.</GuideNote>;
 
 export const Abilities = () => <>
-    <p><b>{ABILITY_LABELS[NORMAL_ABILITY]}(Random Abilities)</b>는 게임이 시작될 때 각 플레이어에게 무작위로 지급됩니다. 이름은 획득 방식에서 왔습니다. 능력에 따라 사용자가 카드를 고르거나, 정해진 효과가 적용되거나, 서버가 무작위로 대상을 고릅니다.</p>
-    <GuideContents label="랜덤 능력 목차" entries={[["random-use", "획득과 사용"], ...contents(random), ["comparison", "두 능력 비교"]]} />
+    <p><b>{ABILITY_LABELS[NORMAL_ABILITY]}(Random Abilities)</b>는 게임을 시작할 때 무작위로 지급됩니다. 능력에 따라 정해진 효과가 적용되거나 서버가 공개 카드·덱에서 대상을 정합니다.</p>
+    <GuideContents label="랜덤 능력 목차" groups={[
+        { title: "시스템 이해", entries: [["random-use", "획득과 사용"]] },
+        { title: `능력 종류 · ${random.length}종`, features: true, entries: contents(random) },
+        { title: "관련 정보", entries: [["comparison", "두 능력 비교"], [LEGACY_CHOICE, "이전 랜덤 선택 규칙"]] }
+    ]} />
     <Section id="random-use" title="받은 능력을 어떻게 쓰나요?">
         <p>방의 랜덤 능력 설정이 켜져 있으면 각자 {ABILITY_COUNT_RANGE.min}~{ABILITY_COUNT_RANGE.max}개를 받습니다. 기본은 {DEFAULTS.abilityCount}개입니다. 지급할 때마다 활성 {random.length}종에서 같은 확률로 뽑으므로 중복될 수 있습니다. 지급을 끄면 스페셜 능력은 계속 사용할 수 있습니다.</p>
         <AbilityTiming />
@@ -137,12 +186,12 @@ export const Abilities = () => <>
         <p>아래는 새 게임의 규칙입니다. 이전 규칙으로 시작한 게임을 이어 갈 때는 해당 라운드의 능력 카드 도움말을 확인하세요.</p>
         <GuideNote>아래 예시는 문장에 따로 적은 경우를 제외하고 이벤트·보정이 없는 카드 차례를 가정합니다. 무작위 선택이나 드로우는 가능한 결과 한 가지이며, 상대의 전체 핸드와 점수는 설명을 위해 표시했습니다. 실제 플레이 중에는 내 화면에 상대 공개 카드만 보입니다.</GuideNote>
     </Section>
-    <AbilityEntries entries={random} details={randomDetails} />
+    <AbilityEntries entries={random} />
     <Section id="comparison" title="랜덤 능력과 스페셜 능력 비교">
         <GuideTable headers={["구분", "랜덤 능력", "스페셜 능력"]} rows={[
             ["획득·재화", "게임 시작 때 무작위 지급 · 무료", "상점에서 종류와 수량을 골라 골드로 구매"],
             ["보관·사용", "현재 게임에 보관 · 라운드당 1개", "프로필에 영구 보관 · 별도로 라운드당 1개"],
-            ["대상과 발동", "능력에 따라 무작위 대상, 후보 선택, 즉시 효과 또는 승자 골드 보너스", "직접 선택 또는 즉시 활성화, 정산 시 조건부 발동"],
+            ["대상과 발동", "무작위 공개 대상, 덱 카드, 즉시 효과 또는 승자 골드 보너스", "공개 대상·보정값·덱 후보 직접 선택, 즉시 활성화 또는 정산 시 조건부 발동"],
             ["게임 종료", "남은 수량 종료", "사용하지 않은 수량과 정상 정산에서 반환된 수량 보존"]
         ]} />
         <GuideTable headers={["비슷한 효과", "플레이할 때의 차이"]} rows={[
@@ -153,15 +202,24 @@ export const Abilities = () => <>
             ["황금의 축복 · 패배 보험", <><Link to="#goldenBlessing">황금의 축복</Link>은 승자의 골드를 늘립니다. <Link to="/guide/special-abilities#insurance">패배 보험</Link>은 사용자 본인이 정상 정산에서 질 때 칩 손실을 줄입니다.</>]
         ]} />
     </Section>
+    <Section id={LEGACY_CHOICE} title="이전 랜덤 선택 (Choice)">
+        <p>새 게임에서는 선택을 스페셜 능력으로 구매합니다. 진행 중인 이전 게임에 이미 지급된 랜덤 선택은 그 게임에서 계속 사용할 수 있습니다. 규칙 6의 두 장 선택은 남은 한 장을 폐기했으며, 아래는 규칙 7의 효과입니다.</p>
+        <AbilityGuideDetails type={LEGACY_CHOICE} rulesVersion={ABILITY_REWORK_VERSION} />
+        <p><Link to={abilityGuidePath(SPECIAL_CHOICE)}>새 스페셜 선택 규칙 보기</Link></p>
+    </Section>
 </>;
 
 export const Specials = () => <>
     <p><b>{ABILITY_LABELS[SPECIAL_ABILITY]}(Special Abilities)</b>는 상점에서 골드로 구매합니다. 카드에는 희귀도가 표시되고 같은 종류를 여러 개 보관할 수 있습니다. 남은 수량은 로그아웃·게임 종료·기록 초기화·전체 초기화 뒤에도 남습니다.</p>
-    <GuideContents label="스페셜 능력 목차" entries={[["special-use", "구매와 사용"], ["safe-effects", "안전 발동"], ...contents(special)]} />
+    <GuideContents label="스페셜 능력 목차" groups={[
+        { title: "시스템 이해", entries: [["special-use", "구매와 사용"], ["safe-effects", "안전 발동"]] },
+        { title: `능력 종류 · ${special.length}종`, features: true, entries: contents(special) },
+        { title: "관련 정보", entries: [["special-related", "랜덤 능력과 규칙 비교"]] }
+    ]} />
     <Section id="special-use" title="보관함에서 사용하는 방법">
         <p><Link to="/shop/special-abilities">스페셜 능력 상점</Link>에서 종류와 수량을 고른 뒤 결제하세요. 게임의 <b>스페셜 능력</b> 탭에서 능력을 열고 필요하면 테이블의 공개 카드나 보정값을 선택하세요. 사용을 확정하는 시점에 보관함에서 한 개가 빠집니다.</p>
         <AbilityTiming />
-        <p>정밀 제거와 정밀 보정은 즉시 적용됩니다. 패배 보험은 정상 정산 결과에 따라 칩을 지급합니다. 무효화와 강탈은 정상 정산 때만 아래 안전 조건을 평가합니다. <Link to="/guide/abilities#comparison">두 종류의 능력 비교</Link>도 볼 수 있습니다.</p>
+        <p>정밀 제거와 정밀 보정은 즉시 적용됩니다. 선택은 후보 카드가 즉시 열리고, 카드를 고른 뒤 내 핸드에 추가합니다. 패배 보험은 정상 정산 결과에 따라 칩을 지급합니다. 무효화와 강탈은 정상 정산 때만 아래 안전 조건을 평가합니다.</p>
     </Section>
     <Section id="safe-effects" title="안전 발동은 무엇을 비교하나요?">
         <p>예약한 순서대로, 앞서 발동한 결과를 포함한 현재 카드로 예약 효과를 가정해 봅니다. 에이스와 이벤트를 다시 계산하고, 내추럴이 가장 강하며 유효 점수는 높을수록 강합니다. 모든 버스트는 같은 최하 강도로 봅니다.</p>
@@ -169,12 +227,31 @@ export const Specials = () => <>
         <p>정상 정산에서 대상을 적용할 수 없거나 조건을 충족하지 못하면 보관함으로 한 개가 돌아옵니다. 발동하면 승패와 관계없이 사용이 확정됩니다. 폴드나 미정산 취소에서는 판정을 생략하고 예약분은 소비됩니다. 같은 라운드에 스페셜 능력을 다시 쓸 수는 없습니다.</p>
         <GuideNote>아래 예시는 새 게임의 규칙을 사용하며, 따로 적은 경우를 제외하고 이벤트와 보정이 없다고 가정합니다. 상대의 점수와 최초 두 장은 예시의 계산을 위한 정보이며 실제로는 정산 때 공개됩니다.</GuideNote>
     </Section>
-    <AbilityEntries entries={special} details={specialDetails} />
+    <AbilityEntries entries={special} />
+    <Section id="special-related" title="랜덤 능력과 규칙 비교">
+        <p><Link to="/guide/abilities#comparison">두 분류의 획득·사용·보관 비교</Link>와 <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택의 두 장 규칙</Link>을 확인할 수 있습니다.</p>
+    </Section>
 </>;
 
-const AbilityIntro = styled.div`
-    display: grid; align-items: start; gap: 12px; min-width: 0;
-    > article { width: min(100%, 205px); height: auto; }
-    > div { display: grid; gap: 8px; min-width: 0; }
-    @media (min-width: 640px) { grid-template-columns: 170px minmax(0, 1fr); }
+const AbilityTitle = styled.span`
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0;
+    .icon { display: grid; place-items: center; width: 43px; height: 43px; flex: 0 0 auto; border: 1px solid currentColor;
+        border-radius: 9px; color: ${({ $color }) => $color}; background: ${({ theme }) => theme.bg}; }
+    small { display: block; margin-top: 3px; color: ${({ theme }) => theme.muted}; font-size: .72rem; font-weight: 650; letter-spacing: .06em; }
+    .meta { display: flex; justify-content: flex-start; gap: 9px; width: 100%; padding-left: 55px; color: ${({ theme }) => theme.muted};
+        font-size: .8rem; font-weight: 650; letter-spacing: 0; }
+    .meta span:first-child { color: ${({ $color }) => $color}; }
+    @media (min-width: 600px) { .meta { padding-left: 0; width: auto; margin-left: auto; } }
+`;
+const Detail = styled.div`
+    display: grid; gap: 10px; min-width: 0;
+    h3 { font-size: .91rem; color: ${({ theme }) => theme.text}; }
+    h3:not(:first-child) { margin-top: 10px; }
+    > aside:first-of-type, > p + aside { margin-top: 6px; }
+    p { line-height: 1.7; }
+    @media (min-width: 768px) {
+        gap: 12px;
+        h3:not(:first-child) { margin-top: 12px; }
+        > aside:first-of-type, > p + aside { margin-top: 8px; }
+    }
 `;

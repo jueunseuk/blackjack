@@ -4,10 +4,11 @@ import { expect, it } from "vitest";
 
 import { createHandler } from "../../server/controllers/http.js";
 import { DEFAULTS } from "../../server/game/engine.js";
-import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { SPECIAL_ABILITIES, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { ANIMALS, DEFAULT_CARD_STYLES, STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { CHIP_ACCRUAL_INTERVAL } from "../../shared/economy.js";
 import { withApi } from "../fixtures/http.js";
+import { seedLegacyChoice } from "../fixtures/legacy.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
 const animalOrder = (productId) => ({ productId, unitPrice: ANIMALS[productId]?.price ?? 1, requestId: randomUUID() });
@@ -203,12 +204,12 @@ it("안전 발동 예약은 상태 판정을 일찍 공개하지 않고 동시 �
     const stand = commandBody(pending, { action: "stand" });
     const [left, right, purchased] = await Promise.all([
         request("game/action", b.cookie, "POST", stand), request("game/action", b.cookie, "POST", stand),
-        request("shop/purchase", b.cookie, "POST", { productId: "nullify", quantity: 1, unitPrice: 5, requestId: randomUUID() })
+        request("shop/purchase", b.cookie, "POST", { productId: "nullify", quantity: 1, unitPrice: 2, requestId: randomUUID() })
     ]);
     expect([left.status, right.status, purchased.status]).toEqual([200, 200, 200]);
     expect(left.data.game.round.safeEffects).toEqual(right.data.game.round.safeEffects);
     expect(left.data.game.round.safeEffects[0]).toMatchObject({ status: "returned", cardId: card.id });
-    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ specialAbilities: { nullify: 2 }, gold: 16 });
+    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ specialAbilities: { nullify: 2 }, gold: 19 });
     const history = (await request("statistics/history", b.cookie)).data.rows;
     expect(history).toHaveLength(2);
     expect(history[0].safeEffects[0]).toMatchObject({ status: "returned" });
@@ -220,8 +221,9 @@ it("안전 발동 예약은 상태 판정을 일찍 공개하지 않고 동시 �
     deckFactory: () => ["K", "5", "Q", "8", "4"].map((rank) => ({ rank, suit: "♠" })).reverse()
 }));
 
-it("양쪽 미발동 수량을 한 정산에 기록하고 취소 시에는 기존 소모 정책을 적용한다", () => withApi(async ({ request, start, command }) => {
+it("양쪽 미발동 수량을 한 정산에 기록하고 취소 시에는 기존 소모 정책을 적용한다", () => withApi(async ({ request, start, command, seed }) => {
     const { a, b, started } = await start();
+    await seed((state) => seedLegacyChoice(state));
     const offer = (await command("game/bet/propose", a.cookie, started.data, { amount: 100 })).data;
     const dealt = (await command("game/bet/accept", b.cookie, offer)).data;
     const gameId = dealt.game.id;
@@ -248,7 +250,6 @@ it("양쪽 미발동 수량을 한 정산에 기록하고 취소 시에는 기�
     expect((await request("shop/inventory", b.cookie)).data.specialAbilities).toEqual({ nullify: 0 });
 }, {
     repository: memoryRepository({}, { PLAYER_ONE: { specialAbilities: { nullify: 1 } }, PLAYER_TWO: { specialAbilities: { nullify: 1 } } }),
-    randomAbility: () => 2,
     deckFactory: () => ["7", "8", "8", "7", "-1", "-2"].map((rank) => ({ rank, suit: "♠" })).reverse()
 }));
 
@@ -256,33 +257,39 @@ it("가격 변경 전 영수증을 복구해도 기존 보유량을 다시 지�
     const actor = await join("PLAYER_ONE");
     const before = await repository.read();
     const state = JSON.parse(before);
-    const receipt = { productId: "precision", quantity: 2, unitPrice: 5, total: 10, gold: 20, owned: 2, requestId: randomUUID(), time: 123 };
+    const receipt = { productId: "precision", quantity: 2, unitPrice: 10, total: 20, gold: 20, owned: 2, requestId: randomUUID(), time: 123 };
     await repository.commit(before, JSON.stringify({ ...state, revision: state.revision + 1 }), [], null,
         { transaction: { id: "PLAYER_ONE", gold: 20, receipt } });
-    const original = { productId: "precision", quantity: 2, unitPrice: 5, requestId: receipt.requestId };
+    const original = { productId: "precision", quantity: 2, unitPrice: 10, requestId: receipt.requestId };
     const replay = await request("shop/purchase", actor.cookie, "POST", original);
     expect(replay.data).toMatchObject({ receipt, wallet: { gold: 20, specialAbilities: { precision: 2 } } });
     const changed = await request("shop/purchase", actor.cookie, "POST", { ...original, requestId: randomUUID() });
     expect(changed.error.code).toBe("PRICE_CHANGED");
+    const fresh = await request("shop/purchase", actor.cookie, "POST", { ...original, unitPrice: 3, requestId: randomUUID() });
+    expect(fresh.data).toMatchObject({ receipt: { unitPrice: 3, total: 6 }, wallet: { gold: 14, specialAbilities: { precision: 4 } } });
+    expect((await request("shop/purchase", actor.cookie, "POST", original)).data).toMatchObject({
+        receipt, wallet: { gold: 14, specialAbilities: { precision: 4 } }
+    });
 }, { repository: memoryRepository({ PLAYER_ONE: 20 }, { PLAYER_ONE: { specialAbilities: { precision: 2 } } }) }));
 
 it("상점 공개 카탈로그와 프로필별 보관함의 인증 및 출처를 검증한다", () => withApi(async ({ request, join }) => {
     const catalog = await request("shop/catalog");
     expect(catalog).toMatchObject({ status: 200, data: { products: [
-        { id: "insurance", price: 1, rarity: "rare" }, { id: "nullify", price: 5, rarity: "epic" },
-        { id: "surgicalRemoval", price: 7, rarity: "epic" }, { id: "precision", price: 10, rarity: "legendary" }, { id: "steal", price: 12, rarity: "legendary" }
+        { id: "insurance", price: 1, rarity: "rare" }, { id: "nullify", price: 2, rarity: "epic" },
+        { id: "surgicalRemoval", price: 2, rarity: "epic" }, { id: "precision", price: 3, rarity: "legendary" }, { id: "steal", price: 3, rarity: "legendary" },
+        { id: SPECIAL_CHOICE, price: 2, rarity: "epic" }
     ] } });
     expect((await request("shop/inventory")).status).toBe(401);
     const a = await join("PLAYER_ONE");
     const b = await join("PLAYER_TWO");
-    const purchase = { productId: "precision", quantity: 1, unitPrice: 10, requestId: randomUUID() };
+    const purchase = { productId: "precision", quantity: 1, unitPrice: 3, requestId: randomUUID() };
     expect((await request("shop/purchase", null, "POST", purchase)).status).toBe(401);
     expect((await request("shop/purchase", a.cookie, "POST", purchase, "http://invalid.example")).status).toBe(403);
     expect(await request("shop/inventory", a.cookie)).toMatchObject({ status: 200, data: { id: "PLAYER_ONE", gold: 40, specialAbilities: {} } });
     expect(await request("shop/inventory", b.cookie)).toMatchObject({ status: 200, data: { id: "PLAYER_TWO", gold: 3, specialAbilities: { insurance: 2 } } });
 }, { repository: memoryRepository({ PLAYER_ONE: 40, PLAYER_TWO: 3 }, { PLAYER_TWO: { specialAbilities: { insurance: 2 } } }) }));
 
-it.each([["precision", 10], ["nullify", 5], ["insurance", 1], ["surgicalRemoval", 7], ["steal", 12]])("%s 두 개를 원자적으로 구매하고 앱 재접속 및 구매 내역 삭제 뒤에도 요청을 재생한다", (productId, unitPrice) => withApi(async ({ repository, request, join }) => {
+it.each([["precision", 3], ["nullify", 2], ["insurance", 1], ["surgicalRemoval", 2], ["steal", 3], [SPECIAL_CHOICE, 2]])("%s 두 개를 원자적으로 구매하고 앱 재접속 및 구매 내역 삭제 뒤에도 요청을 재생한다", (productId, unitPrice) => withApi(async ({ repository, request, join }) => {
     const a = await join("PLAYER_ONE");
     const b = await join("PLAYER_TWO");
     const body = { productId, quantity: 2, unitPrice, requestId: randomUUID() };
@@ -310,7 +317,7 @@ it.each([["precision", 10], ["nullify", 5], ["insurance", 1], ["surgicalRemoval"
 it("판매가 확인, 수량 검증, 다른 프로필 지정 및 미판매 상품 요청 거부는 재화를 변경하지 않는다", () => withApi(async ({ repository, request, join }) => {
     const a = await join("PLAYER_ONE");
     const buy = (changes) => request("shop/purchase", a.cookie, "POST", {
-        productId: "precision", quantity: 1, unitPrice: 10, requestId: randomUUID(), ...changes
+        productId: "precision", quantity: 1, unitPrice: 3, requestId: randomUUID(), ...changes
     });
     const before = await repository.readSnapshot();
     for (const quantity of [0, -1, 2.5, "1", Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
@@ -320,8 +327,8 @@ it("판매가 확인, 수량 검증, 다른 프로필 지정 및 미판매 상�
         expect((await buy(changes)).status).toBe(400);
     }
     expect(await buy({ unitPrice: 1 })).toMatchObject({ status: 409, error: { code: "PRICE_CHANGED" } });
-    expect(await buy({ quantity: 9 })).toMatchObject({ status: 409, error: { code: "INSUFFICIENT_GOLD" } });
-    for (const productId of ["undo", "nonexistent", "__proto__"]) {
+    expect(await buy({ quantity: 14 })).toMatchObject({ status: 409, error: { code: "INSUFFICIENT_GOLD" } });
+    for (const productId of ["undo", "choice", "nonexistent", "__proto__"]) {
         expect(await buy({ productId })).toMatchObject({ status: 404, error: { code: "PRODUCT_UNAVAILABLE" } });
     }
     const item = SPECIAL_ABILITIES.precision;
@@ -350,7 +357,7 @@ it("같은 주문의 동시 전송과 여러 탭의 주문 경합에서도 잔�
 
 it("구매 저장 전 실패는 차감하지 않으며 응답 유실 이후 재시도에서 한 번만 결제한다", () => withApi(async ({ repository, request, join }) => {
     const a = await join("PLAYER_ONE");
-    const buy = () => request("shop/purchase", a.cookie, "POST", { productId: "nullify", quantity: 1, unitPrice: 5, requestId });
+    const buy = () => request("shop/purchase", a.cookie, "POST", { productId: "nullify", quantity: 1, unitPrice: 2, requestId });
     const requestId = randomUUID();
     const commit = repository.commit;
     const before = await repository.readSnapshot();
@@ -360,7 +367,7 @@ it("구매 저장 전 실패는 차감하지 않으며 응답 유실 이후 재�
     repository.commit = async (...args) => { await commit(...args); throw new Error("lost response"); };
     expect((await buy()).status).toBe(503);
     repository.commit = commit;
-    expect(await buy()).toMatchObject({ status: 200, data: { wallet: { gold: 15, specialAbilities: { nullify: 1 } } } });
+    expect(await buy()).toMatchObject({ status: 200, data: { wallet: { gold: 18, specialAbilities: { nullify: 1 } } } });
 }, { repository: memoryRepository({ PLAYER_ONE: 20 }) }));
 
 it("진행 중 구매가 현재 라운드를 바꾸지 않고 승리 보상·전체 초기화와 경합해도 각 거래를 보존한다", () => withApi(async ({ repository, request, start, command }) => {
@@ -375,24 +382,24 @@ it("진행 중 구매가 현재 라운드를 바꾸지 않고 승리 보상·전
     expect(restored.version).toBe(active.version);
     expect(restored.game.round.turn).toEqual(active.game.round.turn);
     const second = await command("game/action", a.cookie, active, { action: "stand" });
-    const [final, purchase] = await Promise.all([command("game/action", b.cookie, second.data, { action: "stand" }), buy("precision", 10)]);
+    const [final, purchase] = await Promise.all([command("game/action", b.cookie, second.data, { action: "stand" }), buy("precision", 3)]);
     expect(final.data.game.round.goldReward).toEqual({ playerId: "PLAYER_TWO", amount: 1 });
     expect(purchase.status).toBe(200);
-    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ gold: 9, specialAbilities: { insurance: 2, precision: 1 } });
+    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ gold: 16, specialAbilities: { insurance: 2, precision: 1 } });
     const ended = await command("game/lobby", b.cookie, final.data);
     expect(ended.data.game).toBeNull();
     expect((await request("statistics/history", b.cookie)).data.rows).toHaveLength(2);
-    const [reset, last] = await Promise.all([command("settings/reset/all", b.cookie, ended.data, { password: "test-room" }), buy("nullify", 5)]);
+    const [reset, last] = await Promise.all([command("settings/reset/all", b.cookie, ended.data, { password: "test-room" }), buy("nullify", 2)]);
     expect(reset.status).toBe(200);
     expect(last.status).toBe(200);
-    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ gold: 4, specialAbilities: { insurance: 2, precision: 1, nullify: 1 } });
+    expect((await request("shop/inventory", b.cookie)).data).toMatchObject({ gold: 14, specialAbilities: { insurance: 2, precision: 1, nullify: 1 } });
     expect((await request("statistics/history", b.cookie)).data.rows).toEqual([]);
     expect(JSON.parse((await repository.readSnapshot()).before).players.PLAYER_TWO.registeredAt).toBe(beforePurchase.players.PLAYER_TWO.registeredAt);
 }, { repository: memoryRepository({ PLAYER_TWO: 20 }) }));
 
 it("스페셜 구매·사용·추가 구매가 같은 라운드 제한을 보존하고 정밀 보정은 재접속과 정산을 거친다", () => withApi(async ({ repository, request, start, command, commandBody }) => {
     const { a, b, started } = await start();
-    const buy = () => request("shop/purchase", a.cookie, "POST", { productId: "precision", quantity: 1, unitPrice: 10, requestId: randomUUID() });
+    const buy = () => request("shop/purchase", a.cookie, "POST", { productId: "precision", quantity: 1, unitPrice: 3, requestId: randomUUID() });
     const offer = (await command("game/bet/propose", a.cookie, started.data, { amount: 100 })).data;
     const dealt = (await command("game/bet/accept", b.cookie, offer)).data;
     const values = { gameId: dealt.game.id, specialId: "precision", adjustment: -3 };
@@ -407,7 +414,7 @@ it("스페셜 구매·사용·추가 구매가 같은 라운드 제한을 보존
     const [used, replay] = await Promise.all(Array.from({ length: 2 }, () => request("game/ability/use", a.cookie, "POST", body)));
     expect(used.data).toEqual(replay.data);
     expect(used.data.game.round.hands.PLAYER_ONE[0]).toMatchObject({ precision: -3, score: 0 });
-    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 10, specialAbilities: { precision: 0 } });
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 17, specialAbilities: { precision: 0 } });
     const bystander = (await request("game/state", b.cookie)).data;
     expect(bystander.specialAbilities).toEqual({});
     expect(bystander.game.abilities.special).toEqual({ used: { PLAYER_ONE: "precision" }, items: [] });
@@ -868,7 +875,7 @@ it("복원한 버전 6 게임은 후보를 버리고 무효화를 즉시 적용�
     const { a, b, started } = await start();
     await seed((state) => {
         state.schema = 6;
-        state.game.round.rulesVersion = 6;
+        seedLegacyChoice(state, ["PLAYER_ONE"], 6);
     });
     const restored = (await request("game/state", a.cookie)).data;
     expect(restored.game.round.rulesVersion).toBe(6);
@@ -889,8 +896,7 @@ it("복원한 버전 6 게임은 후보를 버리고 무효화를 즉시 적용�
     const agreed = (await command("game/next", a.cookie, settled)).data;
     expect((await command("game/next", b.cookie, agreed)).data.game.round.rulesVersion).toBe(6);
 }, {
-    repository: memoryRepository({ PLAYER_TWO: 8 }, { PLAYER_TWO: { specialAbilities: { nullify: 1 } } }),
-    randomAbility: () => 2
+    repository: memoryRepository({ PLAYER_TWO: 8 }, { PLAYER_TWO: { specialAbilities: { nullify: 1 } } })
 }));
 
 it("구버전 설정과 직접 보낸 더블 다운·스플릿은 게임에 영향을 주지 않는다", () => withApi(async ({ repository, request, join, command }) => {
@@ -918,8 +924,9 @@ it("구버전 설정과 직접 보낸 더블 다운·스플릿은 게임에 영�
     expect((await request("game/state", a.cookie)).data.game.actions).toEqual(["stand", "fold", "hit", "bet"]);
 }));
 
-it("Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대의 조회·로그에 후보나 미사용 능력을 싣지 않는다", () => withApi(async ({ request, start, command, commandBody }) => {
+it("구버전 Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대의 조회·로그에 후보나 미사용 능력을 싣지 않는다", () => withApi(async ({ request, start, command, commandBody, seed }) => {
     const { a, b, started } = await start();
+    await seed((state) => seedLegacyChoice(state));
     const requestBet = await command("game/bet/propose", a.cookie, started.data, { amount: 100 });
     const dealt = (await command("game/bet/accept", b.cookie, requestBet.data)).data;
     const own = (await request("game/state", a.cookie)).data;
@@ -946,7 +953,7 @@ it("Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대�
     expect(opponent.game.round.hands[b.data.id][0].cards.at(-1)).toEqual(options[1]);
     expect(opponent.game.round.events.at(-1).changes[0]).not.toHaveProperty("score");
     expect(opponent.game.round.hands[a.data.id][0].cards.at(-1)).toEqual(options[0]);
-}, { randomAbility: () => 2 }));
+}));
 
 it("게임과 베팅 HTTP 응답, 폴링, 재접속, 기록과 오류에서 미공개 마이너스 카드를 전달하지 않음", () => withApi(async ({ request, join, start, command }) => {
     const { a, b, started } = await start();

@@ -1,5 +1,5 @@
-import { ABILITY_REWORK_VERSION, PRECISION_VALUES } from "../../shared/abilities.js";
-import { appendCard, discardCard, publicCards } from "./abilityEffects.js";
+import { ABILITY_REWORK_VERSION, PRECISION_VALUES, SPECIAL_CHOICE, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
+import { appendCard, beginChoice, discardCard, publicCards } from "./abilityEffects.js";
 import { BUST_STRENGTH, handStrength, hasCardRoom, scoreHand } from "./roundRules.js";
 
 const nullifyCards = (hand) => publicCards(hand).filter((card) => !card.nullified);
@@ -10,9 +10,17 @@ const reserve = (round, playerId, targetId, type, cardId) => {
     return { sourceId: cardId, pending: true };
 };
 
-export const specialAvailableFor = (type, round) => round.rulesVersion >= ABILITY_REWORK_VERSION || !["surgicalRemoval", "steal"].includes(type);
+export const specialAvailableFor = (type, round) => type === SPECIAL_CHOICE ? round.rulesVersion >= SPECIAL_CHOICE_RULES_VERSION
+    : round.rulesVersion >= ABILITY_REWORK_VERSION || !["surgicalRemoval", "steal"].includes(type);
 
 export const specialEffects = {
+    [SPECIAL_CHOICE]: {
+        availability: ({ round, own }) => {
+            if (!hasCardRoom(round, own.hand)) return { reason: "내 핸드에 카드 한 장을 추가할 수 있어야 합니다." };
+            return round.deck.length >= SPECIAL_CHOICE_CANDIDATES ? {} : { reason: "덱에 후보 카드 세 장이 필요합니다." };
+        },
+        apply: (context) => beginChoice(context, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE)
+    },
     precision: {
         validate: ({ adjustment }) => PRECISION_VALUES.includes(adjustment) ? null : "0을 제외한 -3~+3 사이의 정수 보정값을 골라 주세요.",
         apply: ({ own }, { adjustment }) => {

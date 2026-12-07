@@ -7,7 +7,7 @@ import { cardPoints, chooseRoundRules, handStrength, score, scoreHand } from "..
 import { accrueChips } from "../../server/services/economy.js";
 import { createRoom } from "../../server/services/room.js";
 import { createShop } from "../../server/services/shop.js";
-import { PRECISION_VALUES, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { PRECISION_VALUES, SPECIAL_ABILITIES, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { CHIP_ACCRUAL_INTERVAL, CHIP_RESCUE_MIN, CHIP_RESCUE_TARGET, exchangeQuote } from "../../shared/economy.js";
 import { GAME_DEFAULTS, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 import { ABILITIES, EVENTS } from "../../shared/strategy.js";
@@ -192,7 +192,7 @@ const specialInput = (choice, hand, other, target, event) => {
     return {};
 };
 
-it("다섯 스페셜 능력의 4,200회 시뮬레이션에서 발동과 반환, 보험, 보상과 칩 장부를 확인한다", () => {
+it("여섯 스페셜 능력의 4,200회 시뮬레이션에서 발동과 반환, 보험, 보상과 칩 장부를 확인한다", () => {
     const random = rng(25803);
     const settings = { ...GAME_DEFAULTS, decks: 1 };
     const types = Object.keys(SPECIAL_ABILITIES);
@@ -234,14 +234,10 @@ it("다섯 스페셜 능력의 4,200회 시뮬레이션에서 발동과 반환, 
                 const total = (item) => scoreHand(item, target, round.event).total;
                 while (total(hand) < target - 4 && actionsFor(state, id).includes("hit")) act(state, id, "hit", 0);
                 if (id === round.starterId && (owned[id].specialAbilities.nullify || owned[id].specialAbilities.steal)) {
-                    const setup = abilityView(game, id, false).items.find(({ type, reason }) => !reason && ["forcedDraw", "choice"].includes(type));
+                    const setup = abilityView(game, id, false).items.find(({ type, reason }) => !reason && type === "forcedDraw");
                     if (setup) {
                         const failure = useAbility(game, id, { abilityId: setup.id }, 0, { random });
                         if (failure) throw new Error(failure);
-                        if (round.choice) {
-                            const invalid = chooseCard(game, id, round.choice.options[0].id, 0);
-                            if (invalid) throw new Error(invalid);
-                        }
                     }
                 }
                 const view = abilityView(game, id, false, owned[id]);
@@ -251,10 +247,14 @@ it("다섯 스페셜 능력의 4,200회 시뮬레이션에서 발동과 반환, 
                     const ownBefore = total(hand);
                     const failure = useAbility(game, id, { specialId: choice.type, ...input }, 0, { inventory: owned[id] });
                     if (failure) throw new Error(failure);
+                    if (choice.type === SPECIAL_CHOICE) {
+                        const invalid = chooseCard(game, id, round.choice.options[0].id, 0);
+                        if (invalid) throw new Error(invalid);
+                    }
                     const collected = stats[choice.type];
                     collected.used++;
                     collected[id === round.starterId ? "first" : "second"]++;
-                    if (["precision", "surgicalRemoval"].includes(choice.type)) {
+                    if (["precision", "surgicalRemoval", SPECIAL_CHOICE].includes(choice.type)) {
                         collected.applied++;
                         collected.sum += total(hand) - ownBefore;
                         collected.madeTarget += Number(total(hand) === target);

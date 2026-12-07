@@ -12,10 +12,13 @@ export const safeEffectText = ({ type, status, card }) => {
     return `${ABILITY_CATALOG[type].name}${target} · ${result}`;
 };
 
-const abilityMessage = ({ ability, pending }, name) => {
+const abilityMessage = ({ ability, pending, choiceCount }, name) => {
     const entry = ABILITY_CATALOG[ability];
+    if (choiceCount) return `${name}님이 스페셜 능력 ‘${entry.name}’으로 카드 세 장 중 한 장을 고르고 있어요.`;
     return `${name}님이 ${ABILITY_LABELS[entry.category]} ‘${entry.name}’${pending ? "의 대상을 지정했어요." : " 사용을 확정했어요."}`;
 };
+const chosenMessage = (event, name) => event.card ? `${name}님이 ${event.card.rank}${event.card.suit} 카드를 선택했어요.`
+    : `${name}님이 후보 중 한 장을 골랐어요.`;
 
 export const actionFeedback = (event, me, other, targetScore) => {
     if (!event) return "";
@@ -25,7 +28,7 @@ export const actionFeedback = (event, me, other, targetScore) => {
         case "CARD_DRAWN": return mine ? "카드를 한 장 더 받았어요." : `${name}님이 카드를 한 장 더 받았어요.`;
         case "HAND_STOOD": return mine ? ending(event.reason, targetScore) ?? "현재 점수로 승부해요." : `${name}님이 스탠드를 선택했어요.`;
         case "ABILITY_USED": return abilityMessage(event, mine ? me.name : name);
-        case "CHOICE_SELECTED": return `${mine ? me.name : name}님이 후보 중 한 장을 골랐어요.`;
+        case "CHOICE_SELECTED": return chosenMessage(event, mine ? me.name : name);
         case "WAGER_CALLED": return "공통 베팅이 확정됐어요. 원래 카드 조작 차례부터 이어집니다.";
         default: return "";
     }
@@ -53,7 +56,7 @@ export const roundLog = (events, me, other, targetScore, multipleHands) => event
         HAND_FINISHED: () => ownEnding ?? `${name}님이 핸드의 행동을 마쳤어요${hand}.`,
         ABILITY_USED: () => abilityMessage(event, name) +
             (event.removedCard ? ` ${event.removedCard.rank}${event.removedCard.suit} 카드가 제거됐어요.` : ""),
-        CHOICE_SELECTED: () => `${name}님이 후보 중 한 장을 골랐어요.`,
+        CHOICE_SELECTED: () => chosenMessage(event, name),
         ROUND_FOLDED: () => `${name}님이 이번 라운드를 폴드했어요.`,
         CARD_REVEALED: () => !mine && `${name}님의 비공개 카드 한 장을 공개했어요${hand}.`,
         ROUND_SETTLED: () => "라운드 정산이 끝났어요.",

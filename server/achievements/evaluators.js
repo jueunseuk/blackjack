@@ -1,3 +1,4 @@
+import { LEGACY_CHOICE, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { IDS } from "../game/betting.js";
 import { initialAbilities, initialAnimals, initialEvents, initialSpecials, pairStyles, styleCounts } from "./collectionMetrics.js";
@@ -13,6 +14,7 @@ const individual = {
     "score.targetTypes": (m) => observed(m, "score.exact", Array.from({ length: 21 }, (_, i) => 15 + i)),
     "ability.variety": (m) => Object.keys(m).filter((key) => key.startsWith("settled.ability.") && m[key] > 0).length,
     "ability.initial": (m) => observed(m, "settled.ability", initialAbilities),
+    "special.choiceCombined": (m) => (m[`settled.ability.${LEGACY_CHOICE}`] ?? 0) + (m[`settled.special.${SPECIAL_CHOICE}`] ?? 0),
     "special.initial": (m) => observed(m, "settled.special", initialSpecials),
     "event.initial": (m) => observed(m, "event.rounds", initialEvents),
     "wallet.initialAnimals": (m) => observed(m, "wallet.animalOwned", initialAnimals),

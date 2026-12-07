@@ -3,8 +3,9 @@ import react from "@vitejs/plugin-react";
 import { createServer } from "vite";
 
 import { createHandler } from "../../server/controllers/http.js";
+import { NORMAL_ABILITIES, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { browserAchievements } from "./achievements.js";
-import { seedLegacyHands } from "./legacy.js";
+import { seedLegacyChoice, seedLegacyHands } from "./legacy.js";
 import { memoryRepository } from "./memory.js";
 
 const decks = [
@@ -18,7 +19,7 @@ const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
     liveBoard: {
         roundDecks: [["K", "7", "Q", "8", "7", "5", "-3", "2", "4", ...Array(17).fill("-1")]],
-        target: 25, rules: [10, 0, 1], abilities: [3, 3, 3, 3, 3, 3],
+        target: 25, rules: [10, 0, 1], abilities: Array(6).fill("reverse"),
         inventories: { PLAYER_ONE: { specialAbilities: { precision: 1 },
             cosmetics: { ownedAnimals: ["PUPPY"], equippedCardStyles: { SPADE: "PUPPY" } } } }
     },
@@ -28,14 +29,20 @@ const scenarios = {
     legacy: { roundDecks: [["8", "10", "8", "Q", "3", "K", "8", "3"]] },
     strategy: {
         roundDecks: [["K", "8", "7", "6", "5", "3", "-1"], ["7", "A", "7", "7", "2"]],
-        rules: [10, 0, 2, 3, 13, 0, 1], abilities: [2, 4, 0, 6, 5, 3]
+        rules: [10, 0, 2, 3, 13, 0, 1], abilities: ["undo", "swap", "undo", "goldenBlessing", "copy", "reverse"]
     },
-    swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: [0, 1, 2, 4, 4, 4] },
+    specialChoice: {
+        target: 27, roundDecks: [["K", "7", "9", "8", "4", { rank: "4", suit: "♥" }, { rank: "8", suit: "♣" }, { rank: "-2", suit: "♦" }, "J"]],
+        gold: { PLAYER_ONE: 12 }, abilities: ["goldenBlessing", "undo", "reverse", "forcedDraw"],
+        inventories: { PLAYER_ONE: { specialAbilities: { [SPECIAL_CHOICE]: 1 },
+            cosmetics: { ownedAnimals: ["PUPPY"], equippedCardStyles: { HEART: "PUPPY" } } } }
+    },
+    swap: { roundDecks: [["K", "7", "Q", "9", "4", "-1"]], abilities: ["undo", "redraw", "reverse", "swap", "swap", "swap"] },
     shop: { gold: { PLAYER_ONE: 26 } },
     animals: { gold: { PLAYER_ONE: 45, PLAYER_TWO: 30 } },
     achievements: { gold: { PLAYER_ONE: 10 }, achievementDefinitions: browserAchievements },
     animalGame: {
-        roundDecks: [["8", "8", "7", "8", "2", "5"]], abilities: [0, 1, 2, 4, 4, 4],
+        roundDecks: [["8", "8", "7", "8", "2", "5"]], abilities: ["undo", "redraw", "reverse", "swap", "swap", "swap"],
         inventories: {
             PLAYER_ONE: { specialAbilities: {}, cosmetics: { ownedAnimals: ["PUPPY", "KITTEN"], equippedCardStyles: { SPADE: "PUPPY" } } },
             PLAYER_TWO: { specialAbilities: {}, cosmetics: { ownedAnimals: ["CHICK"], equippedCardStyles: { SPADE: "CHICK" } } }
@@ -45,7 +52,7 @@ const scenarios = {
     relief: { initialChips: "100" },
     targeted: { roundDecks: [["K", "8", "Q", "9", "4"], ["5", "7", "6", "7", "3"]],
         inventories: { PLAYER_ONE: { specialAbilities: { surgicalRemoval: 1, steal: 1 } } } },
-    premium: { roundDecks: [["K", "8", "Q", "9", "4"], ["K", "7", "Q", "8"]], abilities: [6, 6, 6, 7, 7, 7],
+    premium: { roundDecks: [["K", "8", "Q", "9", "4"], ["K", "7", "Q", "8"]], abilities: ["goldenBlessing", "goldenBlessing", "goldenBlessing", "erase", "erase", "erase"],
         inventories: { PLAYER_ONE: { specialAbilities: { precision: 1 } }, PLAYER_TWO: { specialAbilities: { nullify: 1, insurance: 1 } } } }
 };
 
@@ -64,10 +71,11 @@ const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities 
         clock: () => Date.now() + offset,
         randomStarter: () => 0,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
-        randomAbility: () => abilities[inventory++] ?? 6,
+        randomAbility: () => Object.keys(NORMAL_ABILITIES).indexOf(abilities[inventory++] ?? "goldenBlessing"),
         randomEffect: () => 0,
         randomChipAmount: () => 3,
-        deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1)).map((rank, index) => ({ id: `browser-${index}`, rank, suit: "♠" })).reverse()
+        deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1))
+            .map((input, index) => ({ id: `browser-${index}`, ...(typeof input === "string" ? { rank: input, suit: "♠" } : input) })).reverse()
     });
 };
 let handler = createFixture();
@@ -109,6 +117,14 @@ const server = await createServer({
                     const state = JSON.parse(before);
                     state.schema = 5;
                     seedLegacyHands(state, "PLAYER_ONE", { split: true, doubled: true, now: Date.now() + offset });
+                    res.statusCode = await repository.commit(before, JSON.stringify(state), []) ? 204 : 409;
+                    return res.end();
+                }
+                if (req.method === "POST" && url.pathname === "/__browser/legacy-choice") {
+                    const before = await repository.read();
+                    const state = JSON.parse(before);
+                    seedLegacyChoice(state, ["PLAYER_ONE"]);
+                    state.revision++;
                     res.statusCode = await repository.commit(before, JSON.stringify(state), []) ? 204 : 409;
                     return res.end();
                 }

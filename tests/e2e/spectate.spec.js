@@ -57,12 +57,14 @@ test("세 독립 화면에서 관전 입장, 카드·능력·정산, 전체 화�
         await Promise.all([precision,
             expect(b.getByRole("status", { name: "Player 1 스페셜 능력 사용" })).toContainText("상대 능력"),
             expect(tv.getByRole("status", { name: "Player 1 스페셜 능력 사용" })).toContainText("정밀 보정")]);
-        await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText("Player 1 · 스페셜 능력 정밀 보정 사용", { exact: true }).last()).toBeVisible();
         await capture(tv, "ability");
+        await Promise.all([a, b, tv].map((page) => button(page.getByRole("dialog", { name: "Player 1 스페셜 능력 사용" }), "닫기").click()));
+        await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText("Player 1 · 스페셜 능력 정밀 보정 사용", { exact: true }).last()).toBeVisible();
         const used = (await room(a)).game.abilities.items.find(({ type }) => type === "reverse");
         await Promise.all([action(a, "game/ability/use", { gameId: game.id, abilityId: used.id }),
             expect(b.getByRole("status", { name: "Player 1 랜덤 능력 사용" })).toContainText("반전"),
             expect(a.getByRole("status", { name: "Player 1 랜덤 능력 사용" })).toContainText("내 능력")]);
+        await button(tv.getByRole("dialog", { name: "Player 1 랜덤 능력 사용" }), "닫기").click();
         await expect(tv.getByRole("region", { name: "실시간 진행 내역" }).getByText(/Player 1 · 랜덤 능력 반전 사용/).last()).toBeVisible();
         await action(a, "game/action", { action: "bet", amount: 140 });
         await expect(tv.getByText(/140칩 제안 · Player 2/)).toBeVisible();

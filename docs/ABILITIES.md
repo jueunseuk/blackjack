@@ -10,6 +10,7 @@
 | `server/game/abilities.js` | 공통 턴·능력 봉쇄·두 분류별 사용 제한, 대상 검사, 차감과 이벤트 |
 | `shared/scoring.js`, `server/game/engine.js` | 점수 평가, 승패와 확정 베팅 정산 |
 | `src/components/abilities/AbilityCard.jsx` | 공통 카드와 타입별 SVG 모티브 |
+| `src/components/game/AbilitySpotlight.jsx`, `src/hooks/useLiveCues.js` | 게임과 관전의 대형 연출, 표시 시간과 대기열 |
 | `src/guide/catalog.js` | 가이드 문서의 경로, 순서와 관련 문서 |
 | `src/guide/documents/abilities.jsx` | 카탈로그 ID를 앵커로 사용하는 능력별 가이드와 실전 예시 |
 
@@ -23,6 +24,12 @@
 랜덤 능력은 `NORMAL_ABILITIES`와 `server/game/abilityEffects.js`의 같은 ID에 등록합니다. 활성 랜덤 능력은 새 게임의 무작위 지급에 같은 확률로 포함됩니다. 정산이나 조회에서는 저장된 규칙 버전과 ID로 효과를 결정합니다. 공개 후보에서 무작위로 뽑는 효과는 `pickTargets`와 CAS 재시도용 `prepare`를 활용할 수 있습니다.
 
 랜덤 능력의 인스턴스 ID와 영구 스페셜 능력의 카탈로그 ID는 서로 다른 입력 필드를 사용합니다. 새 능력의 UI에는 공개 메타데이터, 승인된 대상 ID와 응답만 전달합니다. 상대의 숨은 카드·점수, 미사용 능력, 후보 카드와 덱 원본은 서버에서 보관합니다.
+
+## 스페셜 선택
+
+규칙 버전 8의 `specialChoice`는 공통 선택 경로에서 실제 덱 카드 세 장을 뽑아 보관합니다. 능력 한 개 차감, 스페셜 사용 표식, 후보와 요청 영수증을 한 CAS에 저장합니다. 후보의 `previewScore`는 확정 시 쓰는 `scoreHand`로 계산해 현재 소유 세션에만 반환합니다. 선택 요청은 저장된 후보 ID 한 장을 검증하고 공개 추가, 두 장 폐기, 대기 상태 해제와 요청 영수증을 같은 CAS에서 확정합니다. 이전 게임에서 `choice` ID와 두 장 후보는 저장된 규칙 버전으로 처리합니다. [API 계약](API.md) · [저장 구조](DATA_MODEL.md)
+
+게임 및 관전 대형 연출에서는 서버가 확정한 능력과 공개 효과만 표시합니다. 랜덤은 4초, 스페셜은 5초 동안 읽을 수 있고 자동 종료합니다. 자세히 보기는 앵커 ID로 기존 가이드의 설명과 예시를 불러옵니다. [관전 화면](LIVE_BOARD.md)
 
 ## 재화 거래 검증
 

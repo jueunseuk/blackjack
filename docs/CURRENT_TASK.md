@@ -1,50 +1,48 @@
-# 랜덤 능력 명칭 변경 및 게임 가이드 개편
+# 가이드 디자인과 능력 시스템 개편
 
-요구사항 원문은 `C:/Users/junsu/.codex/attachments/5d1355ac-0ba6-44db-b10b-822e98341d81/Pasted text.txt`다. 기준은 `feat/guide`의 깨끗한 `1a1df9b`다. 이전 작업의 체크포인트는 같은 커밋의 이 파일에서 확인할 수 있다.
+[요구사항 원문](ABILITY_GUIDE_UPDATE_REQUIREMENTS.md) · [이전 가이드 개편 체크포인트](GUIDE_REWRITE_CHECKPOINT.md) · [브라우저 화면 비교](ABILITY_GUIDE_VISUAL_REVIEW.md)
 
-| 단계 | 상태 | 범위 |
+첨부 원문은 `4b992159-cf98-4c82-a6f9-4370fa9649ae/Pasted text.txt`입니다. 깨끗한 `feat/ability`의 `26f99c8`에서 시작했습니다. 같은 커밋의 이전 체크포인트에서 전체 검증 기록을 확인했습니다.
+
+| Phase | 상태 | 구현과 검증 |
 |---|---|---|
-| 1 구현 및 가이드 분석 | 완료 | 기존 17개 문서와 `shared`, `server/game`, 방·거래·관전·업적 서비스를 대조했다. |
-| 2 표시 명칭 변경 | 완료 | 게임·로비 설정·정산·전적·관전·업적 조건·표시 오류와 접근성 문구에 랜덤 능력 명칭을 반영했다. |
-| 3 게임 규칙 및 능력 | 완료 | 카드·승패·베팅·정산, 랜덤 능력 10종, 스페셜 능력 5종, 이벤트 5종에 상세 규칙과 실전 예시를 작성했다. |
-| 4 나머지 문서 | 완료 | 게임 설정, 재화, 상점, 꾸미기, 업적, 전적, 연결·종료, 관전, 초기화를 개편했다. |
-| 5 가이드 UI | 완료 | 상황·행동·결과 예시, 접근 가능한 비교 표, 문서 목차와 능력·이벤트 앵커, 동작에 맞는 도움말 링크를 적용했다. |
-| 6 최종 검증 | 완료 | Node 24 단위·통합 687/687, Chromium 전체 28/28 및 마지막 앵커 수정 뒤 가이드 2/2, ESLint, 빌드가 통과했다. |
+| 1 기존 구현 분석 | VERIFIED | 가이드·연출·능력·상품 카탈로그, 소유자 후보 응답, CAS와 영수증, 업적 지표와 관전 투영을 확인했습니다. |
+| 2 가이드 디자인 | VERIFIED | 문서별 그룹 목차, 활성 위치·해시·포커스·동작 줄이기, 아이콘이 있는 제목과 사례의 카드·수치 전후 변화를 확인했습니다. |
+| 3 대형 연출 | VERIFIED | 두 플레이어와 독립 관전 세션에서 수동·자동 닫기, 뒤쪽 버튼 차단, 대기열, 가이드 모달과 관전 설정을 확인했습니다. |
+| 4 가격 | VERIFIED | 여섯 상품의 서버 가격·수량 구매·골드 부족·구형 가격 요청·기존 영수증 재전송을 확인했습니다. |
+| 5 스페셜 선택 | VERIFIED | 카드·수량 CAS, 같은 후보 복구, 동시 요청과 응답 유실, 조건·덱·게임 취소, 이전 두 장 선택을 단위·HTTP·방 통합 테스트로 확인했습니다. |
+| 6 선택 UI와 관전 | VERIFIED | 세 카드의 예상 점수와 확정, 공개된 카드·동물 장착·접근 권한을 세 브라우저 컨텍스트에서 확인했습니다. |
+| 7 업적과 콘텐츠 | VERIFIED | 랜덤 고정 9종, Choice 합산, 스페셜 고정 5종, 기존 달성·미수령·수령·소급 진행을 확인했습니다. 가이드와 서버 규칙·API·업적 문서를 맞췄습니다. |
+| 8 최종 검증 | VERIFIED | ESLint, 전체 Vitest 702개, 전체 Chromium 29개, 최종 화면 관련 Chromium 9개, Vite 빌드 및 Git 변경 검사가 통과했습니다. |
 
-## 결정과 확인 결과
+## 결정과 변경 파일
 
-- 문서 17개와 기존 URL을 유지했다. 시작 문서에 게임 규칙 설정을, 보관함에 장착을, 자주 묻는 질문에 전적·재접속·종료·초기화를 묶었다.
-- 서버의 무료 칩 범위는 한국 정각 1~3개다. 이전 시간당 고정 정책은 방 전환점까지 적용된다. 골드 교환은 거래의 전체 수량에 하나의 비율을 적용한다.
-- 21점 내추럴 블랙잭과 다른 목표의 퍼펙트 핸드는 방의 특별 배당을 공유한다. 스탠드 뒤에도 다른 효과로 핸드가 바뀌면 버스트를 다시 계산한다. 사용자 도움말에도 이를 반영했다.
-- 레이즈에서 확정되는 것은 직전 제안액까지다. 폴드 시 높은 쪽의 미수락 차액을 돌려주고 공통 금액으로 정산한다. 취소는 완료 라운드와 별개다.
-- 무효화와 강탈은 단순 점수 차가 아닌 핸드 강도를 비교한다. 정상 정산 때 사용 순서대로 판정하며 취소·폴드에는 예약 수량을 소모한다. 실제 검사 예시는 발동, 대상 제거, 양쪽 강도 유지, 버스트 복구와 한쪽만 개선되는 경우를 포함한다.
-- 전적은 저장한 능력 ID를 현재 이름으로 렌더링하고 업적 조건 설명은 카탈로그에서 구성한다. 기존 레지스트리·업적 ID, 체크포인트와 지급표식, API 필드와 이벤트 타입, 기존 기록·재화·보관함을 그대로 사용한다. 업적 이름 알림에는 저장된 업적 이름을 사용하며 이전 분류명은 들어가지 않는다.
+- `shared/abilities.js`, `server/game/{roundRules,abilities,abilityEffects,specialEffects}.js`, `server/services/{room,broadcast}.js`에서 규칙 버전 8과 스페셜 선택 `specialChoice`를 적용합니다. 규칙 6·7의 인벤토리, 대기 중인 두 후보, 결과와 버전은 당시 방식으로 처리합니다. 새 거래에서만 새 가격을 적용합니다.
+- 후보 세 장과 능력 소비·사용 기록을 한 CAS로 확정합니다. 소유자 응답에서 `scoreHand`로 예상 점수를 계산합니다. 최종 선택 CAS에서는 한 장 추가, 두 장 폐기, 대기 해제와 공개 이벤트를 함께 기록합니다. 실패 전후의 CAS와 같은 요청 ID의 재시도를 검증했습니다.
+- `server/achievements/{catalog,collectionMetrics,evaluators,metrics,service}.js`에서 변경한 업적 세 개의 정의 버전을 올렸습니다. 기존 업적 ID·집계·완료·수령과 백필 커서를 유지합니다. 능력 사용과 실제 카드 추가를 각각 한 번 집계합니다.
+- `src/guide/GuideContent.jsx`, `src/guide/documents/`, `src/pages/GuidePage.jsx`에 문서 내 탐색과 예시를 적용했습니다. `src/components/game/{AbilitySpotlight,GameAbilities}.jsx`, `src/hooks/useLiveCues.js`, 게임·상점·관전·전적 화면이 공통 능력 ID와 메타데이터를 읽습니다. 자세히 보기는 가이드의 동일한 본문을 불러옵니다.
+- `tests/integration/specialChoice.test.js`, `tests/e2e/abilityChoice.spec.js`와 기존 능력·업적·거래·관전·시뮬레이션 테스트에서 후보 비공개, 예약·선택 원자성 및 기존 기록 보존을 다룹니다.
 
-## 변경 범위
+## 실제 검증
 
-- 본문과 탐색은 `src/guide/documents/{basics,strategy,abilities,economy,spectate,faq}.jsx`, `src/guide/{GuideContent.jsx,catalog.js}`, `src/pages/GuidePage.jsx`에 있다.
-- 표시 문구는 `shared/{abilities,achievements,strategy}.js`, `server/game/abilities.js`, `server/achievements/catalog.js`, 게임·로비·관전·전적·상점 화면과 공통 카드에서 수정했다.
-- 가이드, 게임, 업적, 꾸미기, 관전 브라우저 검증에 새 표시 명칭과 앵커 단언을 반영했다. 업적 단위 테스트에서 원본 요구사항의 명칭을 현재 표시 문구로 변환해 표시 문자열을 확인하며 조건·ID 검증을 유지한다.
-- 현행 설명 문서는 `README.md`, `docs/{GAME_RULES,ABILITIES,ACHIEVEMENTS,ACHIEVEMENTS_CATALOG}.md`에 반영했다. 원본 요구사항 문서는 보존했다.
-
-## 실제 검증 기록
-
-2026-12-07 KST, Node 24.23.0. Playwright의 HTTP 서버는 로컬 메모리 저장소를 사용한다.
+시각은 2026-12-07 KST입니다. Node.js 24.23.0과 격리된 메모리 저장소를 사용했습니다.
 
 | 시각 | 실행 | 결과 |
 |---|---|---|
-| 19:17 | `npm run test -- tests/unit/abilities.test.js tests/unit/specialAbilities.test.js tests/unit/roundRules.test.js tests/unit/engine.test.js tests/unit/economy.test.js` | 306/306 통과. |
-| 19:17~19:18 | `npm run lint`, `npm run build` 및 `npm run test:e2e -- tests/e2e/guide.spec.js` | ESLint·빌드 성공, 가이드 2/2. 17개 주소, 관련 링크, 각 카탈로그, 해시 포커스, 320~1440px, 게임 복귀 확인. |
-| 19:18~19:19 | 첫 `npm run test` · `npm run lint` · `npm run build` | 예전 요구사항의 업적 설명 10개가 새 표시명과 불일치했다. 테스트의 원본 문구 대조를 갱신했다. ESLint와 E2E를 동시에 시작하면서 Playwright가 지우는 `test-results` 조회가 한 번 충돌했다. 빌드는 성공했다. |
-| 19:19 | `npm run test` | 최종 문서 표시 조정 전 687/687 통과. |
-| 19:20 | `node --input-type=module`로 대표 예시 검산 | 점수·내추럴·특별 배당·보험·행운 보너스·안전 발동·콜·폴드·취소·무료 칩·교환을 실제 모듈로 검산했다. 능력 및 업적 Registry를 기준 커밋과 대조했다. |
-| 19:21 | 로컬 Chromium 화면 확인 | 320px 로그인 상태의 정산표, 360px 무효화 문서, 1024/1440px 이벤트와 목차를 캡처해 다크 테마와 배치를 확인했다. 모바일 목차를 두 열로 좁히고 한국어 줄바꿈을 조정했다. |
-| 19:18~19:23 | 첫 `npm run test:e2e` | 27/28. 기존 업적 테스트가 기대한 ‘이전 플레이 기록’ 제목을 다시 사용하고, 카테고리와 조건 설명의 새 명칭 검증을 추가했다. |
-| 19:23 | 로컬 Chromium 화면 재확인 | 최종 한국어 줄바꿈과 320px 모바일 두 열 목차를 확인했다. 320px 로그인 상태에서 공통 헤더의 ‘전적’과 ‘게임 방법’은 줄바꿈이 발생한다. 문서·목차·비교 표에는 화면 가로 넘침이 없다. |
-| 19:24 | `npm run test:e2e -- tests/e2e/achievements.spec.js -g '헤더와 직접'` 및 `npm run test` | 업적 관련 재실행 1/1, 전체 단위·통합 687/687 통과. |
-| 19:26 | `npm run lint`, `npm run build`, `git diff --check` | 보험의 내추럴 동점 패배 조건을 문장에 명시한 후 모두 통과. |
-| 19:24~19:29 | `npm run test:e2e` | Chromium 전체 28/28, 4.8분. 가이드와 두 플레이어 게임, 업적, 상점, 장착, 초기화, 전적, 관전과 연결 복구가 통과했다. |
-| 19:28~19:29 | `node --input-type=module`로 실행 | 랜덤 능력 10종의 대표 예시를 `useAbility`와 `chooseCard`로 확인했다. 별도의 Chromium 검사에서 같은 목차 링크를 반복 클릭하면 포커스와 이동이 재실행되지 않는 경우를 재현했다. |
-| 19:29~19:30 | `npm run lint`, `npm run test`, `npm run build`, `npm run test:e2e -- tests/e2e/guide.spec.js --output <격리 임시 경로>` | 반복 클릭 시 이동과 포커스를 다시 처리하도록 수정했다. 최종 ESLint와 빌드 성공, 단위·통합 687/687, 가이드 2/2. |
+| 20:26~20:27 | 로컬 Chromium 캡처 | 기존 문서·상점·게임의 수정 전 화면을 `26f99c8`에서 촬영했습니다. |
+| 20:51~20:52 | `npm run test -- tests/unit/abilities.test.js tests/unit/specialAbilities.test.js tests/unit/achievements.test.js tests/integration/specialChoice.test.js tests/integration/http.test.js tests/integration/room.test.js tests/integration/achievements.test.js tests/integration/spectate.test.js` | 선택 검증 490/490. |
+| 20:53~20:54 | `npm run test:e2e -- tests/e2e/guide.spec.js tests/e2e/abilityChoice.spec.js tests/e2e/shop.spec.js` | 선택 브라우저 검증 7/7. |
+| 20:57~21:03 | 첫 `npm run test:e2e` | 28/29. 전적에 규칙 버전 8의 2인 대결 이름을 등록한 뒤 설정 브라우저 테스트를 재실행했습니다. |
+| 21:00 | 첫 `npm run test`, `npm run lint`, `npm run build` | Vitest 701/702, ESLint·빌드 성공. 스페셜 능력 시뮬레이션에서 실제 후보 확정을 거치도록 수정했습니다. |
+| 21:00:54 | `npm run test -- tests/simulation/strategy.test.js` | 4/4. 수정한 시뮬레이션이 여섯 스페셜 능력을 다룹니다. |
+| 21:03:58 | `npm run test`, `npm run lint`, `npm run build` | Vitest 702/702, ESLint·빌드 성공. |
+| 21:04~21:05 | `npm run test:e2e -- tests/e2e/settings.spec.js` | 2/2. 전적 표시와 두 종류의 초기화를 검증했습니다. |
+| 21:05:13~21:10:32 | `npm run test:e2e` | 전체 Chromium 29/29. 실행 중 시각 보정이 반영되어 해당 화면은 별도로 재검증했습니다. |
+| 21:07 | 로컬 Chromium 캡처와 320·360·390px 가로 넘침 검사 | 수정 후 문서·게임·상점·TV 화면을 캡처했습니다. 캡처를 대조하고 능력 이름 크기와 후보 선택 패널의 위치를 보정한 결과를 저장했습니다. |
+| 21:09:22 | `npm run test -- tests/unit/abilities.test.js tests/unit/specialAbilities.test.js tests/unit/achievements.test.js` | 관련 단위 328/328. |
+| 21:09:22 | `npm run test -- tests/integration/specialChoice.test.js tests/integration/http.test.js tests/integration/room.test.js tests/integration/achievements.test.js tests/integration/spectate.test.js` | 관련 통합 162/162. |
+| 21:10:47 | `npm run lint`, `npm run test`, `npm run build` | 시각 보정 후 ESLint, Vitest 702/702, Vite 빌드 성공. |
+| 21:10:47~21:12:16 | `npm run test:e2e -- tests/e2e/abilityChoice.spec.js tests/e2e/guide.spec.js tests/e2e/cosmetics.spec.js tests/e2e/spectate.spec.js --output <격리 임시 경로>` | 화면 관련 재검증 9/9. 후보·독립 닫기·자동 종료, 가이드, 카드 디자인과 관전을 확인했습니다. |
+| 21:12 | `git -c core.safecrlf=false diff --check` 및 문서 링크·원본 대조 | Git 변경 검사 성공. 비교 문서가 가리키는 이미지 26개와 이전 체크포인트 원본을 확인했습니다. |
 
-요청 범위의 후속 작업은 없다. 실물 휴대폰·TV, Chromium 외 브라우저, 운영 Redis·배포는 검증 범위에 포함하지 않았다. 운영 데이터 접근, 푸시 및 배포 없이 로컬 작업을 완료했다.
+요청 범위에 남은 작업은 없습니다. 모바일·TV 실기기, Chromium 외 브라우저, 실제 Upstash Redis와 Vercel은 직접 검증하지 않았습니다. 운영 데이터에 접근하거나 푸시·배포하지 않았습니다.

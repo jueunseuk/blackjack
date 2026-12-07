@@ -4,10 +4,10 @@ const icons = { PLAY: "trophy", RESULT: "award", STREAK: "sparkles", SCORE: "tar
     NEGATIVE: "cards", ABILITY: "sparkles", SPECIAL_ABILITY: "sparkles", EVENT: "sparkles", SHOP: "chips", CURRENCY: "chips",
     COSMETICS: "collection", COLLECTION: "collection" };
 
-const series = (scope, category, source, metric, entries) => entries.map(([id, name, description, target, chips]) => {
+const series = (scope, category, source, metric, entries) => entries.map(([id, name, description, target, chips, version = 1]) => {
     const domain = metric.startsWith("style.") || metric.startsWith("wallet.") ? "wallet" : metric.startsWith("shop.") ? "shop" : "game";
     return { id, name, description, scope, category, condition: { metric, source, operator: "GTE", target },
-        reward: { type: "CHIPS", amount: chips }, version: 1, enabled: true, retroactive: true, icon: icons[category],
+        reward: { type: "CHIPS", amount: chips }, version, enabled: true, retroactive: true, icon: icons[category],
         domains: [domain], evaluate: customEvaluator(metric, source, target) };
 });
 
@@ -153,7 +153,7 @@ export const catalog = [
         ["PERSONAL_ABILITY_VARIETY_5", "다재다능", "서로 다른 랜덤 능력 5종 사용", 5, 20]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "ability.initial", [
-        ["PERSONAL_ABILITY_INITIAL_10", "만능 플레이어", "초기 랜덤 능력 10종 모두 사용", 10, 30]
+        ["PERSONAL_ABILITY_INITIAL_10", "만능 플레이어", "선택을 제외한 랜덤 능력 9종 모두 사용", 9, 30, 2]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "ability.unusedWins", [
         ["PERSONAL_ABILITY_UNUSED_WINS_10", "실력으로 승부", "랜덤·스페셜 능력을 모두 사용하지 않고 10회 승리", 10, 10],
@@ -165,8 +165,8 @@ export const catalog = [
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.redraw", [
         ["PERSONAL_SETTLED_ABILITY_REDRAW_10", "새로운 기회", "Redraw 10회 사용", 10, 10]
     ]),
-    ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.choice", [
-        ["PERSONAL_SETTLED_ABILITY_CHOICE_10", "선택의 순간", "Choice 10회 사용", 10, 10]
+    ...series("PERSONAL", "SPECIAL_ABILITY", "SELF", "special.choiceCombined", [
+        ["PERSONAL_SETTLED_ABILITY_CHOICE_10", "선택의 순간", "이전 랜덤 선택과 스페셜 선택을 합산해 10회 사용", 10, 10, 2]
     ]),
     ...series("PERSONAL", "ABILITY", "SELF", "settled.ability.reverse", [
         ["PERSONAL_SETTLED_ABILITY_REVERSE_10", "거꾸로 세상", "Reverse 10회 사용", 10, 10]
@@ -363,7 +363,7 @@ export const catalog = [
         ["COOPERATIVE_ABILITY_BOTH_UNUSED_50", "정정당당", "두 사람 모두 어떤 능력도 사용하지 않은 정상 점수 정산 라운드 50회 완료", 50, 20]
     ]),
     ...series("COOPERATIVE", "ABILITY", "EACH", "ability.initial", [
-        ["COOPERATIVE_ABILITY_INITIAL_10", "능력의 정복자", "두 사람 각각 초기 랜덤 능력 10종 모두 사용", 10, 30]
+        ["COOPERATIVE_ABILITY_INITIAL_10", "능력의 정복자", "두 사람 각각 선택을 제외한 랜덤 능력 9종 모두 사용", 9, 30, 2]
     ]),
     ...series("COOPERATIVE", "COSMETICS", "GROUP", "style.matches", [
         ["COOPERATIVE_STYLE_MATCHES_1", "커플 카드", "동일한 문양 하나 이상에 두 사람 모두 동일한 동물 장착", 1, 5]

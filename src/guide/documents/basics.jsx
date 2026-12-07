@@ -17,7 +17,10 @@ export const Introduction = () => <>
 
 export const GettingStarted = () => <>
     <p>서로 다른 프로필로 입장한 뒤 두 사람이 준비하면 방장이 게임을 시작합니다. 같은 프로필을 다시 사용하면 기존 지갑과 보관함을 이어서 이용합니다.</p>
-    <GuideContents entries={[["join", "게임 시작 순서"], ["settings", "게임 규칙 설정"]]} />
+    <GuideContents groups={[
+        { title: "시작하기", entries: [["join", "게임 시작 순서"]] },
+        { title: "준비와 설정", entries: [["settings", "게임 규칙 설정"]] }
+    ]} />
     <Section id="join" title="게임 시작 순서"><ol>
         <li>홈에서 게임에 접속한 뒤 플레이어 프로필을 선택하고 방 암호를 입력합니다.</li>
         <li>대기실에서 방장이 <b>게임 규칙 설정</b>을 확인합니다. 설정을 다시 저장하면 두 사람이 다시 준비해야 합니다.</li>
@@ -45,11 +48,16 @@ export const GettingStarted = () => <>
 
 export const Gameplay = () => <>
     <p>초기 베팅을 수락하면 두 장씩 받고, 각자 자신의 최초 카드와 전체 점수를 봅니다. 화면의 카드 조작 차례와 베팅 응답 차례를 구분해 주세요.</p>
-    <GuideContents entries={[["card-turn", "카드 조작"], ["wager-turn", "베팅 응답"], ["next-round", "정산과 다음 라운드"]]} />
+    <GuideContents groups={[
+        { title: "라운드 중 행동", features: true, entries: [["card-turn", "카드 조작"], ["wager-turn", "베팅 응답"]] },
+        { title: "정산 후 진행", entries: [["next-round", "정산과 다음 라운드"]] }
+    ]} />
     <Section id="card-turn" title="카드 조작">
         <p><b>히트(Hit)</b>는 공개 카드 한 장을 받는 행동입니다. 목표에 닿거나 넘겨도 차례는 계속됩니다. 덱이 비거나 제한된 선택의 카드 수 한도에 도달하면 히트를 할 수 없습니다.</p>
         <p><b>스탠드(Stand)</b>를 누르면 내 카드 차례를 마치고, 아직 카드 조작을 끝내지 않은 상대에게 차례가 넘어갑니다. 그때 목표를 넘겼다면 버스트로 표시됩니다. 이후 상대가 능력으로 내 핸드를 바꾸면 점수와 버스트가 다시 계산되며 스탠드 상태는 유지됩니다.</p>
-        <GuideExample title="마이너스로 버스트 위험에서 벗어나기" situation="이벤트가 없는 목표 27점 라운드입니다. 내 핸드가 10·10·9로 29점이고 아직 내 카드 차례입니다."
+        <GuideExample title="마이너스로 버스트 위험에서 벗어나기" target={27} situation="이벤트가 없는 목표 27점 라운드입니다. 내 핸드가 10·10·9로 29점이고 아직 내 카드 차례입니다."
+            cards={{ situation: [{ cards: ["10♠", "10♥", "9♦"] }], action: [{ label: "받은 카드", cards: ["-3♣"] }], result: [{ cards: ["10♠", "10♥", "9♦", "-3♣"] }] }}
+            changes={[["내 점수", "29점", "26점"]]} outcome={{ label: "유효 점수로 복구", tone: "positive" }}
             action="히트를 눌러 −3 카드를 받습니다." result="26점으로 복구합니다. 내 카드 차례가 유지되므로 이어서 스탠드하거나 다른 행동을 선택할 수 있습니다." />
     </Section>
     <Section id="wager-turn" title="베팅 응답">
@@ -73,7 +81,8 @@ export const CardScores = () => <>
     ]} />
     <Section id="aces" title="에이스 계산 순서">
         <p>먼저 일반 카드와 효과를 계산하고 에이스를 각각 1점으로 셉니다. 에이스를 하나씩 11점으로 올리면 합계가 10점씩 늘어납니다. 목표 이하에서 가장 높은 합계를 쓰며, 처음 합계부터 목표를 넘으면 에이스를 모두 1점으로 둡니다. 11점 에이스가 있으면 소프트 핸드입니다.</p>
-        <GuideExample title="에이스 두 장과 마이너스 카드" situation="이벤트와 보정이 없고 목표는 21점입니다. 내 핸드는 A·A로 12점입니다. 두 장을 모두 11점으로 쓰면 22점입니다."
+        <GuideExample title="에이스 두 장과 마이너스 카드" target={21} situation="이벤트와 보정이 없고 목표는 21점입니다. 내 핸드는 A·A로 12점입니다. 두 장을 모두 11점으로 쓰면 22점입니다."
+            cards={{ situation: [{ cards: ["A♠", "A♥"] }], result: [{ cards: ["A♠", "A♥", "-1♦"] }] }} changes={[["내 점수", "12점", "21점"]]}
             action="히트로 −1 카드를 받습니다." result="11 + 11 − 1 = 21점입니다. 추가 카드로 도달했으므로 일반 점수로 비교합니다." />
         <p>같은 A·K·4라도 목표 21점에서는 15점, 목표 25점에서는 25점입니다. 마이너스 카드 수는 덱당 종류별 {NEGATIVE_CARD_RANGE.min}~{NEGATIVE_CARD_RANGE.max}장입니다. 덱 전체 장수는 <Link to="/guide/getting-started#settings">게임 규칙 설정</Link>에서 확인할 수 있습니다.</p>
     </Section>

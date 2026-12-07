@@ -43,11 +43,12 @@ test("상점에서 수량을 확인해 구매하고 게임과 내 보관함에 �
         await a.getByLabel("정밀 보정 구매 수량").fill("2");
         await action(a, "정밀 보정 구매").click();
         const confirm = a.getByRole("dialog", { name: "정밀 보정 구매" });
-        await expect(confirm).toContainText("총 결제 20 골드");
-        await expect(confirm).toContainText("구매 후 6 골드");
+        await expect(confirm).toContainText("총 결제 6 골드");
+        await expect(confirm).toContainText("구매 후 20 골드");
         await action(confirm, "구매 확정").click();
         await expect(a.getByText("정밀 보정 2개 구매 완료")).toBeVisible();
-        await expect(wallet(a)).toContainText("골드 코인 6개");
+        await expect(wallet(a)).toContainText("골드 코인 20개");
+        await a.getByLabel("정밀 제거 구매 수량").fill("11");
         await expect(action(a, "정밀 제거 구매")).toBeDisabled();
         await expect(category(a, "내 보관함")).toContainText("2개");
         await category(a, "내 보관함").click();
@@ -106,10 +107,10 @@ test("구매 응답 유실 직후 새로고침해도 영수증을 재조회하�
     await action(page, "구매 결과 확인").click();
     await action(page, "결과 확인").click();
     await expect(page.getByText("무효화 2개 구매 완료")).toBeVisible();
-    await expect(wallet(page)).toContainText("골드 코인 16개");
+    await expect(wallet(page)).toContainText("골드 코인 22개");
     await category(page, "내 보관함").click();
     await expect(page.locator("article").filter({ hasText: "무효화" })).toContainText("×2");
-    expect((await (await page.request.get("/api/shop/inventory")).json()).data).toMatchObject({ gold: 16, specialAbilities: { nullify: 2 } });
+    expect((await (await page.request.get("/api/shop/inventory")).json()).data).toMatchObject({ gold: 22, specialAbilities: { nullify: 2 } });
 });
 
 test("홈 적립 카운트다운과 칩 교환의 보너스·재전송·반응형 배치를 확인한다", async ({ page, request }) => {

@@ -49,14 +49,16 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
     const select = page.getByLabel("가이드 문서 선택");
     await select.selectOption("special-abilities");
     await expect(heading(page, "스페셜 능력")).toBeVisible();
-    await expect(page.locator("article article")).toHaveCount(5);
+    await expect(page.locator("section[data-ability-section]")).toHaveCount(6);
     const specialContents = page.getByRole("navigation", { name: "스페셜 능력 목차" });
+    for (const title of ["시스템 이해", "능력 종류 · 6종", "관련 정보"]) await expect(specialContents.getByText(title, { exact: true })).toBeVisible();
     const nullifyLink = specialContents.getByRole("link", { name: "무효화", exact: true });
     await nullifyLink.click();
     await expect(page).toHaveURL(/guide\/special-abilities#nullify$/);
     const nullify = page.getByRole("heading", { name: "무효화 (Nullify)", exact: true });
     await expect(nullify).toBeFocused();
     await expect(nullify).toBeInViewport();
+    await expect(nullifyLink).toHaveAttribute("aria-current", "location");
     await nullifyLink.click();
     await expect(nullify).toBeFocused();
     await expect(nullify).toBeInViewport();
@@ -64,13 +66,10 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
     await expect(nullifySection.getByText("상황", { exact: true })).toHaveCount(3);
     await expect(nullifySection.getByText("행동", { exact: true })).toHaveCount(3);
     await expect(nullifySection.getByText("결과", { exact: true })).toHaveCount(3);
+    await expect(nullifySection.getByRole("img", { name: /7 ♦ · 무효화/ })).toBeVisible();
     for (const { name, english, price } of Object.values(SPECIAL_ABILITIES)) {
         await expect(page.getByRole("region", { name: `${name} (${english})`, exact: true })).toContainText(`${price} 골드 / 개`);
     }
-    await action(page, "정밀 보정 도움말").click();
-    await expect(page.getByRole("dialog", { name: "정밀 보정 도움말" })).toContainText("보정값");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toBeHidden();
     await page.reload();
     await expect(select).toHaveValue("special-abilities");
     await expect(nullify).toBeInViewport();
@@ -79,11 +78,21 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     }
     await page.goto("/guide/abilities");
-    await expect(page.locator("article article")).toHaveCount(10);
+    await expect(page.locator("section[data-ability-section]")).toHaveCount(9);
+    const randomContents = page.getByRole("navigation", { name: "랜덤 능력 목차" });
+    await expect(randomContents.getByText("능력 종류 · 9종", { exact: true })).toBeVisible();
+    await expect(randomContents.getByRole("link", { name: "선택", exact: true })).toHaveCount(0);
     for (const { name, english } of Object.values(NORMAL_ABILITIES)) {
         await expect(page.getByRole("region", { name: `${name} (${english})`, exact: true })).toContainText("결과");
     }
+    await page.goto("/guide/abilities#choice");
+    const legacyChoice = page.getByRole("region", { name: "이전 랜덤 선택 (Choice)" });
+    await expect(legacyChoice).toContainText("남은 카드는 상대에게");
+    await legacyChoice.getByRole("link", { name: "새 스페셜 선택 규칙 보기" }).click();
+    await expect(page).toHaveURL(/guide\/special-abilities#specialChoice$/);
+    await expect(page.getByRole("region", { name: "선택 (Choice)", exact: true })).toContainText("남은 두 장은 폐기");
     await page.goto("/guide/events#luckyNumber");
+    await expect(page.getByRole("navigation", { name: "랜덤 이벤트 목차" })).toContainText("이벤트 종류 · 5종");
     for (const { name, english } of Object.values(EVENTS)) {
         await expect(page.getByRole("region", { name: `${name} (${english})`, exact: true })).toContainText("결과");
     }

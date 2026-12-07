@@ -489,6 +489,7 @@ test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라�
         await Promise.all([action(a, "준비").click(), action(b, "준비").click()]);
         await action(a, "게임 시작").click();
         await expect(action(b, "행운의 숫자 5 도움말")).toBeVisible();
+        expect((await request.post("/__browser/legacy-choice")).status()).toBe(204);
         await expect(a.getByText("목표 점수 25점", { exact: true })).toBeVisible();
         await action(a, "행운의 숫자 5 도움말").tap();
         const eventHelp = a.getByRole("dialog", { name: "행운의 숫자 5 도움말" });
@@ -504,6 +505,7 @@ test("행운의 숫자, 선택 능력 재접속, 황금의 축복과 다음 라�
         await action(abilityHelp, "닫기").click();
         await action(a, "선택").click();
         await action(a, "후보 카드 보기").click();
+        await action(a.getByRole("dialog", { name: "Player 1 랜덤 능력 사용" }), "닫고 후보 보기").tap();
         const candidates = a.getByRole("group", { name: /두 카드 중/ });
         await expect(candidates.getByRole("img")).toHaveCount(2);
         await expect(b.getByRole("group", { name: /두 카드 중/ })).toHaveCount(0);
@@ -579,6 +581,7 @@ test("무작위 교환은 서버가 고른 공개 카드를 강조하고 먼저 
             }).observe(document.body, { subtree: true, childList: true, attributes: true });
         });
         await action(b, "랜덤 능력 사용").tap();
+        await action(b.getByRole("dialog", { name: "Player 2 랜덤 능력 사용" }), "닫기").tap();
         await expect(seat(a)).toContainText("19점");
         await expect(seat(a)).not.toContainText("BUST");
         await expect(seat(b, "상대 자리")).toContainText("점수 비공개");
@@ -623,6 +626,7 @@ test("정밀 보정, 소거로 인한 무효화 반환, 다음 라운드 보험�
         await action(a, "−3").click();
         await expect(a.getByText("예상 점수 17점")).toBeVisible();
         await action(a, "스페셜 능력 사용").click();
+        await action(a.getByRole("dialog", { name: "Player 1 스페셜 능력 사용" }), "닫기").click();
         await expect(seat(a)).toContainText("정밀 보정 −3점");
         await action(a, "히트").click();
         await expect(seat(a)).toContainText("21점");

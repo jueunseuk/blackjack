@@ -3,7 +3,7 @@ import { CircleHelp, LogOut, Settings2, Square } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
 
-import { AbilitySpotlight } from "@/components/game/AbilitySpotlight";
+import { AbilitySpotlight, spotlightDuration } from "@/components/game/AbilitySpotlight";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { Betting, Wagering } from "@/components/game/Betting";
 import { GameAbilities } from "@/components/game/GameAbilities";
@@ -24,8 +24,7 @@ import { useLiveCues } from "@/hooks/useLiveCues";
 import { useRoundPresentation } from "@/hooks/useRoundPresentation";
 import { breakpoint, Button, motion, Muted, Panel, Row, Stack } from "@/styles/theme";
 
-const isAbilityUsed = (event) => event.type === "ABILITY_USED";
-const abilityDuration = () => 1250;
+const isAbilityUsed = (event) => event.type === "ABILITY_USED" && Object.hasOwn(ABILITY_CATALOG, event.ability);
 
 export const GamePage = () => {
     const { room, status, busy, command } = useRoom();
@@ -36,15 +35,17 @@ export const GamePage = () => {
     const other = room.players.find((player) => player.id !== room.id);
     const { frame, isPlaying, skipMotion } = useRoundPresentation(room, status);
     const events = eventsFor(round);
-    const cue = useLiveCues({ key: round.id, events, sequence: events.at(-1)?.sequence ?? 0, observedAt: room.observedAt,
-        enabled: status === "online" && !game.paused && round.phase !== "ROUND_RESULT", select: isAbilityUsed, duration: abilityDuration });
     const [help, setHelp] = useState(null);
     const [confirmation, setConfirmation] = useState(null);
+    const [leaving, setLeaving] = useState(false);
     const [confirmError, setConfirmError] = useState("");
     const [selection, setSelection] = useState(null);
     const dialog = useRef(null);
     const leave = useRef(null);
     const menuHelp = useRef(null);
+    const { cue, dismiss } = useLiveCues({ key: round.id, events, sequence: events.at(-1)?.sequence ?? 0, observedAt: room.observedAt,
+        enabled: status === "online" && !game.paused && round.phase === "PLAYER_TURN" && !help && !confirmation && !leaving,
+        select: isAbilityUsed, duration: spotlightDuration });
     const canContinue = game.canContinue;
     const disabled = busy || status !== "online" || game.paused || isPlaying;
     const { abilities } = game;
@@ -122,21 +123,25 @@ export const GamePage = () => {
         const key = ability.category === SPECIAL_ABILITY ? { specialId: ability.id } : { abilityId };
         if (await command("game/ability/use", { gameId: game.id, ...key, cardId, otherCardId, adjustment })) setSelection(null);
     };
-    const handleChoose = (cardId) => command("game/ability/choose", { gameId: game.id, cardId });
+    const handleChoose = (cardId, onError) => command("game/ability/choose", { gameId: game.id, cardId }, "POST", { onError });
+    const handleCueDetails = () => {
+        dismiss();
+        setHelp({ ability: cue.ability, guide: true });
+    };
 
     return <GameLayout>
-        {cue && <AbilitySpotlight event={cue} name={cue.playerId === me.id ? me.name : other.name} mine={cue.playerId === me.id}
-            duration={abilityDuration()} rulesVersion={round.rulesVersion} />}
+        {cue && <AbilitySpotlight key={cue.sequence} event={cue} name={cue.playerId === me.id ? me.name : other.name} mine={cue.playerId === me.id}
+            rulesVersion={round.rulesVersion} onDismiss={dismiss} onDetails={handleCueDetails} />}
         <Top>
             <h1>라운드 {round.number}</h1>
             <Menu>
                 <MenuButton ref={menuHelp} aria-label="게임 도움말" aria-haspopup="dialog" onClick={(event) => handleHelp(event, "all")}><CircleHelp size={18} aria-hidden="true" /><span>도움말</span></MenuButton>
                 <MenuButton aria-label="현재 게임 설정" aria-haspopup="dialog" onClick={(event) => handleHelp(event, "settings")}><Settings2 size={18} aria-hidden="true" /><span>설정</span></MenuButton>
-                <MenuButton ref={leave} aria-label="게임 나가기" aria-haspopup="dialog" disabled={busy} onClick={() => dialog.current.showModal()}><LogOut size={18} aria-hidden="true" /><span>나가기</span></MenuButton>
+                <MenuButton ref={leave} aria-label="게임 나가기" aria-haspopup="dialog" disabled={busy} onClick={() => { setLeaving(true); dialog.current.showModal(); }}><LogOut size={18} aria-hidden="true" /><span>나가기</span></MenuButton>
             </Menu>
         </Top>
         <GameHelp settings={game.settings} round={round} detail={helpDetail} onClose={() => setHelp(null)} fallbackFocus={menuHelp} />
-        <Dialog ref={dialog} onClose={() => leave.current?.focus()} aria-labelledby="leave-title"><Stack>
+        <Dialog ref={dialog} onClose={() => { setLeaving(false); leave.current?.focus(); }} aria-labelledby="leave-title"><Stack>
             <h2 id="leave-title">테이블에서 나갈까요?</h2><Muted>{round.phase === "ROUND_RESULT" ? "정산된 결과는 전적에서 볼 수 있어요." : "진행 중인 라운드는 일시 정지돼요. 재접속 유예 시간은 10분이에요."}</Muted>
             <Row><Button autoFocus onClick={() => dialog.current.close()}>계속 플레이</Button><Button $primary disabled={busy} onClick={async () => { if (await command("game/leave")) dialog.current?.close(); }}>나가기</Button></Row>
         </Stack></Dialog>
@@ -165,6 +170,7 @@ export const GamePage = () => {
         </Controls>}
         {abilities && frame.stage !== "result" && <GameAbilities key={round.id} view={abilities} me={me} other={other} selected={selected} item={item}
             targetCards={targetCards} hand={activeHand} round={round} settings={game.settings} disabled={disabled} busy={busy} instant={skipMotion}
+            choiceObscured={Boolean(cue || help || confirmation || leaving)}
             onSelect={handleSelectAbility} onAdjust={(adjustment) => setSelection((previous) => ({ ...previous, adjustment }))}
             onCancel={() => setSelection(null)} onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {isSettled && <Controls><Stack>

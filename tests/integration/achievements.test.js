@@ -211,7 +211,7 @@ it("이전 전적·통계·영수증을 초기화와 실시간 구매 사이에 
     const room = (await request("room", a.cookie)).data;
     const reset = await command("settings/reset/all", a.cookie, room, { password: "test-room" });
     expect(reset.data.historyCount).toBe(0);
-    const bought = await request("shop/purchase", a.cookie, "POST", { productId: "precision", quantity: 1, unitPrice: 10, requestId: randomUUID() });
+    const bought = await request("shop/purchase", a.cookie, "POST", { productId: "precision", quantity: 1, unitPrice: 3, requestId: randomUUID() });
     expect(bought.status).toBe(200);
     const [second, third] = await Promise.all([list(), list()]);
     expect([second, third].some(({ data }) => !data.backfillPending)).toBe(true);
@@ -224,7 +224,7 @@ it("이전 전적·통계·영수증을 초기화와 실시간 구매 사이에 
     expect(item(done, "NO_HIT_HISTORY")).toMatchObject({ value: 0, status: "IN_PROGRESS" });
     expect((await list()).data).toEqual(done.data);
     expect(await repository.achievementHistory(1, 0, 42)).toEqual(original);
-    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ chips: 1200, gold: 20 });
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ chips: 1200, gold: 27 });
     const raw = JSON.parse(await repository.read());
     expect(raw.achievements.backfill.history).toMatchObject({ targetGeneration: 1, targetCount: 42, done: true });
 }, {
@@ -334,3 +334,59 @@ it("레이즈 두 번과 콜 한 번은 양쪽에 추가 베팅 세 번, 공동 
     }
 }, { achievementDefinitions: [fixture({ id: "ACCEPTED", metric: "settled.bet.additionalConfirmed", target: 10 }),
     fixture({ id: "ROUNDS", scope: "COOPERATIVE", metric: "bet.roundsWithAdditional" })] }));
+
+it("버전 2 업적은 기존 달성과 수령·영수증을 보존하며 백필을 되돌리지 않고 랜덤과 스페셜 선택을 합산한다", () => withApi(async (context) => {
+    const { a, b, dealt } = await dealFor(context);
+    const { request, command, repository } = context;
+    const nine = "PERSONAL_ABILITY_INITIAL_10";
+    const team = "COOPERATIVE_ABILITY_INITIAL_10";
+    const joined = "PERSONAL_SETTLED_ABILITY_CHOICE_10";
+    const receipt = { kind: "achievement", achievementId: team, version: 1, chips: 30, balance: 1130, time: 500, requestId: randomUUID() };
+    const before = await repository.read();
+    const state = JSON.parse(before);
+    const ledger = state.achievements;
+    const oldComplete = { version: 1, value: 10, target: 10, percent: 100, ready: true, confirmedAt: 420, completedAt: 420 };
+    ledger.personal.PLAYER_ONE[nine] = oldComplete;
+    ledger.cooperative.progress[team] = { ...oldComplete, contributions: { PLAYER_ONE: 10, PLAYER_TWO: 10 } };
+    ledger.claims = { PLAYER_ONE: { [team]: { chips: 30, time: 500, requestId: receipt.requestId } } };
+    state.players.PLAYER_ONE.chips += 30;
+    ledger.v2.prior.players.PLAYER_ONE["settled.ability.choice"] = 7;
+    ledger.live.players.PLAYER_ONE["settled.special.specialChoice"] = 2;
+    for (const id of ["undo", "redraw", "reverse", "swap", "copy", "erase", "goldenBlessing", "forcedDraw", "donate"]) {
+        ledger.live.players.PLAYER_TWO[`settled.ability.${id}`] = 1;
+    }
+    const asOf = { backfill: structuredClone(ledger.backfill), receipts: structuredClone(ledger.v2.receipts) };
+    expect(await repository.commit(before, JSON.stringify(state), [], null, { transaction: { id: "PLAYER_ONE", receipt } })).toBe(true);
+    repository.achievementHistory = async () => { throw new Error("completed history was reopened"); };
+    const list = () => request("achievements", a.cookie);
+    const claim = (cookie, id, requestId = randomUUID()) => request("achievements/claim", cookie, "POST", order(id, requestId));
+    const initial = await list();
+    const other = await request("achievements", b.cookie);
+    expect(initial.data.backfillPending).toBe(false);
+    expect(item(initial, nine)).toMatchObject({ status: "COMPLETED", target: 9, completedAt: 420 });
+    expect(item(other, nine)).toMatchObject({ status: "COMPLETED", target: 9, value: 9 });
+    expect(item(initial, team)).toMatchObject({ status: "CLAIMED", target: 9, completedAt: 420, claimedAt: 500 });
+    expect(item(other, team)).toMatchObject({ status: "COMPLETED", completedAt: 420, partnerClaimed: true });
+    expect(item(initial, joined)).toMatchObject({ category: "SPECIAL_ABILITY", target: 10, value: 9, status: "IN_PROGRESS" });
+    expect((await claim(a.cookie, team)).error.code).toBe("ACHIEVEMENT_CLAIMED");
+    expect((await claim(a.cookie, team, receipt.requestId)).data.receipt).toEqual(receipt);
+    expect((await claim(b.cookie, team)).data.receipt).toMatchObject({ version: 2, chips: 30 });
+
+    const gameId = dealt.game.id;
+    const pending = (await command("game/ability/use", a.cookie, dealt, { gameId, specialId: "specialChoice" })).data;
+    expect(item(await list(), joined).value).toBe(9);
+    const cardId = pending.game.abilities.choice.options[0].id;
+    const chosen = (await command("game/ability/choose", a.cookie, pending, { gameId, cardId })).data;
+    expect(item(await list(), joined).value).toBe(9);
+    const stood = (await command("game/action", a.cookie, chosen, { action: "stand" })).data;
+    expect((await command("game/action", b.cookie, stood, { action: "stand" })).status).toBe(200);
+    expect(item(await list(), joined)).toMatchObject({ value: 10, status: "COMPLETED" });
+    expect((await claim(a.cookie, joined)).data.receipt).toMatchObject({ version: 2, chips: 10 });
+    expect((await claim(a.cookie, joined)).error.code).toBe("ACHIEVEMENT_CLAIMED");
+    const kept = JSON.parse(await repository.read()).achievements;
+    expect(kept.personal.PLAYER_ONE[nine]).toEqual(oldComplete);
+    expect(kept.v2.prior.players.PLAYER_ONE["settled.ability.choice"]).toBe(7);
+    expect(kept.live.players.PLAYER_ONE["settled.special.specialChoice"]).toBe(3);
+    expect(kept.backfill).toEqual(asOf.backfill);
+    expect(kept.v2.receipts).toEqual(asOf.receipts);
+}, { deckFactory: chips(["K", "7", "8", "9", "2", "-3", "6"]), repository: memoryRepository({}, { PLAYER_ONE: { specialAbilities: { specialChoice: 1 } } }) }));

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { CircleOff, Coins, Hash, Layers3, Sparkles } from "lucide-react";
 
 import { GOLDEN_POINTS, LUCKY_RANGE, NEGATIVE_MULTIPLIER } from "../../../shared/strategy.js";
 import { BET_STEP, DEFAULTS, EVENTS, EVENT_PROBABILITIES, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT } from "@/constants/app";
@@ -6,7 +7,10 @@ import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/g
 
 export const BettingRules = () => <>
     <p>베팅은 두 사람의 공통 금액을 정하는 협의입니다. 방의 최소·최대 베팅과 두 사람의 지갑 범위에서 {BET_STEP}칩 단위로 정합니다.</p>
-    <GuideContents entries={[["initial-bet", "초기 베팅"], ["add-wager", "추가 베팅"], ["fold", "기권과 미수락 차액"]]} />
+    <GuideContents groups={[
+        { title: "베팅의 흐름", features: true, entries: [["initial-bet", "초기 베팅"], ["add-wager", "추가 베팅"]] },
+        { title: "기권과 정산", entries: [["fold", "기권과 미수락 차액"]] }
+    ]} />
     <Section id="initial-bet" title="초기 베팅으로 카드 받기">
         <p>선공이 <b>베팅 제안</b>을 누릅니다. 상대는 <b>수락</b>하거나 <b>금액 올리기</b>로 최소 {BET_STEP}칩 높은 금액을 다시 제안할 수 있습니다. 새 제안이 오면 그 상대에게 응답 차례가 넘어갑니다. 양쪽 모두 <b>취소</b>로 협의를 지울 수 있으며 선공부터 다시 제안합니다.</p>
         <GuideExample title="첫 베팅을 50칩에서 70칩으로" situation="A와 B가 각각 500칩을 보유했고 A가 선공입니다."
@@ -16,7 +20,7 @@ export const BettingRules = () => <>
     <Section id="add-wager" title="추가 베팅에서 콜과 레이즈">
         <p>내 카드 차례에 <b>Bet · 추가 베팅</b>을 누르고 새 누적 금액을 제안하세요. 이미 걸어 둔 금액과의 차이만 내 지갑에서 즉시 빠집니다. 원래 카드 차례를 기억한 채 상대에게 베팅 응답 차례를 줍니다. 협의 중에는 히트·스탠드·능력이 잠깁니다.</p>
         <p><b>Call · 콜</b>은 표시된 차액을 내서 양쪽 누적 금액을 일치시킵니다. <b>Raise · 레이즈</b>는 상대의 제안액까지 수락하면서 더 높은 누적 금액을 제안합니다. 두 사람이 이미 각각 낸 금액 중 작은 쪽이 공통 확정액입니다. 초과분은 새 제안자의 미수락 차액으로 남습니다.</p>
-        <GuideExample title="100칩에서 150칩, 다시 200칩" situation="양쪽이 100칩을 확정했고 A의 카드 차례입니다."
+        <GuideExample title="100칩에서 150칩, 다시 200칩" situation="양쪽이 100칩을 확정했고 A의 카드 차례입니다." changes={[["각자 확정 베팅", "100칩", "200칩"]]}
             action="A가 150칩을 제안합니다. B는 200칩으로 레이즈합니다. A가 콜합니다."
             result="A가 50칩을 내면 확정액은 각 100칩, 미수락은 A의 50칩입니다. B가 100칩을 더 내면 각 150칩이 확정되고 B의 50칩이 미수락으로 남습니다. A가 50칩을 콜하면 각 200칩이 확정되며 A의 카드 차례로 돌아갑니다." />
         <p>한도 안에서 같은 라운드에 더 제안할 수 있습니다. 이미 스탠드한 사람도 상대의 제안에는 응답할 수 있습니다.</p>
@@ -38,6 +42,7 @@ export const Payout = () => <>
     ]} />
     <Section id="chip-example" title="지급액과 순손익 비교">
         <GuideExample title="미수락 50칩이 남은 폴드" situation="베팅 전 둘 다 500칩입니다. 초기 100칩 후 A의 150칩 제안에 B가 200칩으로 레이즈했습니다."
+            changes={[["A의 지갑", "500칩", "350칩"], ["B의 지갑", "500칩", "650칩"]]}
             action="A가 콜 대신 폴드합니다." result="각 150칩으로 정산합니다. B가 양쪽 확정분 300칩과 자신의 미수락 50칩을 받습니다." />
         <GuideTable caption="폴드 정산 전후" headers={["항목", "A · 폴드", "B · 승리"]} rows={[
             ["베팅 전", "500칩", "500칩"], ["실제 차감", "150칩", "200칩"], ["공통 확정 베팅", "150칩", "150칩"],
@@ -63,7 +68,7 @@ const eventDetails = {
         note: "위 5 중 하나가 복제본이면 보너스는 100칩입니다. 블랙잭이나 퍼펙트 핸드로 이겨도 해당 카드가 있다면 특별 배당에 보너스를 더합니다. 폴드로 이기거나 무승부라면 보너스는 0칩입니다."
     },
     limitedChoice: {
-        text: `최초 카드까지 포함해 동시에 보유할 수 있는 카드 수가 핸드당 ${HAND_LIMIT}장으로 제한됩니다. 히트와 복제는 내 자리를, 강제 드로우와 기부는 상대 자리를, 선택은 양쪽 자리를 확인합니다. 강탈은 예약 때와 정산 때 내 자리를 확인합니다. 교환과 재추첨은 장수가 유지됩니다.`,
+        text: `최초 카드까지 포함해 동시에 보유할 수 있는 카드 수가 핸드당 ${HAND_LIMIT}장으로 제한됩니다. 히트·복제·스페셜 선택은 내 자리를, 강제 드로우와 기부는 상대 자리를 확인합니다. 스페셜 선택의 후보는 세 장이어도 최종 획득은 한 장입니다. 강탈은 예약 때와 정산 때 내 자리를 확인합니다. 교환과 재추첨은 장수가 유지됩니다.`,
         example: ["다섯 장을 채운 이후", "내 핸드가 다섯 장이고 공개 카드가 있습니다.", "카드 수를 유지하는 재추첨을 쓰거나, 되돌리기로 공개 카드 한 장을 제거합니다.", "재추첨 후에는 다섯 장이 유지됩니다. 되돌리기로 네 장이 되면 덱이 남아 있는 동안 다시 히트할 수 있습니다. 다섯 장에 도달해도 카드 차례는 이어집니다."]
     },
     abilityLock: {
@@ -72,10 +77,20 @@ const eventDetails = {
     }
 };
 
+const eventIcons = { negativeDay: Sparkles, goldenCard: Coins, luckyNumber: Hash, limitedChoice: Layers3, abilityLock: CircleOff };
 export const Events = () => <>
-    <p>목표가 정해질 때 방의 확률로 라운드 이벤트 발생 여부를 뽑습니다. 발생하면 가능한 후보 중 하나를 같은 확률로 고릅니다. 이벤트는 해당 라운드 동안 양쪽에 적용됩니다.</p>
-    <p>선택 가능한 확률은 {Object.keys(EVENT_PROBABILITIES).join("·")}%이며 기본은 {DEFAULTS.eventChance}%입니다. 이벤트는 초기 베팅 전에 표시됩니다.</p>
-    <GuideContents entries={Object.entries(EVENTS).map(([id, { name }]) => [id, name])} />
+    <p>랜덤 이벤트는 한 라운드 동안 두 사람에게 같은 규칙을 적용합니다. 베팅 전에 현재 이벤트를 확인할 수 있습니다.</p>
+    <GuideContents label="랜덤 이벤트 목차" groups={[
+        { title: "시스템 이해", entries: [["event-rules", "발생 조건과 적용 범위"]] },
+        { title: `이벤트 종류 · ${Object.keys(EVENTS).length}종`, features: true, entries: Object.entries(EVENTS).map(([id, { name }]) => {
+            const Icon = eventIcons[id];
+            return [id, name, <Icon size={16} aria-hidden="true" />];
+        }) }
+    ]} />
+    <Section id="event-rules" title="발생 조건과 적용 범위">
+        <p>목표가 정해질 때 방의 설정으로 이벤트 발생 여부를 뽑습니다. 발생하면 가능한 후보 중 하나를 같은 확률로 고릅니다.</p>
+        <p>선택 가능한 확률은 {Object.keys(EVENT_PROBABILITIES).join("·")}%이며 기본은 {DEFAULTS.eventChance}%입니다.</p>
+    </Section>
     {Object.entries(EVENTS).map(([id, { name, english }]) => {
         const { text, example: [title, situation, action, result], note } = eventDetails[id];
         return <Section key={id} id={id} title={`${name} (${english})`}>

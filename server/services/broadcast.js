@@ -42,7 +42,7 @@ const fieldsByType = {
     INITIAL_BET_CANCELLED: [], WAGER_OFFERED: ["amount", "total", "responderId"], WAGER_RAISED: ["amount", "total", "responderId"],
     WAGER_CALLED: ["amount", "total"], WAGER_REFUNDED: ["amount"], CARD_DEALT: [], CARD_DRAWN: [],
     HAND_STOOD: [], TURN_CHANGED: [], ROUND_FOLDED: [], CARD_REVEALED: [], NEXT_AGREED: [],
-    ABILITY_USED: [], CHOICE_SELECTED: [], HAND_SPLIT: [], HAND_DOUBLED: []
+    ABILITY_USED: ["choiceCount"], CHOICE_SELECTED: [], HAND_SPLIT: [], HAND_DOUBLED: []
 };
 const legacyPrivate = (round) => !(round.rulesVersion >= SINGLE_HAND_RULES_VERSION);
 const cursorPattern = /^([\da-f-]{36})\.(\d{1,15})$/i;
@@ -68,7 +68,7 @@ export const createBroadcast = (repository, names, secret) => {
         const view = { type, ...(IDS.includes(playerId) && { playerId }) };
         for (const key of fieldsByType[type]) if (event[key] !== undefined) view[key] = event[key];
         if (type === "ROUND_STARTED") Object.assign(view, { target: round.targetScore, rule: eventRule(round.event) });
-        if (event.card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED"].includes(type)) {
+        if (event.card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED", "CHOICE_SELECTED"].includes(type)) {
             view.card = rawCardView(event.card, round, playerId, type === "CARD_REVEALED");
         }
         if (type === "ABILITY_USED" || type === "CHOICE_SELECTED") {
@@ -106,6 +106,7 @@ export const createBroadcast = (repository, names, secret) => {
         const safe = legacyPrivate(round) && !settled;
         return { id: round.id, number: round.number, phase: round.phase, target, rule: eventRule(round.event), offer,
             turn: safe ? null : round.turn?.id ?? null, starter: round.starterId, choosing: round.choice?.playerId ?? null,
+            ...(round.choice?.ability && { choosingAbility: round.choice.ability }),
             foldedBy: settled ? round.foldedBy : null, rulesVersion: round.rulesVersion,
             next: byPlayer((id) => Boolean(round.agreed?.[id])),
             pending: settled ? [] : (round.safeEffects ?? []).flatMap(({ type, playerId, targetId, cardId }) =>
