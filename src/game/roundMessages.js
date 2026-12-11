@@ -1,4 +1,5 @@
 import { ABILITY_CATALOG, ABILITY_LABELS } from "../../shared/abilities.js";
+import { cardLabel } from "../../shared/scoring.js";
 import { formatChips } from "@/constants/app";
 
 const ending = (reason, targetScore) => {
@@ -6,17 +7,23 @@ const ending = (reason, targetScore) => {
     return null;
 };
 
-export const safeEffectText = ({ type, status, card }) => {
-    const target = card ? ` ${card.rank}${card.suit}` : "";
-    const result = status === "applied" ? "발동" : status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략";
+export const safeEffectText = ({ type, status, card, blocked }) => {
+    const target = card ? ` ${cardLabel(card)}` : "";
+    const result = status === "applied" ? "발동" : blocked ? "보호막 차단 · 능력 반환" : status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략";
     return `${ABILITY_CATALOG[type].name}${target} · ${result}`;
 };
 
-const abilityMessage = ({ ability, pending, choiceCount }, name) => {
+const abilityMessage = ({ ability, pending, choiceCount, blocked }, name) => {
     const entry = ABILITY_CATALOG[ability];
     if (choiceCount) return `${name}님이 스페셜 능력 ‘${entry.name}’으로 카드 세 장 중 한 장을 고르고 있어요.`;
+    if (blocked) return `${name}님의 ${entry.name} 효과가 보호막에 막혔어요.`;
+    if (ability === "reorder") return `${name}님이 덱의 다음 세 장을 재배치하고 있어요.`;
+    if (ability === "failSafe" || ability === "goldenGrace") return `${name}님이 ${entry.name} 효과를 예약했어요.`;
     return `${name}님이 ${ABILITY_LABELS[entry.category]} ‘${entry.name}’${pending ? "의 대상을 지정했어요." : " 사용을 확정했어요."}`;
 };
+const guardedMessage = (event, mine, name) => mine && event.card
+    ? `안전장치로 ${cardLabel(event.card)} 카드를 버렸어요. 카드를 받았다면 ${event.attempted}점이에요.`
+    : `${name}님이 안전장치 효과를 사용했어요.`;
 const chosenMessage = (event, name) => event.card ? `${name}님이 ${event.card.rank}${event.card.suit} 카드를 선택했어요.`
     : `${name}님이 후보 중 한 장을 골랐어요.`;
 
@@ -26,6 +33,11 @@ export const actionFeedback = (event, me, other, targetScore) => {
     const name = other.name;
     switch (event.type) {
         case "CARD_DRAWN": return mine ? "카드를 한 장 더 받았어요." : `${name}님이 카드를 한 장 더 받았어요.`;
+        case "TURN_PASSED": return mine ? "상대방에게 턴을 넘겼어요." : `${name}님이 턴을 넘겼어요.`;
+        case "HAND_REOPENED": return mine ? "내 카드가 바뀌어 스탠드가 해제됐어요. 다음 차례에 다시 행동할 수 있어요."
+            : `${name}님의 카드가 바뀌어 스탠드가 해제됐어요.`;
+        case "DECK_REORDERED": return `${mine ? me.name : name}님이 다음 카드 세 장의 순서를 확정했어요.`;
+        case "HIT_GUARDED": return guardedMessage(event, mine, mine ? me.name : name);
         case "HAND_STOOD": return mine ? ending(event.reason, targetScore) ?? "현재 점수로 승부해요." : `${name}님이 스탠드를 선택했어요.`;
         case "ABILITY_USED": return abilityMessage(event, mine ? me.name : name);
         case "CHOICE_SELECTED": return chosenMessage(event, mine ? me.name : name);
@@ -50,12 +62,18 @@ export const roundLog = (events, me, other, targetScore, multipleHands) => event
         WAGER_CALLED: () => `${name}님이 ${formatChips(amount)}칩을 콜했어요. 양쪽 공통 베팅은 각각 ${formatChips(event.total)}칩이에요.`,
         WAGER_REFUNDED: () => `${name}님에게 미수락 베팅 ${formatChips(amount)}칩을 돌려줬어요.`,
         CARD_DRAWN: () => `${name}님이 카드를 한 장 받았어요${hand}.`,
+        TURN_PASSED: () => `${name}님이 턴을 넘겼어요. 연속 ${event.passStreak}회`,
+        TURN_CHANGED: () => `${name}님의 카드 조작 차례예요.`,
+        HAND_REOPENED: () => actionFeedback(event, me, other, targetScore),
+        DECK_REORDERED: () => actionFeedback(event, me, other, targetScore),
+        HIT_GUARDED: () => guardedMessage(event, mine, name),
+        FAIL_SAFE_RESOLVED: () => `${name}님의 안전장치 확인을 마쳤어요.`,
         HAND_STOOD: () => `${name}님이 스탠드를 선택했어요${hand}.`,
         HAND_DOUBLED: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 더블 다운했어요${hand}.`,
         HAND_SPLIT: () => `${name}님이 ${formatChips(amount)}칩을 더 걸어 두 핸드로 스플릿했어요.`,
         HAND_FINISHED: () => ownEnding ?? `${name}님이 핸드의 행동을 마쳤어요${hand}.`,
         ABILITY_USED: () => abilityMessage(event, name) +
-            (event.removedCard ? ` ${event.removedCard.rank}${event.removedCard.suit} 카드가 제거됐어요.` : ""),
+            (event.removedCard ? ` ${cardLabel(event.removedCard)} 카드가 제거됐어요.` : ""),
         CHOICE_SELECTED: () => chosenMessage(event, name),
         ROUND_FOLDED: () => `${name}님이 이번 라운드를 폴드했어요.`,
         CARD_REVEALED: () => !mine && `${name}님의 비공개 카드 한 장을 공개했어요${hand}.`,
@@ -72,6 +90,7 @@ export const turnStatusFor = (frame, game, id, status) => {
     const { stage, offer, turn, hold } = frame;
     if (stage === "dealing") return { label: "카드를 나누는 중" };
     if (stage === "reveal" || (stage === "result" && hold)) return { label: "라운드 결과 정산 중" };
+    if (game.abilities?.choice?.ability === "reorder") return { label: game.abilities.choice.playerId === id ? "덱 순서를 확정할 차례" : "상대방의 덱 재배치 대기 중" };
     if (game.abilities?.choice) return { label: game.abilities.choice.playerId === id ? "후보 카드 선택 차례" : "상대방의 카드 선택 대기 중" };
     if (offer && (stage === "betting" || stage === "wager")) {
         const mine = offer.responderId === id;
@@ -97,7 +116,8 @@ export const guidanceFor = (frame, game, me, other, status, needsChips) => {
         return "이번 라운드의 첫 베팅 금액을 정해 주세요.";
     }
     if (frame.stage === "dealing") return "두 플레이어에게 카드를 한 장씩 나눠 주고 있어요.";
-    if (game.abilities?.choice) return game.abilities.choice.playerId === me.id ? "후보 두 장 중 가져갈 공개 카드를 골라 주세요." : "상대가 후보 중 한 장을 고르고 있어요.";
+    if (game.abilities?.choice?.ability === "reorder") return "카드 세 장의 순서가 확정되면 기존 카드 차례를 이어갑니다.";
+    if (game.abilities?.choice) return game.abilities.choice.playerId === me.id ? "후보 중 가져갈 공개 카드 한 장을 골라 주세요." : "상대가 후보 중 한 장을 고르고 있어요.";
     if (frame.stage === "wager") return "카드 조작을 잠시 멈추고 공통 베팅을 협의합니다.";
     if (frame.stage === "reveal") return frame.foldedBy
         ? `${frame.foldedBy === me.id ? me.name : other.name}님이 폴드했어요. 비공개 카드를 공개합니다.`

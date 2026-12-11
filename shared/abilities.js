@@ -4,6 +4,8 @@ export const ABILITY_LABELS = { [NORMAL_ABILITY]: "랜덤 능력", [SPECIAL_ABIL
 export const ABILITY_RARITIES = { common: "일반", rare: "희귀", epic: "영웅", legendary: "전설" };
 export const ABILITY_REWORK_VERSION = 7;
 export const SPECIAL_CHOICE_RULES_VERSION = 8;
+export const TURN_RULES_VERSION = 9;
+export const PASS_LIMIT = 2;
 export const LEGACY_CHOICE = "choice";
 export const SPECIAL_CHOICE = "specialChoice";
 export const SPECIAL_CHOICE_CANDIDATES = 3;
@@ -38,6 +40,9 @@ export const NORMAL_ABILITIES = {
     forcedDraw: definition("forcedDraw", NORMAL_ABILITY, "강제 드로우", "Forced Draw", "덱의 다음 공개 카드를 상대에게 지급",
         "덱의 카드 한 장을 상대에게 공개로 지급합니다. 카드에 따라 상대에게 이득이 될 수 있고 이미 스탠드한 상대에게도 적용됩니다.",
         "덱에 카드가 있고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#7dd5e9", "none", "common", null, { random: true }),
+    reroll: definition("reroll", NORMAL_ABILITY, "리롤", "Reroll", "내 공개 카드 전체 교체",
+        "내 공개 카드 전부를 같은 수의 새 덱 카드로 교체합니다. 처음 받은 비공개 카드와 핸드 보정은 유지합니다.",
+        "공개 카드가 한 장 이상 있고 덱에 같은 수의 카드가 남아 있어야 합니다.", "#6bd4cf", "none", "common", null, { random: true, minRules: TURN_RULES_VERSION }),
     donate: definition("donate", NORMAL_ABILITY, "기부", "Donate", "내 공개 카드 한 장을 무작위로 전달",
         "내 실제 공개 카드 중 무작위 한 장을 상대에게 넘깁니다. 양쪽 점수와 스탠드한 상대의 버스트를 다시 계산합니다.",
         "내 핸드에 두 장 이상 남고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#edb78b", "random", "common", null)
@@ -60,8 +65,24 @@ export const SPECIAL_ABILITIES = {
         "복제 카드는 제외합니다. 양쪽 카드 수 제한을 지키고, 내 핸드가 약해지거나 상대가 강해지는 경우에는 발동하지 않습니다.", "#f6ad8d", "opponent", "legendary", 3, { safe: true }),
     [SPECIAL_CHOICE]: definition(SPECIAL_CHOICE, SPECIAL_ABILITY, "선택", "Choice", `덱의 ${SPECIAL_CHOICE_CANDIDATES}장 중 한 장 획득`,
         "나만 보는 세 장의 예상 점수를 비교해 한 장을 공개로 가져옵니다. 남은 두 장은 폐기하고 후보를 확인할 때 능력이 소모됩니다.",
-        "덱에 실제 카드 세 장이 필요하며 내 핸드에 한 장을 추가할 수 있어야 합니다.", "#c0a4ff", "candidates", "epic", 2)
+        "덱에 실제 카드 세 장이 필요하며 내 핸드에 한 장을 추가할 수 있어야 합니다.", "#c0a4ff", "candidates", "epic", 2),
+    shield: definition("shield", SPECIAL_ABILITY, "보호막", "Shield", "내 공개 카드 한 장 보호",
+        "라운드가 끝날 때까지 고른 공개 카드에 대한 상대의 제거·교환·무효화·강탈을 막습니다.",
+        "내 공개 카드 한 장을 고릅니다. 카드가 내 핸드를 떠나면 보호가 끝납니다.", "#a2d2ff", "own", "rare", 1, { minRules: TURN_RULES_VERSION }),
+    reorder: definition("reorder", SPECIAL_ABILITY, "재배치", "Reorder", "덱의 다음 세 장 순서 변경",
+        "본인만 덱의 다음 세 장을 확인해 등장 순서를 정합니다. 세 장 모두 공용 덱에 남습니다.",
+        "덱에 세 장이 필요합니다. 후보 확인 때 소모하며 원래 순서로도 확정할 수 있습니다.", "#bab5ff", "candidates", "epic", 2, { minRules: TURN_RULES_VERSION }),
+    goldenGrace: definition("goldenGrace", SPECIAL_ABILITY, "황금의 가호", "Golden Grace", "내 승리 골드 보상 3배",
+        "이번 라운드에서 내가 이기면 골드를 세 배로 받습니다. 황금의 축복과 함께라면 여섯 배입니다.",
+        "일반 승리와 폴드 승리에 적용하며 칩 배당과 카드 점수는 유지합니다.", "#ffcd65", "none", "epic", 2, { minRules: TURN_RULES_VERSION }),
+    fusion: definition("fusion", SPECIAL_ABILITY, "융합", "Fusion", "공개 카드 두 장의 점수 평균",
+        "내 공개 카드 두 장을 없애고 실제 기여도의 평균을 정수로 절삭한 융합 카드 한 장을 만듭니다.",
+        "서로 다른 내 공개 카드 두 장을 고릅니다. 에이스의 현재 기여도와 이벤트를 적용합니다.", "#d3a1fa", "pair", "epic", 2, { minRules: TURN_RULES_VERSION }),
+    failSafe: definition("failSafe", SPECIAL_ABILITY, "안전장치", "Fail Safe", "다음 히트의 목표 초과 카드 폐기",
+        "다음 일반 히트 한 번에 적용합니다. 새 카드를 포함한 점수가 목표를 넘으면 그 카드를 버립니다.",
+        "턴을 넘겨도 예약은 유지합니다. 새 카드가 남든 폐기되든 한 번의 히트에서 종료합니다.", "#8fe1b7", "none", "epic", 2, { minRules: TURN_RULES_VERSION })
 };
+export const waitsForCards = (type) => isChoiceAbility(type) || type === "reorder";
 export const ABILITY_CATALOG = {
     ...NORMAL_ABILITIES, ...SPECIAL_ABILITIES,
     [LEGACY_CHOICE]: definition(LEGACY_CHOICE, NORMAL_ABILITY, "선택", "Choice", "덱의 두 장 중 한 장 선택",
@@ -79,5 +100,5 @@ const legacyDetails = {
     copy: { selection: "own", short: "직접 고른 내 공개 카드 복제", help: "내 핸드의 실제 공개 카드 한 장을 선택해 복제합니다." },
     nullify: { safe: false, short: "상대 공개 카드 한 장을 0점으로 고정", help: "선택한 상대 공개 카드의 점수를 즉시 0으로 바꿉니다." }
 };
-export const abilityDefinition = (type, rulesVersion = SPECIAL_CHOICE_RULES_VERSION) => rulesVersion < ABILITY_REWORK_VERSION && Object.hasOwn(legacyDetails, type)
+export const abilityDefinition = (type, rulesVersion = TURN_RULES_VERSION) => rulesVersion < ABILITY_REWORK_VERSION && Object.hasOwn(legacyDetails, type)
     ? { ...ABILITY_CATALOG[type], ...legacyDetails[type] } : ABILITY_CATALOG[type];

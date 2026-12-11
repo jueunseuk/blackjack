@@ -9,7 +9,7 @@ export const eventsFor = (round) => round.events ?? [];
 export const snapshotPresentation = (room) => {
     const { round } = room.game;
     return {
-        id: round.id, sequence: eventsFor(round).at(-1)?.sequence ?? 0, stage: stageFromPhase[round.phase],
+        id: round.id, rulesVersion: round.rulesVersion, sequence: eventsFor(round).at(-1)?.sequence ?? 0, stage: stageFromPhase[round.phase],
         hands: round.hands, bets: round.bets, agreed: round.agreed, turn: round.turn, offer: round.offer,
         initialBet: round.initialBet, individualBets: round.individualBets, foldedBy: round.foldedBy,
         balances: balancesFor(room), gold: goldFor(room), hold: null, move: null, showPayout: round.phase === "ROUND_RESULT"
@@ -59,7 +59,8 @@ const applyAbility = (frame, event, now) => {
     const next = event.changes.reduce((current, { playerId, handIndex, cards, ...fields }) => updateHand(current, playerId, handIndex, (hand) => {
         for (const card of cards) {
             const before = hand.cards.find(({ id }) => id === card.id);
-            if (!before || before.points !== card.points || before.reversed !== card.reversed || before.nullified !== card.nullified) changedIds.push(card.id);
+            if (!before || before.points !== card.points || before.reversed !== card.reversed || before.nullified !== card.nullified ||
+                before.shielded !== card.shielded) changedIds.push(card.id);
         }
         return { ...hand, ...fields, cards };
     }), frame);
@@ -87,6 +88,10 @@ export const startFrame = (previous, event, room, now) => {
         case "WAGER_REFUNDED":
             return applyWager(frame, event);
         case "ABILITY_USED":
+            if (event.fusionSources || event.replacedIds) {
+                const next = waitFor(frame, event, motion.card, now, event.fusionSources ? "fusion-removing" : "reroll-removing");
+                return { ...next, move: { ...next.move, leavingIds: event.fusionSources ?? event.replacedIds } };
+            }
             if (event.removedCard) return event.targetIds ? targetFrame(frame, event, now, "erase-candidates", motion.ui)
                 : targetFrame(frame, event, now, "erase-removing", motion.card);
             if (event.targetIds?.length && event.selectedIds?.length) return targetFrame(frame, event, now, "random-candidates", motion.ui);
@@ -100,6 +105,8 @@ export const startFrame = (previous, event, room, now) => {
         }
         case "HAND_STOOD":
             return waitFor(finishHand(frame, event), event, motion.ui, now);
+        case "HAND_REOPENED":
+            return updateHand(frame, id, index, (hand) => ({ ...hand, done: false, bust: false, reason: undefined }));
         case "TURN_CHANGED":
             return { ...frame, stage: "player", turn: { id, ...(index > 0 && { index }) } };
         case "ROUND_FOLDED":
@@ -126,7 +133,7 @@ export const finishFrame = (frame, room, now) => {
         case "ABILITY_USED":
             if (frame.move.kind === "erase-candidates") return targetFrame(next, event, now, "erase-removing", motion.card);
             if (frame.move.kind === "random-candidates") return targetFrame(next, event, now, "random-selected", motion.ui);
-            return ["erase-removing", "random-selected"].includes(frame.move.kind) ? applyAbility(next, event, now) : next;
+            return ["erase-removing", "random-selected", "fusion-removing", "reroll-removing"].includes(frame.move.kind) ? applyAbility(next, event, now) : next;
         case "CARD_REVEALED": {
             if (frame.move.kind === "reveal-intro") return revealCard(next, event, room, now);
             if (frame.move.kind !== "flip-away") return next;

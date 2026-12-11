@@ -10,10 +10,11 @@ import { memoryRepository } from "../fixtures/memory.js";
 const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8", "3"],
     { randomRound = (max) => max === 21 ? 6 : max - 1, randomAbility, randomEffect, initialGold } = {}) => {
     let time = 1000;
+    let starter = 0;
     const deckFactory = ranks ? () => ranks.map((rank) => ({ id: `private-${rank}`, rank, suit: "♠" })).reverse() : undefined;
     const repository = memoryRepository(initialGold);
     const room = createRoom({
-        repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => 0, randomRound, randomAbility, randomEffect,
+        repository, names: {}, initialChips, clock: () => time, deckFactory, randomStarter: () => starter++ % 2, randomRound, randomAbility, randomEffect,
         authorizeReset: (_, password) => { expect(password).toBe("test-room"); }
     });
     const [a, b] = IDS.map((id) => ({ id, sid: randomUUID() }));
@@ -33,7 +34,10 @@ const setup = (initialChips = 1000, ranks = ["8", "10", "8", "9", "3", "K", "8",
         await command(responder, "accept", offer);
         return room.read(a);
     };
-    const finish = async (snapshot) => command(b, "action", await command(a, "action", snapshot, { action: "stand" }), { action: "stand" });
+    const finish = async (snapshot) => {
+        const [starter, second] = snapshot.game.round.turn.id === a.id ? [a, b] : [b, a];
+        return command(second, "action", await command(starter, "action", snapshot, { action: "stand" }), { action: "stand" });
+    };
     const restoreLegacy = async (changes) => {
         const before = await repository.read();
         const state = JSON.parse(before);
@@ -499,7 +503,7 @@ it("초기 베팅, 세션별 최초 카드와 행동, 정산 재시도 및 전�
     expect((await room.history(a, 0)).rows).toHaveLength(2);
     const shop = createShop({ repository, names: {}, clock: () => 1000 });
     await shop.rescue(a, { requestId: randomUUID() });
-    expect((await room.read(a)).players[0]).toMatchObject({ chips: 100, losses: 1, profit: -100, refills: 0, refillChips: 0 });
+    expect((await room.read(a)).players[0]).toMatchObject({ chips: 10, losses: 1, profit: -100, refills: 0, refillChips: 0 });
 });
 
 it("스플릿과 더블 다운을 한 저장 라운드를 복원해 최초 카드 비공개와 각 지급을 보존한다", async () => {
@@ -635,7 +639,7 @@ it.each([true, false])("스키마 3의 활성 게임에서 마이너스 사용=%
     const resumed = await room.read(a);
     expect(resumed.game).toMatchObject({
         id: offered.game.id, settings: { targetScore: 21, negativeCards, negativeCardCounts: DEFAULTS.negativeCardCounts },
-        round: { ...offered.game.round, rulesVersion: 3 }
+        round: { id: offered.game.round.id, phase: "WAGER_TURN", rulesVersion: 3, turn: offered.game.round.turn, offer: offered.game.round.offer }
     });
     expect(resumed.players.map(({ chips }) => chips)).toEqual([850, 900]);
     expect(JSON.parse(await repository.read())).toMatchObject({ schema: 7, game: { round: { deck: old.game.round.deck } } });
@@ -913,9 +917,10 @@ it("소거의 단일 후보 선택은 CAS 재시도와 성공한 요청 재전�
     expect(draws).toBe(1);
     expect(restored.game.abilities.items).toHaveLength(2);
     expect(restored.game.round.hands[a.id][0].cards.slice(2)).toEqual([kept]);
-    expect(restored.game.round.events.filter(({ ability }) => ability === "erase")).toEqual([
+    expect(restored.game.round.events.filter(({ type, ability }) => type === "ABILITY_USED" && ability === "erase")).toEqual([
         expect.objectContaining({ removedCard: removed })
     ]);
+    expect(restored.game.round.events).toContainEqual(expect.objectContaining({ type: "HAND_REOPENED", playerId: a.id }));
 });
 
 it.each(["hit", "stand", "bet", "fold"])("능력과 %s 요청이 경합해도 한 번의 CAS만 반영한다", async (action) => {

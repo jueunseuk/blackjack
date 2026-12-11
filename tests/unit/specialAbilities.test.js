@@ -385,10 +385,10 @@ it("강제 드로우는 상대에게 새 카드를 공개하고 덱이 빈 요�
     const active = fixture(["K", "8", "Q", "8", "4"], { b: ["forcedDraw"], rulesVersion: RULES_VERSION });
     active.action(one, "stand");
     expect(active.normal(two, "forcedDraw")).toBeNull();
-    const [hit] = publicEvents(active.round, two).at(-1).changes;
+    const [hit] = publicEvents(active.round, two).findLast(({ type }) => type === "ABILITY_USED").changes;
     expect(hit.cards.at(-1).rank).toBe("4");
     expect(hit).not.toHaveProperty("score");
-    expect(active.round.hands[one][0]).toMatchObject({ bust: true, done: true });
+    expect(active.round.hands[one][0]).toMatchObject({ bust: false, done: false });
     expect(active.round.turn.id).toBe(two);
     const empty = fixture(["K", "8", "Q", "8"], { a: ["forcedDraw"], rulesVersion: RULES_VERSION });
     expect(empty.normal(one, "forcedDraw")).toMatch(/덱/);
@@ -432,7 +432,7 @@ it("새 교환은 양쪽 후보에서 난수를 독립적으로 적용하고 카
     expect(normal(two, "swap", {}, { random: () => picks.shift() })).toBeNull();
     expect(own.cards.at(-1)).toBe(take);
     expect(other.cards.at(-1)).toBe(give);
-    expect(other.done).toBe(true);
+    expect(other.done).toBe(false);
     expect(round.turn.id).toBe(two);
 });
 

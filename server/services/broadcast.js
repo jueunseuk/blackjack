@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 
 import { ABILITY_CATALOG } from "../../shared/abilities.js";
 import { ANIMALS, cardStyleSlot } from "../../shared/cosmetics.js";
-import { EVENTS } from "../../shared/strategy.js";
+import { EVENTS, goldMultiplier } from "../../shared/strategy.js";
 import { confirmedBet, IDS, unmatchedBet } from "../game/betting.js";
 import { publicHands } from "../game/engine.js";
 import { publicCard, publicSafeEffects } from "../game/events.js";
@@ -41,7 +41,8 @@ const fieldsByType = {
     ROUND_STARTED: [], INITIAL_BET_OFFERED: ["amount", "responderId"], INITIAL_BET_AGREED: ["amount"],
     INITIAL_BET_CANCELLED: [], WAGER_OFFERED: ["amount", "total", "responderId"], WAGER_RAISED: ["amount", "total", "responderId"],
     WAGER_CALLED: ["amount", "total"], WAGER_REFUNDED: ["amount"], CARD_DEALT: [], CARD_DRAWN: [],
-    HAND_STOOD: [], TURN_CHANGED: [], ROUND_FOLDED: [], CARD_REVEALED: [], NEXT_AGREED: [],
+    HAND_STOOD: [], HAND_REOPENED: [], TURN_CHANGED: [], TURN_PASSED: ["passStreak"], DECK_REORDERED: [], HIT_GUARDED: [], FAIL_SAFE_RESOLVED: [],
+    ROUND_FOLDED: [], CARD_REVEALED: [], NEXT_AGREED: [],
     ABILITY_USED: ["choiceCount"], CHOICE_SELECTED: [], HAND_SPLIT: [], HAND_DOUBLED: []
 };
 const legacyPrivate = (round) => !(round.rulesVersion >= SINGLE_HAND_RULES_VERSION);
@@ -52,14 +53,15 @@ export const createBroadcast = (repository, names, secret) => {
     const cardView = (card, round, owner) => {
         const id = alias(round, card.id);
         if (card.isHidden) return { id, isHidden: true };
-        const { rank, suit, points, copy, reversed, nullified } = card;
+        const { rank, suit, points, copy, reversed, nullified, fusionValue, shielded } = card;
         const candidate = round.cardStyles?.[owner]?.[cardStyleSlot(card)];
-        return { id, rank, suit, ...(points !== undefined && { points }), ...(copy && { copy: true }),
-            ...(reversed && { reversed: true }), ...(nullified && { nullified: true }), ...(Object.hasOwn(ANIMALS, candidate) && { animal: candidate }) };
+        return { id, ...(fusionValue == null ? { rank, suit } : { fusionValue }), ...(points !== undefined && { points }), ...(copy && { copy: true }),
+            ...(reversed && { reversed: true }), ...(nullified && { nullified: true }), ...(shielded && { shielded: true }),
+            ...(Object.hasOwn(ANIMALS, candidate) && { animal: candidate }) };
     };
     const rawCardView = (card, round, owner, reveal = false) => cardView(publicCard(card, reveal, round.event), round, owner);
-    const safeResults = (round) => publicSafeEffects(round).map(({ playerId, type, status, targetId, cardId, card }) => ({
-        playerId, type, status, targetId, cardId: alias(round, cardId), ...(card && !card.isHidden && { card: cardView(card, round, type === "steal" && status === "applied" ? playerId : targetId) })
+    const safeResults = (round) => publicSafeEffects(round).map(({ playerId, type, status, targetId, cardId, card, blocked }) => ({
+        playerId, type, status, targetId, cardId: alias(round, cardId), ...(blocked && { blocked }), ...(card && !card.isHidden && { card: cardView(card, round, type === "steal" && status === "applied" ? playerId : targetId) })
     }));
     const projectEvent = (event, round, previous) => {
         const { type, playerId } = event;
@@ -75,6 +77,8 @@ export const createBroadcast = (repository, names, secret) => {
             if (!Object.hasOwn(ABILITY_CATALOG, event.ability)) return null;
             view.ability = event.ability;
             if (event.pending) view.pending = true;
+            if (event.blockedCard && !event.blockedCard.initial) view.blocked = rawCardView(event.blockedCard, round, null);
+            if (event.fusionSources) view.fusionSources = event.fusionSources.map((id) => alias(round, id));
             if (event.removedCard && !event.removedCard.initial) {
                 const owner = IDS.find((id) => previous?.hands[id]?.some((hand) => hand.cards.some((card) => card.id === event.removedCard.id)));
                 if (owner) view.removedFrom = owner;
@@ -107,6 +111,8 @@ export const createBroadcast = (repository, names, secret) => {
         return { id: round.id, number: round.number, phase: round.phase, target, rule: eventRule(round.event), offer,
             turn: safe ? null : round.turn?.id ?? null, starter: round.starterId, choosing: round.choice?.playerId ?? null,
             ...(round.choice?.ability && { choosingAbility: round.choice.ability }),
+            ...(round.passStreak != null && { passStreak: round.passStreak,
+                goldMultipliers: byPlayer((id) => goldMultiplier(round.goldenBlessing, round.goldenGrace?.[id])) }),
             foldedBy: settled ? round.foldedBy : null, rulesVersion: round.rulesVersion,
             next: byPlayer((id) => Boolean(round.agreed?.[id])),
             pending: settled ? [] : (round.safeEffects ?? []).flatMap(({ type, playerId, targetId, cardId }) =>
@@ -115,7 +121,9 @@ export const createBroadcast = (repository, names, secret) => {
             wagers: byPlayer((id) => round.initialBet > 0 ? confirmedBet(round, id) : 0),
             hands: byPlayer((id) => publicHands(round, id, null, target).map((hand) => ({
                 cards: hand.cards.map((card) => cardView(card, round, id)),
-                stood: !safe && (round.events ?? []).some((event) => event.type === "HAND_STOOD" && event.playerId === id),
+                stood: !safe && (settled
+                    ? (round.events ?? []).findLast((event) => ["HAND_STOOD", "HAND_REOPENED"].includes(event.type) && event.playerId === id)?.type === "HAND_STOOD"
+                    : hand.done),
                 ...(settled && { score: hand.score, natural: hand.natural, bust: hand.score > target, result: hand.result })
             }))),
             ...(settled && { settledAt: round.settledAt, result: roundResult(game), effects: safeResults(round) }) };

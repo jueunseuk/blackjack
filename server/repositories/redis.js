@@ -15,7 +15,7 @@ if ARGV[2] ~= "" then
     local wallet = "gold:balance:" .. ARGV[2]
     local previous = tonumber(redis.call("HGET", KEYS[1], wallet) or "0")
     local amount = tonumber(ARGV[4])
-    if not previous or previous < 0 or previous % 1 ~= 0 or (amount ~= 1 and amount ~= 2)
+    if not previous or previous < 0 or previous % 1 ~= 0 or (amount ~= 1 and amount ~= 2 and amount ~= 3 and amount ~= 6)
         or previous > 9007199254740991 - amount then return -2 end
     fields[#fields + 1] = wallet
     fields[#fields + 1] = string.format("%.0f", previous + amount)

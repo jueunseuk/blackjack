@@ -1,8 +1,10 @@
 import { randomInt, randomUUID } from "node:crypto";
 
+import { PASS_LIMIT, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
+import { goldMultiplier } from "../../shared/strategy.js";
 import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
-import { drawCard, makeDeck, newCard } from "./cards.js";
+import { clearShield, drawCard, makeDeck, newCard } from "./cards.js";
 import { publicCard, publicSafeEffects, recordEvent } from "./events.js";
 import { legacyCommonBetClosed, legacyTurn, usesLegacyHands } from "./legacyHands.js";
 import { BUST_STRENGTH, chooseRoundRules, handNatural, handStrength, hasCardRoom, luckyBonus, NATURAL_STRENGTH, natural, roundTarget, RULES_VERSION, score, scoreHand, STRATEGY_RULES_VERSION } from "./roundRules.js";
@@ -13,7 +15,7 @@ export { SUITS, RANKS } from "./cards.js";
 export const LEGACY_RULES_VERSION = 1;
 export const COMMON_BET_RULES_VERSION = 3;
 export const FIXED_TARGET_RULES_VERSION = 4;
-export const isSupportedAction = (action) => ["hit", "stand", "bet", "call", "raise", "fold"].includes(action);
+export const isSupportedAction = (action) => ["hit", "pass", "stand", "bet", "call", "raise", "fold"].includes(action);
 const inRange = (value, { min, max }) => Number.isInteger(value) && value >= min && value <= max;
 const validNegativeCounts = (counts) => !!counts && typeof counts === "object" && Object.keys(counts).length === NEGATIVE_RANKS.length &&
     NEGATIVE_RANKS.every((rank) => Object.hasOwn(counts, rank) && inRange(counts[rank], NEGATIVE_CARD_RANGE));
@@ -44,8 +46,8 @@ export const payout = (result, bet, rule) => {
 };
 
 export const newRound = (number, now, previousRound, randomStarter = randomInt, { settings = DEFAULTS, inventories, random, specialAvailable = false } = {}) => {
-    const starterId = previousRound ? opponentOf(previousRound.starterId) : IDS[randomStarter(IDS.length)];
     const rulesVersion = previousRound?.rulesVersion ?? RULES_VERSION;
+    const starterId = previousRound && rulesVersion < TURN_RULES_VERSION ? opponentOf(previousRound.starterId) : IDS[randomStarter(IDS.length)];
     const round = {
         id: randomUUID(), number, rulesVersion, starterId, phase: "BETTING", turn: null, offer: null,
         initialBet: null, bets: {}, hands: {}, agreed: {}, createdAt: now
@@ -53,6 +55,7 @@ export const newRound = (number, now, previousRound, randomStarter = randomInt, 
     if (rulesVersion >= STRATEGY_RULES_VERSION) Object.assign(round, chooseRoundRules(settings, inventories, random, specialAvailable), {
         abilityUsed: {}, specialUsed: {}, discard: [], choice: null, goldenBlessing: false
     });
+    if (rulesVersion >= TURN_RULES_VERSION) round.passStreak = 0;
     recordEvent(round, "ROUND_STARTED", now);
     return round;
 };
@@ -87,6 +90,7 @@ const settle = (state, now, foldedBy = null) => {
     const targetScore = roundTarget(game);
     const naturalResult = targetScore === BLACKJACK_TARGET ? "BLACKJACK" : "PERFECT_HAND";
     resolveSafeEffects(round, targetScore, Boolean(foldedBy));
+    delete round.failSafe;
     const strengths = foldedBy ? [] : IDS.map((id) => round.hands[id].map((hand) => handStrength(hand, targetScore, event)));
     const best = strengths.map((values) => usesLegacyHands(round) ? Math.max(...values) : values[0]);
     const allBust = best.every((strength) => strength === BUST_STRENGTH);
@@ -99,6 +103,7 @@ const settle = (state, now, foldedBy = null) => {
     delete round.deck;
     for (const id of IDS) {
         round.hands[id].forEach((hand, handIndex) => {
+            if (round.rulesVersion >= TURN_RULES_VERSION) hand.cards = hand.cards.map(clearShield);
             for (const card of hand.cards) {
                 if (card.initial) recordEvent(round, "CARD_REVEALED", now, { playerId: id, handIndex, card });
             }
@@ -153,7 +158,7 @@ const settle = (state, now, foldedBy = null) => {
     }
     const winner = IDS.find((id) => round.hands[id].some((hand) => isWin(hand.result)));
     if (round.rulesVersion >= STRATEGY_RULES_VERSION && winner) {
-        const amount = round.goldenBlessing ? 2 : 1;
+        const amount = goldMultiplier(round.goldenBlessing, round.goldenGrace?.[winner]);
         round.goldReward = { playerId: winner, amount };
         players[winner].goldEarned = (players[winner].goldEarned ?? 0) + amount;
     }
@@ -175,15 +180,17 @@ const settle = (state, now, foldedBy = null) => {
     });
 };
 
+const changeTurn = (round, turn, now) => {
+    round.turn = turn;
+    recordEvent(round, "TURN_CHANGED", now, { playerId: turn.id, handIndex: turn.index ?? 0 });
+    return [];
+};
+
 const advance = (state, now) => {
     const { round } = state.game;
     const order = [round.starterId, opponentOf(round.starterId)];
     const next = usesLegacyHands(round) ? legacyTurn(round, order) : { id: order.find((id) => !round.hands[id][0].done) };
-    if (next?.id) {
-        round.turn = next;
-        recordEvent(round, "TURN_CHANGED", now, { playerId: next.id, handIndex: next.index ?? 0 });
-        return [];
-    }
+    if (next?.id) return changeTurn(round, next, now);
     return settle(state, now);
 };
 
@@ -241,6 +248,7 @@ export const actionsFor = (state, id) => {
     const hand = round.hands[id][round.turn.index ?? 0];
     const canDraw = round.deck.length >= 1 && hasCardRoom(round, hand);
     const actions = ["stand", "fold"];
+    if (round.rulesVersion >= TURN_RULES_VERSION && !hand.done && !round.hands[opponentOf(id)][0].done && (round.passStreak ?? 0) < PASS_LIMIT) actions.push("pass");
     if (canDraw) actions.push("hit");
     if (!legacyCommonBetClosed(round) && canIncrease) actions.push("bet");
     return actions;
@@ -261,6 +269,12 @@ export const act = (state, id, action, now, target) => {
     }
     const index = round.turn.index ?? 0;
     const hand = round.hands[id][index];
+    if (action === "pass") {
+        if (!actionsFor(state, id).includes("pass")) throw new RangeError("INVALID_ACTION");
+        round.passStreak = (round.passStreak ?? 0) + 1;
+        recordEvent(round, "TURN_PASSED", now, { playerId: id, passStreak: round.passStreak });
+        return changeTurn(round, { id: opponentOf(id) }, now);
+    }
     if (action === "stand") {
         const total = scoreHand(hand, targetScore, round.event).total;
         hand.done = true;
@@ -271,6 +285,17 @@ export const act = (state, id, action, now, target) => {
         return advance(state, now);
     }
     const card = drawCard(round);
+    if (round.rulesVersion >= TURN_RULES_VERSION) round.passStreak = 0;
+    if (round.failSafe?.[id]) {
+        delete round.failSafe[id];
+        const attempted = score([...hand.cards, card], targetScore, round.event, hand.precision).total;
+        if (attempted > targetScore) {
+            round.discard.push(card);
+            recordEvent(round, "HIT_GUARDED", now, { playerId: id, handIndex: index, card, attempted });
+            return [];
+        }
+        recordEvent(round, "FAIL_SAFE_RESOLVED", now, { playerId: id });
+    }
     hand.cards.push(card);
     hand.extraDrawn = true;
     recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: scoreHand(hand, targetScore, round.event).total, natural: false });

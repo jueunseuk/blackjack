@@ -5,6 +5,13 @@ import { GAME_DEFAULTS, NEGATIVE_RANKS } from "../../shared/settings.js";
 export const SUITS = ["♠", "♥", "♦", "♣"];
 export const RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 export const newCard = ({ rank, suit }) => ({ id: randomUUID(), rank, suit });
+export const isRealCard = (card) => !card.copy && card.fusionValue == null;
+export const clearShield = (card) => {
+    if (!card.shielded) return card;
+    const unprotected = { ...card };
+    delete unprotected.shielded;
+    return unprotected;
+};
 
 const buildPack = (deckIndex, negativeCards, negativeCardCounts) => {
     const standard = SUITS.flatMap((suit) => RANKS.map((rank) => newCard({ rank, suit })));

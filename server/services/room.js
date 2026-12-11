@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { ABILITY_REWORK_VERSION } from "../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { BLACKJACK_TARGET } from "../../shared/settings.js";
+import { goldMultiplier } from "../../shared/strategy.js";
 import { beforeRoundAction, collectRoundEvents, ensureAchievements, recordGameEnd, recordRoundStart, recordSettlement, recordWallet } from "../achievements/metrics.js";
 import { abilityView, chooseCard, dealAbilities, hasOwnedSpecial, useAbility } from "../game/abilities.js";
 import { acceptInitialBet, bettingLimits, cancelInitialBet, proposeInitialBet, wagerCapacity } from "../game/betting.js";
@@ -48,7 +49,7 @@ const endGame = (state, now, reason, endedBy) => {
 
 const migrate = (state, now) => {
     const legacyGame = state.game && ![COMMON_BET_RULES_VERSION, FIXED_TARGET_RULES_VERSION, STRATEGY_RULES_VERSION, SINGLE_HAND_RULES_VERSION,
-        ABILITY_REWORK_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
+        ABILITY_REWORK_VERSION, SPECIAL_CHOICE_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
     if (state.schema === SCHEMA && !legacyGame) return false;
     state.schema = SCHEMA;
     state.historyGeneration ??= 0;
@@ -116,6 +117,9 @@ const view = (state, id, names, now, gold, inventories, achievements) => {
             round: { id: round.id, number: round.number, createdAt: round.createdAt, phase: round.phase, bets: round.bets, agreed: round.agreed, turn: round.turn,
                 offer: round.offer, initialBet: round.initialBet, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id), targetScore, event: round.event ?? null,
+                ...(round.rulesVersion >= TURN_RULES_VERSION && { passStreak: round.passStreak ?? 0,
+                    goldMultipliers: Object.fromEntries(IDS.map((key) => [key, goldMultiplier(round.goldenBlessing, round.goldenGrace?.[key])])),
+                    ...(round.failSafe?.[id] && { failSafe: true }) }),
                 ...(round.cardStyles && { cardStyles: round.cardStyles }),
                 ...(usesLegacyHands(round) && { individualBets: !!round.individualBets }),
                 ...(round.goldReward && { goldReward: round.goldReward }),
@@ -221,7 +225,7 @@ const execute = (state, id, cmd, body, now, { deckFactory, randomStarter, random
             return act(state, id, body.action, now, body.amount);
         } else if (cmd === "ability" || cmd === "choose") {
             const reason = cmd === "ability" ? useAbility(game, id, body, now, { inventory: inventories[id], random: randomEffect, prepare })
-                : chooseCard(game, id, body.cardId, now);
+                : chooseCard(game, id, body.cardId, now, body.cardIds);
             demand(!reason, "INVALID_ABILITY", reason);
             if (cmd === "ability") {
                 const counter = body.specialId === undefined ? "abilitiesUsed" : "specialAbilitiesUsed";
@@ -355,7 +359,8 @@ export const createRoom = ({ repository, names, initialChips, clock = Date.now, 
                     demand(game.round.id === body.roundId, "STALE_ROUND", "이미 다른 라운드가 시작되었습니다.");
                 }
                 const receipt = ending ? `${id}:end:${body.gameId}:${body.requestId}` : `${id}:${body.requestId}`;
-                const fingerprint = abilityCommand ? JSON.stringify([cmd, body.abilityId, body.specialId, body.cardId, body.otherCardId, body.adjustment]) : null;
+                const fingerprint = abilityCommand ? JSON.stringify([cmd, body.abilityId, body.specialId, body.cardId, body.otherCardId, body.adjustment,
+                    ...(body.cardIds !== undefined ? [body.cardIds] : [])]) : null;
                 const abilityReceipt = abilityCommand ? game.round.abilityRequests?.[receipt] : null;
                 if (abilityReceipt) {
                     demand(fingerprint === abilityReceipt, "REQUEST_CONFLICT", "이미 다른 능력 요청에 사용한 식별자입니다.");

@@ -10,9 +10,9 @@
 | POST | room/ready, room/start | 준비에 `ready` 사용 |
 | POST | game/bet/propose | `amount`는 초기 제안 또는 상향 제안의 목표 금액 |
 | POST | game/bet/accept, game/bet/cancel | 현재 초기 제안 수락 또는 협의 취소 |
-| POST | game/action | `action`은 `hit`, `stand`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
-| POST | game/ability/use | `gameId`와 `abilityId` 또는 `specialId`. 정밀 제거는 `cardId`, 무효화와 강탈은 `otherCardId`, 정밀 보정은 `adjustment` 사용 |
-| POST | game/ability/choose | `gameId`, 후보 중 하나의 `cardId` |
+| POST | game/action | `action`은 `hit`, `pass`, `stand`, `bet`, `call`, `raise`, `fold` 중 하나. `bet`, `raise`에는 누적 공통 목표 금액 `amount` 사용 |
+| POST | game/ability/use | `gameId`와 `abilityId` 또는 `specialId`. 정밀 제거는 `cardId`, 무효화와 강탈은 `otherCardId`, 정밀 보정은 `adjustment`, 융합은 두 공개 카드의 `cardIds` 사용 |
+| POST | game/ability/choose | `gameId`, 선택 후보의 `cardId` 또는 재배치 세 카드의 `cardIds` 순열 |
 | POST | game/next, game/lobby | 다음 라운드 동의 또는 정산 후 복귀 |
 | POST | game/leave | 현재 프로필의 연결 종료. 미정산 게임은 재접속 유예 적용 |
 | POST | game/end | `gameId`와 공통 명령 필드. 두 플레이어의 현재 게임 즉시 종료 |
@@ -39,7 +39,7 @@
 
 ## 플레이어별 게임 응답
 
-게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 규칙 버전 6~8의 카드 조작 `turn`은 `{id}`이며, 배분 후 `hands`에는 플레이어별 핸드가 한 개씩 있습니다. 베팅 협의에서는 `offer`의 `responderId`가 응답 차례입니다. `bets`는 플레이어별 누적 공통 차감액, `initialBet`은 수락한 최초 금액, 공개 핸드의 `bet`은 확정 원금입니다. 이전 라운드는 저장된 `turn.index`와 `individualBets`를 제공할 수 있습니다. `game.betting`은 제안 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
+게임 응답의 `round`에는 선행 플레이어인 `starterId`, `rulesVersion`, 카드 조작 `turn`, 최근 진행 이벤트 최대 128개가 포함됩니다. 규칙 버전 6~9의 카드 조작 `turn`은 `{id}`이며, 배분 후 `hands`에는 플레이어별 핸드가 한 개씩 있습니다. 베팅 협의에서는 `offer`의 `responderId`가 응답 차례입니다. `bets`는 플레이어별 누적 공통 차감액, `initialBet`은 수락한 최초 금액, 공개 핸드의 `bet`은 확정 원금입니다. 이전 라운드는 저장된 `turn.index`와 `individualBets`를 제공할 수 있습니다. `game.betting`은 제안 범위 `min`·`max`와 응답자의 `callAmount`를 제공합니다. `deckRemaining`은 남은 카드 수입니다.
 
 제거된 `double`과 `split`을 포함한 미지원 행동은 인증 확인 후 HTTP 400 `UNSUPPORTED_ACTION`으로 반환합니다. 이 요청으로 카드, 칩, 골드, 능력 또는 차례가 변경되는 일은 없습니다.
 
@@ -65,6 +65,10 @@
 
 `game.canContinue`는 두 사람이 게임의 최소 베팅을 감당할 수 있고 상한 안에서 정산할 수 있는지를 표시합니다. 서버는 베팅한 칩과 최대 가능한 배당까지 안전한 정수 범위에 들어오는 금액을 허용합니다.
 
+버전 9의 `round.passStreak`는 연속 패스 수, `round.goldMultipliers`는 현재 프로필별 승리 골드 배율입니다. `TURN_PASSED` 뒤에 새 차례의 `TURN_CHANGED`가 이어지며, `HAND_REOPENED`는 실제 상대 카드 변경으로 해제된 스탠드를 알립니다. `round.goldReward.amount`가 실제 지급액입니다.
+
+재배치는 `choice.ability: "reorder"`와 소유자에게만 `options`를 반환합니다. 재배치 확정 이벤트 `DECK_REORDERED`에는 순서나 모양을 싣지 않습니다. 보호된 공개 카드에는 `shielded`, 융합 카드에는 랭크·문양 대신 정수 `fusionValue`가 들어갑니다. `HIT_GUARDED`는 본인에게만 폐기 카드와 `attempted` 예상 점수를 제공합니다. 관전과 상대 플레이어 응답에는 공개 처리 사실만 담습니다.
+
 ## 게임 즉시 종료
 
 `POST /api/game/end`는 인증된 게임 참가자가 `gameId`, `roundId`, `expectedVersion`, `requestId`를 보내면 최신 방 스냅샷을 반환합니다. 두 식별자가 현재 게임과 라운드를 가리키면 앞서 관측한 버전도 허용합니다. 그사이에 행동이나 정산이 반영되면 서버는 최신 베팅과 정산 상태에서 종료합니다. 이미 닫힌 동일한 게임과 라운드에 대한 재시도는 결과 스냅샷을 반환합니다. 다른 게임이나 라운드에는 `STALE_GAME`, `STALE_ROUND`가 반환됩니다.
@@ -83,9 +87,9 @@
 
 구매·교환·구제는 `{receipt,wallet}`을 반환합니다. 영수증은 `kind`, `requestId`, `time`과 거래 결과를 포함합니다. 구매는 상품·수량·개당 가격·총 결제액·거래 직후 골드와 보유 수량을, 교환은 수량·기본 칩·보너스 칩·비율·총 지급 칩·거래 직후 골드와 칩 잔액을 기록합니다. 구제는 지급 칩과 잔액을 기록합니다. 거래가 재전송되면 원래 영수증과 최신 지갑을 돌려줍니다.
 
-새 구매는 `insurance` 1골드, `nullify`·`surgicalRemoval`·`specialChoice` 2골드, `precision`·`steal` 3골드의 서버 가격으로 확인합니다. 기존 구매는 원래 확인 가격으로 같은 요청을 재전송하면 최초 영수증을 받습니다. 신규 주문의 확인 가격이 달라지면 `PRICE_CHANGED`, 미판매 상품에는 `PRODUCT_UNAVAILABLE`, 잘못된 구매에는 `INVALID_PURCHASE`를 반환합니다. 기존 주문의 입력이 변경되면 `PURCHASE_CONFLICT`, 교환 수량이나 거래 종류가 바뀌면 `TRANSACTION_CONFLICT`입니다. 보유 골드가 부족하면 `INSUFFICIENT_GOLD`를 반환합니다.
+새 구매는 서버 카탈로그로 검증합니다. `insurance`·`shield`는 1골드, `nullify`·`surgicalRemoval`·`specialChoice`·`reorder`·`goldenGrace`·`fusion`·`failSafe`는 2골드, `precision`·`steal`은 3골드입니다. 기존 구매는 원래 확인 가격으로 같은 요청을 재전송하면 최초 영수증을 받습니다. 신규 주문의 확인 가격이 달라지면 `PRICE_CHANGED`, 미판매 상품에는 `PRODUCT_UNAVAILABLE`, 잘못된 구매에는 `INVALID_PURCHASE`를 반환합니다. 기존 주문의 입력이 변경되면 `PURCHASE_CONFLICT`, 교환 수량이나 거래 종류가 바뀌면 `TRANSACTION_CONFLICT`입니다. 보유 골드가 부족하면 `INSUFFICIENT_GOLD`를 반환합니다.
 
-교환 비율과 보너스는 서버가 계산합니다. 잘못된 수량은 `INVALID_EXCHANGE`, 안전한 정수 범위를 넘어서는 칩 지급은 `CHIP_OVERFLOW`를 반환합니다. 구제는 실제 칩이 10칩 미만일 때 100칩까지 채웁니다. 미정산 라운드는 `RESCUE_ACTIVE_ROUND`, 잔액 조건을 충족하지 못하면 `RESCUE_UNAVAILABLE`을 반환합니다.
+교환 비율과 보너스는 서버가 계산합니다. 잘못된 수량은 `INVALID_EXCHANGE`, 안전한 정수 범위를 넘어서는 칩 지급은 `CHIP_OVERFLOW`를 반환합니다. 구제는 실제 칩이 10칩 미만일 때 부족분만 지급해 잔액을 10칩으로 맞춥니다. 미정산 라운드는 `RESCUE_ACTIVE_ROUND`, 잔액 조건을 충족하지 못하면 `RESCUE_UNAVAILABLE`을 반환합니다.
 
 동물 구매와 장착도 `{receipt,wallet}`을 반환합니다. 인증된 방과 지갑의 `cosmetics`에는 `ownedAnimals`, `equippedCardStyles`, `styleVersion`이 들어갑니다. 이미 소장한 동물에 새 주문을 보내면 `ANIMAL_OWNED`, 미소유 동물은 `ANIMAL_NOT_OWNED`, 유효하지 않은 문양 설정은 `INVALID_CARD_STYLES`, 이전 버전의 편집은 `STALE_CARD_STYLES`가 반환됩니다.
 

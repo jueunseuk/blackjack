@@ -1,9 +1,9 @@
-import { ABILITY_CATALOG, isChoiceAbility, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, waitsForCards, SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { ANIMALS, DEFAULT_CARD_STYLE, STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { BLACKJACK_TARGET, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { EVENTS } from "../../shared/strategy.js";
-import { confirmedBet, IDS, unmatchedBet } from "../game/betting.js";
-import { RANKS, SUITS } from "../game/cards.js";
+import { confirmedBet, IDS, opponentOf, unmatchedBet } from "../game/betting.js";
+import { isRealCard, RANKS, SUITS } from "../game/cards.js";
 import { scoreHand } from "../game/roundRules.js";
 import { cosmeticsFor } from "../services/cosmetics.js";
 import { paidChipSlots } from "../services/economy.js";
@@ -137,9 +137,10 @@ const completedHand = (metrics, hand, target, folded) => {
     }
     if (!Array.isArray(hand.cards)) return;
     add(metrics, "cards.longestHand", hand.cards.length);
-    const suit = new Set(hand.cards.map((card) => card.suit));
-    const values = hand.cards.map((card) => card.rank).filter((rank) => ranks.has(rank));
-    if (values.length !== hand.cards.length || values.length < 2) return;
+    const ranked = hand.cards.filter(({ fusionValue }) => fusionValue == null);
+    const suit = new Set(ranked.map((card) => card.suit));
+    const values = ranked.map((card) => card.rank).filter((rank) => ranks.has(rank));
+    if (values.length !== ranked.length || values.length < 2) return;
     if (new Set(values).size < values.length) add(metrics, "cards.handsWithPair");
     if (suit.size === 1 && SUITS.includes([...suit][0])) add(metrics, "cards.handsWithOneSuit");
     for (const rank of new Set(values)) add(metrics, `cards.finalHandsWith.${rank}`);
@@ -200,7 +201,8 @@ export const recordResult = (bucket, row, { legacy = false } = {}) => {
         activation(metrics, "special", "insurance");
         for (const hand of hands) if (hand.insuranceRefund > 0) add(metrics, "special.insuranceChips", hand.insuranceRefund);
     }
-    if (row.ability === "goldenBlessing" && row.goldEarned === 2) activation(metrics, "ability", row.ability);
+    if (row.ability === "goldenBlessing" && [2, 6].includes(row.goldEarned)) activation(metrics, "ability", row.ability);
+    if (row.specialAbility === "goldenGrace" && row.goldEarned > 0) activation(metrics, "special", "goldenGrace");
     for (const effect of row.safeEffects ?? []) {
         if (!["nullify", "steal"].includes(effect.type)) continue;
         if (effect.status === "applied") {
@@ -280,7 +282,7 @@ const recordChanges = (publicCounts, hiddenCounts, event, checkpoint, target, ca
         let changed = Object.keys(before.cards).filter((key) => !remaining.has(key)).length;
         const gained = cards.filter(({ id }) => !Object.hasOwn(before.cards, id));
         if (changed || gained.length) add(hiddenCounts[playerId], "v2.compositionChanged");
-        const negative = gained.filter((card) => !card.copy && card.rank.startsWith("-"));
+        const negative = gained.filter((card) => isRealCard(card) && card.rank.startsWith("-"));
         if (negative.length) {
             add(hiddenCounts[playerId], "v2.negativeGained", negative.length);
             const without = cards.filter((card) => !negative.includes(card));
@@ -290,8 +292,9 @@ const recordChanges = (publicCounts, hiddenCounts, event, checkpoint, target, ca
         changed += cards.filter((card) => before.cards[card.id] !== JSON.stringify(card)).length;
         if (changed) add(source, `${category}.cardsChanged`, changed);
         changeInScore(source, category, score - before.score);
-        scoreTransition(hiddenCounts[playerId], before.score, score, target, gained.some(({ rank }) => rank.startsWith("-")));
+        scoreTransition(hiddenCounts[playerId], before.score, score, target, gained.some(({ rank }) => rank?.startsWith("-")));
         for (const card of gained) {
+            if (card.fusionValue != null) continue;
             add(publicCounts[playerId], "cards.gained");
             countCard(card.initial ? hiddenCounts[playerId] : publicCounts[playerId], card);
         }
@@ -320,6 +323,14 @@ export const collectRoundEvents = (round, checkpoint, target) => {
             add(visible, "bet.initialAccepted");
             add(visible, "bet.initialDebited", amount);
         }
+        if (type === "HIT_GUARDED" || type === "FAIL_SAFE_RESOLVED") {
+            activation(visible, "special", "failSafe");
+            if (type === "HIT_GUARDED") {
+                add(visible, "cards.hits");
+                add(visible, "special.discarded.failSafe");
+            }
+        }
+        if (type === "DECK_REORDERED") activation(visible, "special", "reorder");
         if (type === "CARD_DEALT" || type === "CARD_DRAWN") {
             add(visible, "cards.gained");
             if (!card.copy && card.rank.startsWith("-")) add(hidden, "v2.negativeGained");
@@ -336,7 +347,10 @@ export const collectRoundEvents = (round, checkpoint, target) => {
             else {
                 useCount(visible, category, ability);
                 if (pending) add(visible, `special.reserved.${ability}`);
-                if (!pending && !isChoiceAbility(ability) && !["insurance", "goldenBlessing"].includes(ability)) activation(visible, category, ability);
+                if (event.blockedCard) activation(publicCounts[opponentOf(id)], "special", "shield");
+                if (!pending && !event.blockedCard && !waitsForCards(ability) && !["insurance", "goldenBlessing", "shield"].includes(ability)) activation(visible, category, ability);
+                if (event.removedCount) add(visible, `${category}.discarded.${ability}`, event.removedCount);
+                if (ability === "fusion") add(visible, "special.created.fusion");
             }
             recordChanges(publicCounts, hiddenCounts, event, checkpoint, target, category, round.event);
         }
@@ -390,6 +404,7 @@ export const recordSettlement = (state, rows) => {
     }
     for (const row of rows) {
         recordResult(live, row);
+        for (const effect of row.safeEffects ?? []) if (effect.blocked) activation(live.players[effect.targetId], "special", "shield");
         if (round.number === 1) add(live.players[row.playerId], "play.gamesPlayed");
     }
     state.achievements.revision++;

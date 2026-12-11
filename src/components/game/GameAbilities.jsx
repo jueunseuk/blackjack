@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownLeft, CircleAlert, CircleCheck, Layers3 } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ArrowRight, CircleAlert, CircleCheck, Layers3 } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, isChoiceAbility, NORMAL_ABILITY, PRECISION_VALUES,
+import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, waitsForCards, NORMAL_ABILITY, PRECISION_VALUES,
     SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
 import { cardStyleSlot } from "../../../shared/cosmetics.js";
-import { score } from "../../../shared/scoring.js";
+import { cardLabel, fusionPreview, score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { signedChips } from "@/components/game/ChipAmount";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { formatChips } from "@/constants/app";
 import { breakpoint, Button, motion, Muted, Notice, Panel, Row, Stack } from "@/styles/theme";
 
-const describeCard = (card) => `${card.rank} ${card.suit}${card.points == null ? "" : ` · ${card.points}점`}`;
+const describeCard = (card) => `${cardLabel(card, " ")}${card.fusionValue != null || card.points == null ? "" : ` · ${card.points}점`}`;
 
 const groupAbilities = (items) => {
     const grouped = new Map();
@@ -33,6 +33,15 @@ const PrecisionInput = ({ hand, target, event, adjustment, onAdjust, disabled })
 </Stack>;
 
 const CardPreview = ({ hand, round, type, targetCards }) => {
+    if (type === "fusion" && targetCards.pair?.length === 2) {
+        const { points, fusionValue, total } = fusionPreview(hand.cards, targetCards.pair, round.targetScore, round.event, hand.precision);
+        return <Stack role="status">
+            <Cards>{targetCards.pair.map((id) => <PlayingCard key={id} card={hand.cards.find((card) => card.id === id)} />)}
+                <ArrowRight aria-hidden="true" /><PlayingCard card={{ fusionValue }} /></Cards>
+            <p>({points[0]}점 + {points[1]}점) ÷ 2 → 융합 {fusionValue}점</p>
+            <p>현재 {hand.score}점 → 예상 {total}점 · 목표 {round.targetScore}점</p>
+        </Stack>;
+    }
     const target = type === "surgicalRemoval" ? targetCards.mine : type === "steal" ? targetCards.theirs : null;
     if (!target) return null;
     const cards = type === "surgicalRemoval" ? hand.cards.filter(({ id }) => id !== target.id) : [...hand.cards, target];
@@ -47,19 +56,24 @@ const prediction = (points, current, target) => {
     return { tone: "muted", label: "유효 점수" };
 };
 
-const SpecialChoice = ({ options, round, hand, player, disabled, busy, obscured, instant, onChoose }) => {
-    const [picked, setPicked] = useState(null);
-    const [error, setError] = useState("");
+const useChoiceFocus = (obscured) => {
     const heading = useRef(null);
     const panel = useRef(null);
-    const target = round.targetScore;
-    const current = hand.score;
-    const choice = abilityDefinition(SPECIAL_CHOICE, round.rulesVersion);
     useEffect(() => {
         if (obscured) return;
         heading.current.focus({ preventScroll: true });
         panel.current.scrollIntoView({ block: "start" });
     }, [obscured]);
+    return { heading, panel };
+};
+
+const SpecialChoice = ({ options, round, hand, player, disabled, busy, obscured, instant, onChoose }) => {
+    const [picked, setPicked] = useState(null);
+    const [error, setError] = useState("");
+    const { heading, panel } = useChoiceFocus(obscured);
+    const target = round.targetScore;
+    const current = hand.score;
+    const choice = abilityDefinition(SPECIAL_CHOICE, round.rulesVersion);
     const handleSubmit = () => {
         setError("");
         onChoose(picked, setError);
@@ -84,6 +98,34 @@ const SpecialChoice = ({ options, round, hand, player, disabled, busy, obscured,
     </ChoicePanel>;
 };
 
+const Reorder = ({ options, disabled, busy, obscured, onChoose }) => {
+    const [cards, setCards] = useState(options);
+    const [error, setError] = useState("");
+    const { heading, panel } = useChoiceFocus(obscured);
+    const handleMove = (position, change) => {
+        const next = [...cards];
+        [next[position], next[position + change]] = [next[position + change], next[position]];
+        setCards(next);
+        setError("");
+    };
+    const handleSubmit = () => { setError(""); onChoose(cards.map(({ id }) => id), setError); };
+    return <ChoicePanel ref={panel} aria-labelledby="reorder-heading">
+        <ChoiceHeader><span>스페셜 능력 · 영웅</span>
+            <h2 id="reorder-heading" ref={heading} tabIndex={-1}>재배치 <small>Reorder</small></h2></ChoiceHeader>
+        <p>다음에 나올 카드 세 장의 순서를 정하세요.</p>
+        <ChoiceGrid role="group" aria-label="덱에서 나올 순서">{cards.map((card, position) => <ReorderSlot key={card.id}>
+            <strong>{position + 1}번째</strong><PlayingCard card={card} />
+            <ReorderButtons>
+                <Button type="button" aria-label={`${describeCard(card)} 앞으로`} disabled={disabled || position === 0} onClick={() => handleMove(position, -1)}><ArrowLeft size={16} /></Button>
+                <Button type="button" aria-label={`${describeCard(card)} 뒤로`} disabled={disabled || position === 2} onClick={() => handleMove(position, 1)}><ArrowRight size={16} /></Button>
+            </ReorderButtons>
+        </ReorderSlot>)}</ChoiceGrid>
+        <Muted as="small">원래 순서대로 확정할 수 있습니다. 카드 세 장은 모두 공용 덱에 남습니다.</Muted>
+        {error && <Notice role="alert">{error}</Notice>}
+        <Button $primary type="button" disabled={disabled} onClick={handleSubmit}>{busy ? "순서 확인 중…" : "순서 확정"}</Button>
+    </ChoicePanel>;
+};
+
 export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
     choiceObscured, onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
     const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
@@ -96,8 +138,11 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
     const items = chosen && !primary.items.some(({ type }) => type === chosen)
         ? [...primary.items, { type: chosen, id: `used-${chosen}`, count: 0 }] : primary.items;
     const ability = item && abilityDefinition(item.type, round.rulesVersion);
-    const canConfirm = item && !disabled && !item.reason && (!item.cardIds || targetCards.mine) &&
+    const canConfirm = item && !disabled && !item.reason && (!item.cardIds || (item.type === "fusion" ? targetCards.pair?.length === 2 : targetCards.mine)) &&
         (!item.otherCardIds || targetCards.theirs) && (ability.selection !== "number" || selected.adjustment != null);
+    if (choice?.ability === "reorder") return choice.options
+        ? <Reorder key={choice.options[0].id} options={choice.options} disabled={disabled} busy={busy} obscured={choiceObscured} onChoose={onChoose} />
+        : <AbilityPanel><Muted role="status">{other.name}님이 덱의 다음 세 장을 재배치하고 있습니다.</Muted></AbilityPanel>;
     if (choice?.ability === SPECIAL_CHOICE) {
         return choice.options && hand ? <SpecialChoice key={choice.options[0].id} options={choice.options} round={round} hand={hand} player={me.id}
             disabled={disabled} busy={busy} obscured={choiceObscured} instant={instant} onChoose={onChoose} />
@@ -136,12 +181,14 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                 {ability.selection === "number" && hand && <PrecisionInput hand={hand} target={round.targetScore} event={round.event}
                     adjustment={selected.adjustment} onAdjust={onAdjust} disabled={disabled} />}
                 {(item.cardIds || item.otherCardIds) && <p role="status">
-                    {item.cardIds && (targetCards.mine ? `내 카드 ${describeCard(targetCards.mine)}` : "테이블에서 내 공개 카드를 선택하세요.")}
+                    {item.cardIds && (item.type === "fusion" ? `테이블에서 내 공개 카드 두 장을 선택하세요. ${targetCards.pair?.length ?? 0}/2`
+                        : targetCards.mine ? `내 카드 ${describeCard(targetCards.mine)}` : "테이블에서 내 공개 카드를 선택하세요.")}
                     {item.otherCardIds && (targetCards.theirs ? ` 상대 카드 ${describeCard(targetCards.theirs)}` : " 테이블에서 상대 공개 카드를 선택하세요.")}
                 </p>}
                 {hand && <CardPreview hand={hand} round={round} type={ability.id} targetCards={targetCards} />}
                 <Row><Button type="button" onClick={onCancel}>선택 취소</Button>
-                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{isChoiceAbility(item.type) ? "후보 카드 보기" : `${categoryLabel} 사용`}</Button></Row>
+                    <Button type="button" $primary disabled={!canConfirm} onClick={() => onUse(selected, ability)}>{waitsForCards(item.type) ? "후보 카드 보기"
+                        : item.type === "fusion" ? "융합 확정" : `${categoryLabel} 사용`}</Button></Row>
             </Confirm>}
         </>}
     </Stack></AbilityPanel>;
@@ -175,7 +222,7 @@ const Candidate = styled(Button)`
 const ChoicePanel = styled(Panel)`
     display: grid; gap: 10px; min-width: 0; border-color: #c0a4ff84; scroll-margin-top: 1rem;
     @media (max-width: calc(${breakpoint.tablet} - 1px)) { scroll-margin-top: 10rem; }
-    p { line-height: 1.55; }
+    p { line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
     > button { justify-self: start; }
 `;
 const ChoiceHeader = styled.div`
@@ -190,6 +237,13 @@ const ChoiceScores = styled(Row)`
     b { margin-left: 3px; color: ${({ theme }) => theme.text}; font-variant-numeric: tabular-nums; }
 `;
 const ChoiceGrid = styled.div`display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(4px, 2vw, 12px); max-width: 470px;`;
+const ReorderSlot = styled.div`
+    display: grid; gap: 6px; justify-items: center; padding: 6px 0; border-radius: 8px; background: ${({ theme }) => theme.raised};
+`;
+const ReorderButtons = styled.div`
+    display: flex; gap: 2px; width: 100%; justify-content: center;
+    button { flex: 0 1 44px; min-width: 0; padding-inline: 4px; }
+`;
 const Forecast = styled(Candidate)`
     display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: start; align-content: start;
     gap: 5px; padding: clamp(5px, 2vw, 12px) 2px; min-width: 0; --card-width: clamp(40px, 14vw, 76px); --card-mark: clamp(1.55rem, 5vw, 2.2rem);

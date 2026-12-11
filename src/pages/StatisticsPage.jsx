@@ -4,6 +4,7 @@ import styled from "styled-components";
 
 import { ABILITY_CATALOG, abilityGuidePath, LEGACY_CHOICE } from "../../shared/abilities.js";
 import { cardStyleSlot, DEFAULT_CARD_STYLE } from "../../shared/cosmetics.js";
+import { cardLabel } from "../../shared/scoring.js";
 import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
@@ -25,7 +26,8 @@ const winRate = ({ wins, losses, pushes }) => {
 };
 const ruleLabels = {
     1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표",
-    5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택"
+    5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택",
+    9: "2인 대결 규칙 · 턴 교대"
 };
 
 export const StatisticsPage = () => {
@@ -81,7 +83,7 @@ const History = ({ players, generation, historyCount }) => {
             </Muted>}
             {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
-            {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map(({ rank, suit }) => rank + suit).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
+            {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map((card) => cardLabel(card)).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
             {row.cardStyles && Object.values(row.cardStyles).some((style) => style !== DEFAULT_CARD_STYLE) && <HistoricalCards>
                 <summary>당시 카드 디자인</summary>
                 {row.hands.map((hand, index) => <Cards key={index}>{hand.cards.map((card, cardIndex) =>
@@ -91,7 +93,7 @@ const History = ({ players, generation, historyCount }) => {
             {row.hands.map((hand, index) => (hand.precision || hand.insuranceRefund) && <Muted as="small" key={`effects-${index}`}>
                 {hand.precision ? `정밀 보정 ${signedChips(hand.precision)}점` : `패배 보험 +${formatChips(hand.insuranceRefund)}칩`}
             </Muted>)}
-            {row.erasedCard && <Muted as="small">소거 {row.erasedCard.rank}{row.erasedCard.suit}</Muted>}
+            {row.erasedCard && <Muted as="small">소거 {cardLabel(row.erasedCard)}</Muted>}
             {row.nullifiedCard && !row.safeEffects && <Muted as="small">무효화 {row.nullifiedCard.rank}{row.nullifiedCard.suit}</Muted>}
             {row.safeEffects?.map((effect) => <Muted as="small" key={effect.type}>{safeEffectText(effect)}</Muted>)}
         </Record>)}

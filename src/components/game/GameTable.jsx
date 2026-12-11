@@ -2,8 +2,9 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { Coins, Crosshair, Spade } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_CATALOG } from "../../../shared/abilities.js";
+import { ABILITY_CATALOG, TURN_RULES_VERSION } from "../../../shared/abilities.js";
 import { cardStyleSlot } from "../../../shared/cosmetics.js";
+import { cardLabel } from "../../../shared/scoring.js";
 import { ChipAmount, signedChips } from "@/components/game/ChipAmount";
 import { GoldAmount, GoldAward } from "@/components/game/GoldAmount";
 import { HelpButton } from "@/components/game/HelpButton";
@@ -33,17 +34,19 @@ const resultExplanation = (hand, opponentHands, targetScore) => {
 };
 const cardPositions = (frame) => Object.values(frame.hands).map((hands) => hands.map(({ cards }) => cards.map(({ id }) => id)));
 
-const abilityDraws = ["ability-redraw", "ability-choice", "ability-specialChoice", "ability-copy", "ability-forcedDraw"];
+const abilityDraws = ["ability-redraw", "ability-choice", "ability-specialChoice", "ability-copy", "ability-forcedDraw", "ability-reroll", "ability-fusion"];
 const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, onTarget, animal, expression, instant }) => {
     let movement = move?.cardId === card.id ? move.kind : undefined;
     if (move?.changedIds?.includes(card.id)) {
         if (abilityDraws.includes(move.kind)) movement = "ability-draw";
-        if (["ability-reverse", "ability-nullify"].includes(move.kind)) movement = move.kind;
+        if (["ability-reverse", "ability-nullify", "ability-shield"].includes(move.kind)) movement = move.kind;
     }
+    if (move?.leavingIds?.includes(card.id)) movement = move.kind === "fusion-removing" && move.leavingIds.at(-1) === card.id ? "fusion-removing-last" : move.kind;
+    const chosen = Array.isArray(selected) ? selected.includes(card.id) : selected === card.id;
     const target = targeting && ids.includes(card.id);
     const selection = targeting ? {
-        as: "button", type: "button", disabled: !target, "aria-pressed": selected === card.id,
-        "aria-label": card.isHidden ? "비공개 카드 선택 불가" : `${card.rank} ${card.suit} 카드 선택`,
+        as: "button", type: "button", disabled: !target, "aria-pressed": chosen,
+        "aria-label": card.isHidden ? "비공개 카드 선택 불가" : `${cardLabel(card, " ")} 카드 선택`,
         onClick: () => onTarget(card.id)
     } : {};
     const candidate = preview?.includes(card.id) || (move?.kind === "erase-candidates" && move.targetIds?.includes(card.id));
@@ -51,7 +54,7 @@ const DealtCard = ({ card, move, targeting, ids, selected, preview, scheduled, o
     const resolved = (move?.kind === "random-selected" && move.selectedIds?.includes(card.id)) || movement === "erase-removing";
     const reservation = scheduled && `${ABILITY_CATALOG[scheduled.type].name} 예정 · 최종 정산에서 결정`;
     const animate = instant ? undefined : movement || resolved || move?.kind === "outcomes" || move?.changedIds?.includes(card.id)
-        ? `${move.sequence}:${movement ?? move.kind}` : selected === card.id ? "selected" : undefined;
+        ? `${move.sequence}:${movement ?? move.kind}` : chosen ? "selected" : undefined;
     return <CardSlot {...selection} data-table-card={card.id} data-erase-target={candidate ? "true" : undefined}
         data-ability-candidate={randomTarget || undefined} data-ability-target={resolved || undefined} data-safe-target={scheduled?.type}
         $target={target}>
@@ -69,7 +72,8 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
         <SeatMeta><Coins size={15} aria-hidden="true" /><ChipAmount value={frame.balances[player.id]} instant={instant} />
             <GoldAmount value={frame.gold[player.id]} onHelp={() => onHelp({ rule: "gold" })} /><span>{player.connected ? "접속 중" : "미접속"}</span></SeatMeta>
         {goldReward?.playerId === player.id && frame.showPayout && (!frame.hold || frame.move?.kind === "balances") &&
-            <GoldAward amount={goldReward.amount} animate={!instant && frame.move?.kind === "balances"} />}
+            <><GoldAward amount={goldReward.amount} animate={!instant && frame.move?.kind === "balances"} />
+                {goldReward.amount >= 3 && <Muted as="small">기본 1골드{goldReward.amount === 6 && " · 황금의 축복 ×2"} · 황금의 가호 ×3</Muted>}</>}
         {hands.length ? <Hands $multiple={multipleHands}>{hands.map((hand, index) => {
             const isActive = frame.stage === "player" && active && (frame.turn?.index ?? 0) === index && !hand.done;
             const label = multipleHands ? `핸드 ${index + 1}` : "핸드";
@@ -97,7 +101,8 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
                 {frame.showPayout && Boolean(hand.luckyBonus) && <small>기본 수익 {signedChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</small>}
                 {frame.showPayout && Boolean(hand.insuranceRefund) && <small>확정 베팅 {formatChips(hand.bet)}칩 · 기본 손실 {signedChips(-hand.bet)}칩 · 보험 반환 +{formatChips(hand.insuranceRefund)}칩</small>}
                 {frame.showPayout && <small>{formatChips(hand.paid)}칩 지급 · 순손익 {signedChips(hand.paid - hand.bet)}칩</small>}
-                {["player", "wager"].includes(frame.stage) && hand.done && <small>{mine && hand.reason === "stand" ? "스탠드" : "행동 완료"}</small>}
+                {["player", "wager"].includes(frame.stage) && hand.done && <small>
+                    {frame.rulesVersion >= TURN_RULES_VERSION || (mine && hand.reason === "stand") ? "스탠드" : "행동 완료"}</small>}
             </Hand>;
         })}</Hands> : <SeatWaiting $dealing={frame.stage === "dealing"}>{frame.bets[player.id] !== undefined ? `${formatChips(frame.bets[player.id])}칩 베팅 완료` : "카드 배분 대기"}</SeatWaiting>}
     </Seat>;

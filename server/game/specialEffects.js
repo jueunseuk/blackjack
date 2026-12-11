@@ -1,19 +1,75 @@
-import { ABILITY_REWORK_VERSION, PRECISION_VALUES, SPECIAL_CHOICE, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
-import { appendCard, beginChoice, discardCard, publicCards } from "./abilityEffects.js";
+import { randomUUID } from "node:crypto";
+
+import { ABILITY_CATALOG, ABILITY_REWORK_VERSION, PRECISION_VALUES, SPECIAL_CHOICE, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
+import { fusionPreview } from "../../shared/scoring.js";
+import { appendCard, beginChoice, discardCard, publicCards, realPublicCards } from "./abilityEffects.js";
+import { isRealCard } from "./cards.js";
 import { BUST_STRENGTH, handStrength, hasCardRoom, scoreHand } from "./roundRules.js";
 
 const nullifyCards = (hand) => publicCards(hand).filter((card) => !card.nullified);
 const stealCards = (round, own, other) => other.cards.length > 2 && hasCardRoom(round, own)
-    ? publicCards(other).filter((card) => !card.copy) : [];
+    ? realPublicCards(other) : [];
 const reserve = (round, playerId, targetId, type, cardId) => {
     (round.safeEffects ??= []).push({ playerId, targetId, type, cardId });
     return { sourceId: cardId, pending: true };
 };
 
-export const specialAvailableFor = (type, round) => type === SPECIAL_CHOICE ? round.rulesVersion >= SPECIAL_CHOICE_RULES_VERSION
-    : round.rulesVersion >= ABILITY_REWORK_VERSION || !["surgicalRemoval", "steal"].includes(type);
+export const specialAvailableFor = (type, round) => {
+    const min = ABILITY_CATALOG[type].minRules ?? (type === SPECIAL_CHOICE ? SPECIAL_CHOICE_RULES_VERSION
+        : ["surgicalRemoval", "steal"].includes(type) ? ABILITY_REWORK_VERSION : 0);
+    return (round.rulesVersion ?? 0) >= min;
+};
+
+const attackTargets = (cards, empty) => {
+    const otherCardIds = cards.filter((card) => !card.shielded).map(({ id }) => id);
+    return otherCardIds.length ? { otherCardIds } : { reason: cards.length ? "대상 카드가 모두 보호막으로 보호 중입니다." : empty };
+};
 
 export const specialEffects = {
+    shield: {
+        availability: ({ own }) => {
+            const cardIds = publicCards(own.hand).map(({ id }) => id);
+            return cardIds.length ? { cardIds } : { reason: "보호할 내 공개 카드가 필요합니다." };
+        },
+        apply: ({ own }, { cardId }) => {
+            own.hand.cards = own.hand.cards.map((card) => card.id === cardId ? { ...card, shielded: true } : card);
+            return { affected: [own], selectedIds: [cardId] };
+        }
+    },
+    reorder: {
+        availability: ({ round }) => round.deck.length >= 3 ? {} : { reason: "덱에 다음 카드 세 장이 필요합니다." },
+        apply: ({ round, own }) => {
+            round.choice = { playerId: own.id, ability: "reorder", options: round.deck.slice(-3).reverse() };
+            return {};
+        }
+    },
+    goldenGrace: {
+        apply: ({ round, own }) => {
+            (round.goldenGrace ??= {})[own.id] = true;
+            return { pending: true };
+        }
+    },
+    fusion: {
+        availability: ({ own }) => {
+            const cardIds = publicCards(own.hand).map(({ id }) => id);
+            return cardIds.length >= 2 ? { cardIds } : { reason: "융합할 내 공개 카드 두 장이 필요합니다." };
+        },
+        apply: ({ round, own, target }, { cardIds }, { prepare }) => {
+            const { hand } = own;
+            const { fusionValue } = fusionPreview(hand.cards, cardIds, target, round.event, hand.precision);
+            const removed = hand.cards.filter(({ id }) => cardIds.includes(id));
+            for (const card of removed) discardCard(round, hand, card);
+            const fused = { id: prepare(randomUUID), fusionValue };
+            appendCard(hand, fused);
+            return { affected: [own], selectedIds: [fused.id], fusionSources: cardIds, removedCount: removed.filter(isRealCard).length };
+        }
+    },
+    failSafe: {
+        apply: ({ round, own }) => {
+            (round.failSafe ??= {})[own.id] = true;
+            return { pending: true };
+        }
+    },
     [SPECIAL_CHOICE]: {
         availability: ({ round, own }) => {
             if (!hasCardRoom(round, own.hand)) return { reason: "내 핸드에 카드 한 장을 추가할 수 있어야 합니다." };
@@ -29,10 +85,7 @@ export const specialEffects = {
         }
     },
     nullify: {
-        availability: ({ opponents }) => {
-            const otherCardIds = opponents.flatMap(({ hand }) => nullifyCards(hand).map(({ id }) => id));
-            return otherCardIds.length ? { otherCardIds } : { reason: "무효화할 수 있는 상대 공개 카드가 없습니다." };
-        },
+        availability: ({ opponents }) => attackTargets(opponents.flatMap(({ hand }) => nullifyCards(hand)), "무효화할 수 있는 상대 공개 카드가 없습니다."),
         apply: ({ round, own, opponents }, { otherCardId }) => {
             const target = opponents.find(({ hand }) => hand.cards.some(({ id }) => id === otherCardId));
             if (round.rulesVersion >= ABILITY_REWORK_VERSION) return reserve(round, own.id, target.id, "nullify", otherCardId);
@@ -62,10 +115,8 @@ export const specialEffects = {
         }
     },
     steal: {
-        availability: ({ round, own, opponents: [other] }) => {
-            const otherCardIds = stealCards(round, own.hand, other.hand).map(({ id }) => id);
-            return otherCardIds.length ? { otherCardIds } : { reason: "강탈할 실제 공개 카드와 양쪽 핸드의 카드 수를 확인해 주세요." };
-        },
+        availability: ({ round, own, opponents: [other] }) =>
+            attackTargets(stealCards(round, own.hand, other.hand), "강탈할 실제 공개 카드와 양쪽 핸드의 카드 수를 확인해 주세요."),
         apply: ({ round, own, opponents: [other] }, { otherCardId }) => reserve(round, own.id, other.id, "steal", otherCardId),
         simulate: (round, own, other, cardId) => {
             const card = stealCards(round, own, other).find(({ id }) => id === cardId);
@@ -91,6 +142,8 @@ export const resolveSafeEffects = (round, targetScore, folded) => {
         const { playerId, targetId, type, cardId } = effect;
         const [own] = round.hands[playerId];
         const [other] = round.hands[targetId];
+        const protectedCard = publicCards(other).find(({ id, shielded }) => id === cardId && shielded);
+        if (protectedCard) return { ...effect, status: "returned", blocked: true, card: protectedCard };
         const preview = specialEffects[type].simulate(round, own, other, cardId);
         if (!preview) return { ...effect, status: "returned" };
         const ownBefore = strength(own);

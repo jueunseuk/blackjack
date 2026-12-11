@@ -2,10 +2,11 @@ import { Link } from "react-router-dom";
 import styled from "styled-components";
 
 import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath, LEGACY_CHOICE, NORMAL_ABILITIES,
-    NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
+    NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, TURN_RULES_VERSION } from "../../../shared/abilities.js";
 import { AbilityIcon } from "@/components/abilities/AbilityCard";
 import { ABILITY_COUNT_RANGE, DEFAULTS, HAND_LIMIT } from "@/constants/app";
 import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
+import { newAbilityDetails, newAbilityVisuals } from "@/guide/documents/turnAbilities";
 
 const randomDetails = {
     undo: {
@@ -143,16 +144,22 @@ const visuals = {
     ]
 };
 
-export const AbilityGuideDetails = ({ type, rulesVersion }) => {
+export const AbilityGuideDetails = ({ type, rulesVersion = TURN_RULES_VERSION }) => {
     const ability = abilityDefinition(type, rulesVersion);
     if (rulesVersion < ABILITY_REWORK_VERSION) return <Detail><p>{ability.help}</p><p>{ability.condition}</p></Detail>;
-    const { text, condition = ability.condition, note, examples } = type === LEGACY_CHOICE ? legacyChoice : randomDetails[type] ?? specialDetails[type];
+    const { text, condition = ability.condition, note, examples } = type === LEGACY_CHOICE ? legacyChoice : randomDetails[type] ?? specialDetails[type] ?? newAbilityDetails[type];
+    const currentAttack = rulesVersion >= TURN_RULES_VERSION && ["swap", "erase", "forcedDraw", "donate"].includes(type);
     return <Detail>
         <h3>핵심 효과</h3><p>{ability.short}</p>
-        <h3>사용 방법과 조건</h3><p>{condition}</p><p>{text}</p>
+        <h3>사용 방법과 조건</h3><p>{condition}</p><p>{currentAttack ? text.replace("상대의 스탠드 상태는 유지됩니다.", "카드를 받은 상대의 스탠드가 해제됩니다.") : text}</p>
+        {currentAttack && <GuideNote>실제로 상대 카드가 바뀌면 상대의 스탠드가 해제됩니다. 현재 차례는 이어지며 이후 패스 또는 스탠드로 상대에게 넘길 수 있습니다. 보호막에 막혀 카드가 그대로라면 스탠드도 유지됩니다.</GuideNote>}
         {type === SPECIAL_CHOICE && <p>예상 점수는 현재 내 핸드에 후보 한 장을 더한 값입니다. 에이스, 마이너스·황금 카드·반전 등과 현재 보정을 다시 계산합니다. 무효화나 강탈의 정산 효과는 포함하지 않으며 최종 승패는 정산에서 결정됩니다. 받은 카드 한 장으로 목표를 맞춰도 내추럴은 되지 않습니다.</p>}
         {note && <GuideNote>{note}</GuideNote>}
-        {examples.map(([title, situation, action, result], index) => <GuideExample key={title} title={title} situation={situation} action={action} result={result} {...visuals[type]?.[index]} />)}
+        {examples.map(([title, situation, action, result], index) => <GuideExample key={title} title={title} situation={situation} action={action}
+            result={currentAttack ? result.replace("상대에게 카드 차례가 돌아가지는 않습니다.", "상대의 스탠드가 해제되어 다음에 행동할 수 있습니다.")
+                .replace("상대의 스탠드는 유지됩니다.", "상대는 이전에 스탠드했더라도 다시 행동할 수 있습니다.")
+                .replace("이 상태로 스탠드해 이길 수 있습니다.", "상대가 이후 19점을 유지하면 정산에서 이깁니다.") : result}
+            {...(visuals[type] ?? newAbilityVisuals[type])?.[index]} />)}
     </Detail>;
 };
 
