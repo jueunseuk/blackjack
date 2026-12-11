@@ -8,19 +8,21 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
     const inventories = Object.fromEntries(IDS.map((id) => [id, structuredClone(initialInventories[id] ?? { specialAbilities: {} })]));
     const paid = new Set();
     const receipts = new Map();
+    const gameReceipts = new Map();
     const purchases = new Map();
     const credited = new Set();
     return {
         read: async () => current,
         readSnapshot: async (lookup) => ({ before: current, gold: { ...gold }, inventories: structuredClone(inventories),
-            receipt: lookup ? structuredClone(receipts.get(`${lookup.id}:${lookup.requestId}`) ?? null) : null }),
+            receipt: lookup ? structuredClone((lookup.scope === "game" ? gameReceipts : receipts).get(`${lookup.id}:${lookup.requestId}`) ?? null) : null }),
         readBroadcast: async () => ({ before: current, gold: { ...gold } }),
         readGold: async () => ({ ...gold }),
         commit: async (before, after, entries, reward, { inventories: updates = [], transaction, creditedReceipts = [] } = {}) => {
             if (current !== before) return false;
             if (reward && paid.has(reward.roundId)) throw new Error("GOLD_SETTLEMENT_CONFLICT");
             const receiptKey = transaction && `${transaction.id}:${transaction.receipt.requestId}`;
-            if (receiptKey && receipts.has(receiptKey)) return false;
+            const ledger = transaction?.scope === "game" ? gameReceipts : receipts;
+            if (receiptKey && ledger.has(receiptKey)) return false;
             current = after;
             for (const { generation = 0, index, record } of entries) results.set(`${generation}:${index}`, record);
             if (reward) {
@@ -31,8 +33,8 @@ export const memoryRepository = (initialGold = {}, initialInventories = {}) => {
             for (const key of creditedReceipts) credited.add(key);
             if (receiptKey) {
                 if (transaction.gold !== undefined) gold[transaction.id] = transaction.gold;
-                receipts.set(receiptKey, structuredClone(transaction.receipt));
-                purchases.set(receiptKey, transaction.receipt.time);
+                ledger.set(receiptKey, structuredClone(transaction.receipt));
+                if (ledger === receipts) purchases.set(receiptKey, transaction.receipt.time);
             }
             return true;
         },

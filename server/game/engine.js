@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 
 import { PASS_LIMIT, TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { CHIP_SINK_RULES_VERSION, settlementFee } from "../../shared/economy.js";
 import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { goldMultiplier } from "../../shared/strategy.js";
 import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
@@ -77,6 +78,7 @@ export const publicHands = (round, ownerId, actorId, targetScore = round.targetS
             Object.assign(view, { result: hand.result, paid: hand.paid });
             if (hand.luckyBonus) view.luckyBonus = hand.luckyBonus;
             if (hand.insuranceRefund) view.insuranceRefund = hand.insuranceRefund;
+            if (hand.settlement) view.settlement = hand.settlement;
         }
         return view;
     });
@@ -141,6 +143,15 @@ const settle = (state, now, foldedBy = null) => {
                     else player.perfectHands = (player.perfectHands ?? 0) + 1;
                 }
                 player.busts += Number(strength === BUST_STRENGTH);
+            }
+            if (round.rulesVersion >= CHIP_SINK_RULES_VERSION) {
+                const returnsBet = isWin(hand.result) || hand.result === "PUSH";
+                const returnedPrincipal = returnsBet ? bet : 0;
+                const grossPayout = hand.paid;
+                const winningProfit = isWin(hand.result) ? grossPayout - returnedPrincipal - (hand.insuranceRefund ?? 0) : 0;
+                const fee = settlementFee(winningProfit);
+                hand.settlement = { returnedPrincipal, winningProfit, grossPayout, fee };
+                hand.paid = grossPayout - fee;
             }
             player.chips += hand.paid;
             player.hands++;

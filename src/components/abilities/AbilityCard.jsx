@@ -52,7 +52,7 @@ const CardArt = ({ type }) => <Artwork aria-hidden="true">
         <AbilityIcon type={type} size={28} />
     </Artwork>;
 
-export const AbilityCard = ({ type, count, reason, rulesVersion, selected = false, pending = false, consumed = false, onSelect, onInfo }) => {
+export const AbilityCard = ({ type, count, reason, rulesVersion, selected = false, pending = false, consumed = false, revealDelay, onSelect, onInfo }) => {
     const ability = abilityDefinition(type, rulesVersion);
     const special = ability.category === SPECIAL_ABILITY;
     const label = ability.safe ? "안전 발동" : ability.random || ability.selection === "random" ? "RANDOM"
@@ -88,7 +88,7 @@ export const AbilityCard = ({ type, count, reason, rulesVersion, selected = fals
         onPointerDown: handlePressStart, onPointerMove: handlePressMove, onPointerUp: clearHold, onPointerCancel: clearHold, onPointerLeave: clearHold,
         onContextMenu: (event) => { if (opened.current) event.preventDefault(); }
     } : {};
-    return <Card $color={ability.color} $rim={rarityColor[ability.rarity] ?? ability.color} $special={special} $selected={selected} $consumed={consumed}>
+    return <Card $color={ability.color} $rim={rarityColor[ability.rarity] ?? ability.color} $special={special} $selected={selected} $consumed={consumed} $revealDelay={revealDelay}>
         <Face {...action} $interactive={!!onSelect}>
             <Meta><span>{label}</span>{count != null && <Count>×{formatChips(count)}</Count>}</Meta>
             <CardArt type={type} />
@@ -101,6 +101,7 @@ export const AbilityCard = ({ type, count, reason, rulesVersion, selected = fals
 };
 
 const resolved = keyframes`from { box-shadow: 0 0 0 2px var(--ability); } to { box-shadow: 0 4px 12px #0004; }`;
+const revealed = keyframes`from { opacity: 0; transform: translateY(6px) rotateY(24deg); } to { opacity: 1; transform: none; }`;
 const Card = styled.article`
     --ability: ${({ $color }) => $color}; --rim: ${({ $rim }) => $rim};
     isolation: isolate; display: grid; grid-template-rows: 1fr auto; min-width: 0; height: 100%;
@@ -111,6 +112,7 @@ const Card = styled.article`
     ${({ $special }) => $special && css`outline: 1px solid color-mix(in srgb,var(--rim) 27%,transparent); outline-offset: -4px;`}
     ${({ $selected }) => $selected && css`box-shadow: 0 0 0 2px color-mix(in srgb,var(--ability) 40%,transparent);`}
     ${({ $consumed }) => $consumed && css`animation: ${resolved} ${motion.card}ms ${motion.ease} both;`}
+    ${({ $revealDelay }) => $revealDelay != null && css`animation: ${revealed} ${motion.card}ms ${motion.ease} ${$revealDelay}ms both;`}
     @media (hover: hover) { &:has(button:not(:disabled):hover) { transform: translateY(-3px); } }
 `;
 const Face = styled.div`

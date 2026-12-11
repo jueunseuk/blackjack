@@ -73,7 +73,7 @@ it("정산 뒤에 비공개 점수·복구를 평가하고 공동 라운드는 �
     expect((await request("room", a.cookie)).data.achievementNotices.map(({ id }) => id)).toContain("RECOVER");
     const { live } = JSON.parse(await repository.read()).achievements;
     expect(live.players.PLAYER_ONE).toMatchObject({ "cards.hits": 2, "negative.gained": 1, "score.exceeded": 1, "score.recovered": 1 });
-    expect(settled.data.players.map(({ chips: balance, gold }) => [balance, gold])).toEqual([[1300, 1], [1100, 0]]);
+    expect(settled.data.players.map(({ chips: balance, gold }) => [balance, gold])).toEqual([[1295, 1], [1100, 0]]);
 }, {
     deckFactory: chips(["K", "9", "8", "8", "4", "-3"]),
     achievementDefinitions: [
@@ -171,7 +171,7 @@ it("보상 저장 실패와 응답 유실을 복구하고 무료 칩·라운드 
     const [lost, result] = await Promise.all([claim(), request("game/action", b.cookie, "POST", stand)]);
     repository.commit = commit;
     expect([lost.status, result.status]).toEqual([503, 200]);
-    expect((await claim()).data.wallet).toMatchObject({ chips: 1310, gold: 1, economy: { freeChipsReceived: 3 } });
+    expect((await claim()).data.wallet).toMatchObject({ chips: 1305, gold: 1, economy: { freeChipsReceived: 3 } });
     expect((await request("statistics/history", a.cookie)).data.rows).toHaveLength(2);
 }, {
     startTime: CHIP_ACCRUAL_INTERVAL - 1000,

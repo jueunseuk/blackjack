@@ -138,7 +138,7 @@ test("재배치 후보 복구와 6골드·안전장치 공개 범위를 실제 �
         await expect(tv.getByText("승리 골드 ×6", { exact: true })).toBeAttached();
         await command(a, "game/action", { action: "stand" });
         await command(b, "game/action", { action: "stand" });
-        await expect(tv.getByText(/20칩.*6골드|\+10칩 · \+6골드/).first()).toBeAttached();
+        await expect(tv.getByText("+9칩 · +6골드", { exact: true })).toBeAttached();
         await visual(tv, info, "tv-gold");
         await next(a, b);
         await button(a, "히트").click();

@@ -224,7 +224,7 @@ it.each([[false, false, 1], [true, false, 2], [false, true, 3], [true, true, 6]]
     f.play(a, "stand");
     const rows = f.play(b, "stand");
     expect(rows.map(({ goldEarned }) => goldEarned ?? 0)).toEqual([amount, 0]);
-    expect(rows.map(({ hands }) => hands[0].paid)).toEqual([20, 0]);
+    expect(rows.map(({ hands }) => hands[0].paid)).toEqual([19, 0]);
 });
 
 it("가호 사용자 패배에는 배율을 옮기지 않고 폴드 승리와 무승부도 기존 보상 정책을 따른다", () => {

@@ -22,10 +22,14 @@ export const summarizeRound = (rows) => byPlayer((id) => {
     if (!row?.hands?.length) return null;
     const paid = row.hands.reduce((sum, hand) => sum + (hand.paid ?? 0), 0);
     const bet = row.totalBet ?? row.hands.reduce((sum, hand) => sum + (hand.bet ?? 0), 0);
+    const settlement = row.hands.some((hand) => hand.settlement) && {
+        winningProfit: row.hands.reduce((sum, hand) => sum + (hand.settlement?.winningProfit ?? 0), 0),
+        settlementFee: row.hands.reduce((sum, hand) => sum + (hand.settlement?.fee ?? 0), 0)
+    };
     return { bet, paid, net: paid - bet, gold: row.goldEarned ?? 0,
         outcomes: row.hands.map(({ result }) => result),
         lucky: row.hands.reduce((sum, hand) => sum + (hand.luckyBonus ?? 0), 0),
-        insurance: row.hands.reduce((sum, hand) => sum + (hand.insuranceRefund ?? 0), 0) };
+        insurance: row.hands.reduce((sum, hand) => sum + (hand.insuranceRefund ?? 0), 0), ...settlement };
 });
 export const recordScore = (score, round) => {
     if (!IDS.every((id) => round[id])) return;

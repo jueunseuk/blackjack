@@ -3,6 +3,7 @@ import styled from "styled-components";
 
 import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath, LEGACY_CHOICE, NORMAL_ABILITIES,
     NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, TURN_RULES_VERSION } from "../../../shared/abilities.js";
+import { ABILITY_REROLL_COST } from "../../../shared/economy.js";
 import { AbilityIcon } from "@/components/abilities/AbilityCard";
 import { ABILITY_COUNT_RANGE, DEFAULTS, HAND_LIMIT } from "@/constants/app";
 import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
@@ -182,7 +183,7 @@ const AbilityTiming = () => <GuideNote>두 종류 모두 배분을 마친 뒤 <b
 export const Abilities = () => <>
     <p><b>{ABILITY_LABELS[NORMAL_ABILITY]}(Random Abilities)</b>는 게임을 시작할 때 무작위로 지급됩니다. 능력에 따라 정해진 효과가 적용되거나 서버가 공개 카드·덱에서 대상을 정합니다.</p>
     <GuideContents label="랜덤 능력 목차" groups={[
-        { title: "시스템 이해", entries: [["random-use", "획득과 사용"]] },
+        { title: "시스템 이해", entries: [["random-use", "획득과 사용"], ["ability-reroll", "랜덤 능력 전체 재추첨"]] },
         { title: `능력 종류 · ${random.length}종`, features: true, entries: contents(random) },
         { title: "관련 정보", entries: [["comparison", "두 능력 비교"], [LEGACY_CHOICE, "이전 랜덤 선택 규칙"]] }
     ]} />
@@ -192,6 +193,19 @@ export const Abilities = () => <>
         <p><b>능력 카드 → 랜덤 능력</b>에서 카드와 사용 조건을 확인하고 능력을 확정하세요. <b>RANDOM</b>이 붙은 카드의 대상은 허용된 공개 후보 중 서버가 같은 확률로 골라 주거나 덱의 다음 카드로 결정됩니다. 사용하면 해당 능력 한 개가 빠지고, 남은 수량은 다음 라운드로 이어지다가 게임 종료 때 사라집니다.</p>
         <p>아래는 새 게임의 규칙입니다. 이전 규칙으로 시작한 게임을 이어 갈 때는 해당 라운드의 능력 카드 도움말을 확인하세요.</p>
         <GuideNote>아래 예시는 문장에 따로 적은 경우를 제외하고 이벤트·보정이 없는 카드 차례를 가정합니다. 무작위 선택이나 드로우는 가능한 결과 한 가지이며, 상대의 전체 핸드와 점수는 설명을 위해 표시했습니다. 실제 플레이 중에는 내 화면에 상대 공개 카드만 보입니다.</GuideNote>
+    </Section>
+    <Section id="ability-reroll" title="랜덤 능력 전체 재추첨">
+        <p>새로 받은 구성을 바꾸고 싶다면 첫 라운드의 베팅 수락 전에 <b>능력 카드 → 랜덤 능력 → 전체 재추첨</b>을 선택하세요. {ABILITY_REROLL_COST}칩을 사용해 게임당 플레이어별로 한 번 이용합니다. 현재 목록 전체를 교체하며, 방에서 정한 동일 수량을 기존 확률로 뽑습니다. 같은 능력이나 같은 구성도 다시 나올 수 있습니다.</p>
+        <p>확정한 거래는 취소할 수 없으며 사용한 칩은 영구 소멸합니다. 새로고침하거나 재접속해도 이용 상태가 유지되고, 새 게임을 시작하면 기회가 다시 생깁니다. 스페셜 능력은 그대로 보관됩니다.</p>
+        <GuideTable headers={["기능", "교체하는 대상"]} rows={[
+            ["랜덤 능력 전체 재추첨 (Ability Reroll)", "게임 시작 때 받은 랜덤 능력 전체"],
+            [<Link to="#redraw">재추첨 (Redraw)</Link>, "내 마지막 공개 카드 한 장"],
+            [<Link to="#reroll">리롤 (Reroll)</Link>, "내 공개 카드 전체"]
+        ]} />
+        <GuideExample title="200칩에서 능력 목록 다시 뽑기" situation={`보유 칩은 200개이며 기본 설정으로 랜덤 능력 ${DEFAULTS.abilityCount}개를 받았습니다.`}
+            action={`첫 베팅 수락 전에 전체 재추첨을 열고 ${ABILITY_REROLL_COST}칩 사용을 확정합니다.`}
+            result={`랜덤 능력 ${DEFAULTS.abilityCount}개를 모두 교체합니다. 지갑에는 ${200 - ABILITY_REROLL_COST}칩이 남고, 이번 게임의 재추첨 횟수는 0회입니다.`}
+            changes={[["보유 칩", "200칩", `${200 - ABILITY_REROLL_COST}칩`], ["남은 재추첨 횟수", "1회", "0회"]]} />
     </Section>
     <AbilityEntries entries={random} />
     <Section id="comparison" title="랜덤 능력과 스페셜 능력 비교">

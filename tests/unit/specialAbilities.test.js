@@ -481,7 +481,7 @@ it("스탠드한 상대의 공개 카드를 강탈할 수 있고 내추럴을 �
     expect(special(two, "steal", { otherCardId: cardId })).toBeNull();
     const [, b] = action(two, "stand");
     expect(b.safeEffects[0]).toMatchObject({ status: "returned" });
-    expect(b.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 250 });
+    expect(b.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 243 });
 });
 
 it("안전 발동 예약의 대상이 사라지거나 폴드하면 예약 당시 카드에 효과를 덧붙이지 않는다", () => {

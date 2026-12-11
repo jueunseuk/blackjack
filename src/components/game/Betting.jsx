@@ -1,6 +1,7 @@
 import { useState } from "react";
 import styled, { keyframes } from "styled-components";
 
+import { SETTLEMENT_FEE_MIN, SETTLEMENT_FEE_PERCENT } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
 import { HelpButton } from "@/components/game/HelpButton";
 import { BET_STEP, formatChips } from "@/constants/app";
@@ -25,12 +26,13 @@ const BetAmount = ({ min, max, start, committed, disabled, label, onSubmit, onCa
     </BetStack>;
 };
 
-export const Betting = ({ settings, me, other, starterId, offer, limits, actions, disabled, command }) => {
+export const Betting = ({ settings, me, other, starterId, offer, limits, actions, disabled, command, withSettlementFee }) => {
     const canPropose = actions.includes("propose");
     const actor = offer?.playerId ?? starterId;
     const name = actor === me.id ? me.name : other.name;
     return <BetPanel><BetStack>
         <BetHead><h2>초기 베팅</h2><Muted>최소 {formatChips(settings.min)}칩 · 최대 {formatChips(settings.max)}칩</Muted></BetHead>
+        {withSettlementFee && <Muted as="small">승리 배당의 {SETTLEMENT_FEE_PERCENT}%를 정산 수수료로 차감합니다. 최소 수수료는 {SETTLEMENT_FEE_MIN}칩입니다.</Muted>}
         {offer ? <Offer $incoming={offer.responderId === me.id}><strong>{name} 제안 · {formatChips(offer.amount)}칩</strong>
             <Muted as="small">{offer.responderId === me.id ? "수락하면 두 플레이어에게 같은 금액이 차감됩니다." : `${other.name}님의 확인을 기다리고 있어요.`}</Muted>
         </Offer> : <Muted>{name}님의 제안 차례입니다. 수락 전에는 칩이 차감되지 않아요.</Muted>}

@@ -5,6 +5,7 @@ import styled, { css, keyframes } from "styled-components";
 import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, waitsForCards, NORMAL_ABILITY, PRECISION_VALUES,
     SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
 import { cardStyleSlot } from "../../../shared/cosmetics.js";
+import { ABILITY_REROLL_COST } from "../../../shared/economy.js";
 import { cardLabel, fusionPreview, score } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { signedChips } from "@/components/game/ChipAmount";
@@ -127,7 +128,7 @@ const Reorder = ({ options, disabled, busy, obscured, onChoose }) => {
 };
 
 export const GameAbilities = ({ view, me, other, selected, item, targetCards, hand, round, disabled, busy, instant, settings,
-    choiceObscured, onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
+    choiceObscured, reroll, rerolled, onReroll, onSelect, onAdjust, onCancel, onUse, onChoose, onHelp }) => {
     const [tab, setTab] = useState(settings.abilities ? NORMAL_ABILITY : SPECIAL_ABILITY);
     const categoryLabel = ABILITY_LABELS[tab];
     const { choice, remaining, used, special } = view;
@@ -165,14 +166,24 @@ export const GameAbilities = ({ view, me, other, selected, item, targetCards, ha
                     <Button key={category} aria-pressed={tab === category} onClick={() => { setTab(category); onCancel(); }}>{label}</Button>)}
             </Categories>
             <Muted as="small">{chosen ? `이번 라운드에 ${abilityDefinition(chosen, round.rulesVersion).name} 사용 완료` : "내 카드 차례에 분류별 한 번 사용"}{!showSpecial && ` · 상대 랜덤 능력 ${remaining[other.id]}개`}</Muted>
-            {items.length > 0 && <AbilityRail role="group" aria-label={`${categoryLabel} 카드`}>
-                {items.map((entry) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
+            {items.length > 0 && <AbilityRail key={rerolled && !showSpecial ? "replaced" : tab} role="group" aria-label={`${categoryLabel} 카드`}>
+                {items.map((entry, index) => <AbilityCard key={entry.type} type={entry.type} rulesVersion={round.rulesVersion} count={entry.count} selected={item?.id === entry.id}
+                    revealDelay={rerolled && !showSpecial && !instant ? index * 45 : undefined}
                     reason={entry.reason ?? (entry.count === 0 ? "이번 라운드에서 이미 사용했습니다." : disabled ? "현재 카드 조작이 잠겨 있습니다." : undefined)}
                     pending={busy && item?.id === entry.id} consumed={entry.type === chosen && entry.count === 0}
                     onSelect={() => onSelect(entry.id)} onInfo={onHelp} />)}
             </AbilityRail>}
             {!items.length && <Muted as="small">{showSpecial ? "보유한 스페셜 능력이 없습니다."
                 : settings.abilities ? "보유한 랜덤 능력이 없습니다." : "이 게임은 랜덤 능력 지급이 꺼져 있습니다."}</Muted>}
+            {reroll && !showSpecial && <RerollPanel aria-label="랜덤 능력 전체 재추첨">
+                <div>
+                    <strong>랜덤 능력 전체 재추첨</strong>
+                    <Muted as="small" role="status">{rerolled && `${ABILITY_REROLL_COST}칩 차감 · `}{reroll.remaining ? `${ABILITY_REROLL_COST}칩 · 플레이어별 게임당 1회` : "남은 횟수 0/1"}</Muted>
+                    {reroll.reason && <Muted as="small" id="ability-reroll-reason">{reroll.reason}</Muted>}
+                </div>
+                {reroll.remaining > 0 && <Button type="button" aria-haspopup="dialog" aria-describedby={reroll.reason ? "ability-reroll-reason" : undefined}
+                    disabled={disabled || !!reroll.reason} onClick={onReroll}>전체 재추첨</Button>}
+            </RerollPanel>}
             {item && <Confirm role="group" aria-label={`${categoryLabel} 사용 확인`}>
                 <strong>{ability.name}</strong><p>{ability.help}</p>
                 {showSpecial && <Muted as="small">{ability.safe ? "한 개를 예약합니다. 정상 정산에서 미발동하면 반환합니다. 폴드와 게임 취소에는 소모가 확정됩니다."
@@ -208,6 +219,12 @@ const AbilityRail = styled.div`
     display: grid; grid-auto-flow: column; grid-auto-columns: clamp(145px, 47%, 164px); justify-content: start;
     gap: 8px; padding: 5px 4px 8px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin;
     > article { scroll-snap-align: start; }
+`;
+const RerollPanel = styled.section`
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px;
+    border-top: 1px solid ${({ theme }) => theme.border}; padding: 10px 2px 0;
+    > div { display: grid; gap: 3px; }
+    strong { font-size: .875rem; }
 `;
 const Confirm = styled(Stack)`background: ${({ theme }) => theme.bg}; border-radius: 8px; padding: 10px; gap: 8px; font-size: .875rem;`;
 const PointButton = styled(Button)`

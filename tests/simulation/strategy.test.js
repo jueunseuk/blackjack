@@ -389,8 +389,8 @@ it("시간 적립·대량 교환과 20라운드 반복 폴드의 장부를 검�
     expect(bonusAt100).toBe(2000);
     const alternating = await simulateFold(CHIP_RESCUE_MIN, false);
     const relieved = await simulateFold(CHIP_RESCUE_TARGET, true);
-    expect(alternating).toEqual({ chips: [100, 100], gold: [10, 10], rescues: 0 });
-    expect(relieved).toEqual({ chips: [10, 210], gold: [0, 20], rescues: 20 });
+    expect(alternating).toEqual({ chips: [90, 90], gold: [10, 10], rescues: 0 });
+    expect(relieved).toEqual({ chips: [10, 190], gold: [0, 20], rescues: 20 });
     console.log("ECONOMY_BALANCE", JSON.stringify({
         daily, after30Days: player.freeChipsReceived, bonusAt100, alternating, relieved,
         alternatingExchange: alternating.gold.map((quantity) => exchangeQuote(quantity).chips),

@@ -17,6 +17,10 @@ const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
+    chipSink: {
+        initialChips: "100", roundDecks: [["9", "8", "K", "8"], ["9", "9", "8", "8"]],
+        abilities: ["undo", "redraw", "reverse", "swap", "copy", "reroll", "donate", "goldenBlessing", "erase"]
+    },
     turnExpansion: {
         target: 27, rules: [12, 99, 12, 99, 12, 99],
         roundDecks: [["K", "8", "9", "7", "8", "4", "-2", "6", "3", "K", "5"]],

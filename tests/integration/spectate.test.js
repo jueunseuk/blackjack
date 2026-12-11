@@ -113,7 +113,7 @@ it("같은 라운드를 한 번 정산하고 커서 재시도·초과·취소·�
     expect(result.events.filter(({ type }) => type === "ROUND_SETTLED")).toHaveLength(1);
     expect(result.events.map(({ type }) => type)).toEqual(expect.arrayContaining(["CARD_DRAWN", "WAGER_OFFERED", "WAGER_REFUNDED", "ROUND_FOLDED", "CARD_REVEALED", "ACHIEVEMENTS"]));
     expect(result.game.round.hands[ids[0]][0].cards[0].id).toBe(first.game.round.hands[ids[0]][0].cards[0].id);
-    expect(result.game.round.result[ids[0]]).toMatchObject({ net: 100, paid: 200, gold: 1 });
+    expect(result.game.round.result[ids[0]]).toMatchObject({ net: 95, paid: 195, gold: 1, winningProfit: 100, settlementFee: 5 });
     expect(result.game.score).toMatchObject({ rounds: 1, draws: 0, wins: { [ids[0]]: 1 }, net: { [ids[1]]: -100 } });
     expect((await stateFor(request, cookie, result.cursor)).data.events).toEqual([]);
     expect((await stateFor(request, cookie, result.cursor.replace(/\.\d+$/, ".999999"))).data).toMatchObject({ reset: true, events: [] });
