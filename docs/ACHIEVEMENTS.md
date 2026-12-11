@@ -37,6 +37,8 @@
 
 `GROUP` 조회는 `play.gamesPlayed`, `play.roundsCompleted`, `play.normalRounds`, `play.foldRounds`, `play.gamesStarted`, `play.gamesCompleted`, `play.gamesCancelled`, `play.roundsStarted`, `play.roundsCancelled`, `bet.initialConfirmed`, `bet.roundsWithAdditional`, `score.targets.<점수>`와 `event.rounds`·종류별 이벤트 지표를 지원합니다. 기타 공통 조건은 `SUM`·`EACH` 또는 개별 평가를 사용합니다.
 
+버전 10의 `bet.paid`와 `bet.net`은 정산 수수료를 차감한 실제 지급액을 사용합니다. 최고 보유 칩은 확정 잔액을 관측하며 승패, 확정 원금과 행운의 숫자 보너스 지표는 기존 의미를 유지합니다. 랜덤 능력 전체 재추첨은 게임 거래 영수증으로 보존합니다. 능력 사용, 카드 획득, 상점 구매 지표의 집계 대상에서 제외하며 기존 백필을 이어갑니다.
+
 ## 백필과 실시간 경계
 
 1. 기존 방을 처음 처리하는 커밋에서 활성 기록 세대·행 수와 초기화 가능한 통계를 스냅샷으로 남깁니다. 이후 정산과 거래는 별도의 `live` 집계에 포함합니다. 공개 전 카드·점수는 라운드 내부에 집계하고 정산에서 함께 반영합니다. 취소는 공개 행동과 실제 환급을 집계합니다.

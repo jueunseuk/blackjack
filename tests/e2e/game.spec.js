@@ -322,7 +322,7 @@ test("두 화면에서 초기 금액 협의, 21점 초과 복구, 벳·레이즈
         await expect(covered(b)).toHaveCount(0);
         const { game, players } = await heartbeat(b);
         expect(game.round.phase).toBe("ROUND_RESULT");
-        expect(players.map(({ chips, foldWins, foldLosses }) => [chips, foldWins, foldLosses])).toEqual([[780, 0, 1], [1220, 1, 0]]);
+        expect(players.map(({ chips, foldWins, foldLosses }) => [chips, foldWins, foldLosses])).toEqual([[780, 0, 1], [1209, 1, 0]]);
         await expect(await openLog(b)).toContainText("미수락 베팅 50칩");
         await nextRound(a, b, 2);
         await expect(b.getByText("초기 베팅 제안 차례", { exact: true })).toBeVisible();
@@ -411,7 +411,7 @@ test("설정에서 덱 구성을 미리 보고 목표 25점으로 새로고침 �
         await expect(action(a, "히트")).toBeEnabled();
         await action(a, "스탠드").click();
         await action(b, "스탠드").click();
-        await expect(seat(a)).toContainText("200칩 지급");
+        await expect(seat(a)).toContainText("최종 지급액 195칩");
         await action(a, "대기실로 돌아가기").click();
         await action(a, "기본값 불러오기").click();
         await expect(chance(a)).toHaveValue("30");
@@ -460,7 +460,7 @@ test("목표 22점의 퍼펙트 핸드를 공개 후 정산하고 마이너스 �
         await expect(seat(b)).toContainText("OVER 22");
         await expect(seat(b)).not.toContainText("마이너스 카드를 획득하면");
         await action(b, "스탠드").click();
-        await expect(seat(a)).toContainText("250칩 지급");
+        await expect(seat(a)).toContainText("최종 지급액 243칩");
         await expect(seat(b)).toContainText("BUST");
         await expect(seat(b, "상대 자리")).toContainText("PERFECT HAND");
     } finally {
@@ -901,15 +901,15 @@ test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운�
         expect([...new Set(revealed)]).toEqual([0, 1, 2]);
         const scores = resultFrames.findIndex(({ opponent }) => opponent.includes("20점"));
         const outcome = resultFrames.findIndex(({ opponent }) => opponent.includes("패배"));
-        const payout = resultFrames.findIndex(({ mine }) => mine.includes("200칩 지급"));
-        const balance = resultFrames.findIndex(({ mine }) => mine.includes("보유 칩 1,100칩"));
+        const payout = resultFrames.findIndex(({ mine }) => mine.includes("최종 지급액 195칩"));
+        const balance = resultFrames.findIndex(({ mine }) => mine.includes("보유 칩 1,095칩"));
         expect(scores).toBeGreaterThanOrEqual(0);
         expect(outcome).toBeGreaterThan(scores);
         expect(payout).toBeGreaterThan(outcome);
         expect(balance).toBeGreaterThan(payout);
         await expect(seat(a)).toContainText("승리");
         await expect(seat(a)).toContainText("골드 코인 +1개");
-        await expect(seat(a)).toContainText("1,100");
+        await expect(seat(a)).toContainText("1,095");
         await expect(await openLog(a)).toContainText("카드를 한 장 받았어요");
 
         const latest = await a.request.get("/api/game/state");

@@ -16,8 +16,8 @@ import { HelpButton } from "@/components/game/HelpButton";
 import { whyActionIsDisabled } from "@/components/game/actionDetails";
 import { ABILITY_CATALOG, ABILITY_LABELS, PASS_LIMIT, SPECIAL_ABILITY, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { cardLabel } from "../../shared/scoring.js";
-import { CHIP_RESCUE_MIN } from "../../shared/economy.js";
-import { APP_NAME, CARD_ACTIONS } from "@/constants/app";
+import { ABILITY_REROLL_COST, CHIP_RESCUE_MIN, CHIP_SINK_RULES_VERSION } from "../../shared/economy.js";
+import { APP_NAME, CARD_ACTIONS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
 import { actionFeedback, guidanceFor, roundLog, safeEffectText, turnStatusFor } from "@/game/roundMessages";
 import { eventsFor } from "@/game/roundPresentation";
@@ -40,6 +40,7 @@ export const GamePage = () => {
     const [confirmation, setConfirmation] = useState(null);
     const [leaving, setLeaving] = useState(false);
     const [confirmError, setConfirmError] = useState("");
+    const [rerolledGame, setRerolledGame] = useState(null);
     const [selection, setSelection] = useState(null);
     const dialog = useRef(null);
     const leave = useRef(null);
@@ -49,7 +50,7 @@ export const GamePage = () => {
         select: isAbilityUsed, duration: spotlightDuration });
     const canContinue = game.canContinue;
     const disabled = busy || status !== "online" || game.paused || isPlaying;
-    const { abilities } = game;
+    const { abilities, abilityReroll } = game;
     const selected = selection?.roundId === round.id ? selection : null;
     const item = selected && [...(abilities?.items ?? []), ...(abilities?.special.items ?? [])].find((entry) => entry.id === selected.abilityId);
     const selecting = Boolean(item);
@@ -91,7 +92,10 @@ export const GamePage = () => {
     const helpDetail = useMemo(() => help?.action ? { action: help.action, reason: helpReason } : help, [help, helpReason]);
     const canEnd = status === "online" && me.connected;
     const folding = confirmation?.action === "fold";
+    const rerolling = confirmation?.action === "abilityReroll";
+    const afterReroll = me.chips - ABILITY_REROLL_COST;
     const blocked = folding ? (game.paused || status !== "online" || !game.actions.includes("fold") ? "현재 차례와 연결 상태를 확인해 주세요." : "")
+        : rerolling ? abilityReroll?.reason || (status !== "online" ? "서버 연결을 확인하고 있어요." : "")
         : canEnd ? "" : "서버에 다시 연결한 뒤 게임을 종료할 수 있습니다.";
 
     useEffect(() => {
@@ -112,10 +116,13 @@ export const GamePage = () => {
 
     const handleConfirm = async () => {
         setConfirmError("");
-        const path = folding ? "game/action" : "game/end";
+        const path = folding ? "game/action" : rerolling ? "game/ability/reroll" : "game/end";
         const values = folding ? { action: "fold" } : { gameId: confirmation.gameId };
-        const success = await command(path, values, "POST", { expected: confirmation, onError: setConfirmError });
-        if (success) setConfirmation(null);
+        const success = await command(path, values, "POST", { expected: rerolling ? undefined : confirmation, onError: setConfirmError });
+        if (success) {
+            if (rerolling) setRerolledGame(confirmation.gameId);
+            setConfirmation(null);
+        }
         return success;
     };
 
@@ -158,10 +165,21 @@ export const GamePage = () => {
             <Row><Button autoFocus onClick={() => dialog.current.close()}>계속 플레이</Button><Button $primary disabled={busy} onClick={async () => { if (await command("game/leave")) dialog.current?.close(); }}>나가기</Button></Row>
         </Stack></Dialog>
         {confirmation?.gameId === game.id && confirmation.roundId === round.id && <ConfirmModal
-            title={folding ? "이번 라운드를 포기하시겠어요?" : "게임을 종료하시겠어요?"} confirmationLabel={folding ? "폴드" : "게임 종료"}
-            danger busy={busy} blocked={blocked} error={confirmError} onConfirm={handleConfirm} onDismiss={() => setConfirmation(null)}>
-            <p>{folding ? "폴드하면 현재 라운드에서 패배하고 확정된 베팅 칩을 잃게 됩니다."
-                : "현재 게임이 즉시 종료되며, 다시 이어서 진행할 수 없습니다. 진행 중인 라운드의 베팅 칩은 반환되고, 이전에 완료된 게임 기록은 유지됩니다."}</p>
+            title={folding ? "이번 라운드를 포기하시겠어요?" : rerolling ? "랜덤 능력을 모두 다시 추첨할까요?" : "게임을 종료하시겠어요?"}
+            confirmationLabel={folding ? "폴드" : rerolling ? "전체 재추첨 확정" : "게임 종료"}
+            danger={!rerolling} busy={busy} blocked={blocked} error={confirmError} onConfirm={handleConfirm} onDismiss={() => setConfirmation(null)}>
+            {rerolling ? <>
+                <p>현재 랜덤 능력을 모두 교체하고 같은 수량을 새로 받습니다. 기존과 같은 능력이 다시 나올 수 있습니다.</p>
+                <p>확정한 재추첨은 취소할 수 없으며 사용한 {ABILITY_REROLL_COST}칩은 영구 소멸합니다.</p>
+                <RerollQuote>
+                    <dt>현재 보유 칩</dt><dd>{formatChips(me.chips)}칩</dd>
+                    <dt>재추첨 비용</dt><dd>{ABILITY_REROLL_COST}칩</dd>
+                    <dt>재추첨 후 예상 잔액</dt><dd>{afterReroll >= 0 ? `${formatChips(afterReroll)}칩` : "잔액 부족"}</dd>
+                    <dt>남은 이용 횟수</dt><dd>{abilityReroll?.remaining ?? 0}/1</dd>
+                </RerollQuote>
+                {afterReroll >= 0 && afterReroll < game.settings.min && <Muted>재추첨 후 보유 칩이 방의 최소 베팅 금액인 {formatChips(game.settings.min)}칩보다 적습니다.</Muted>}
+            </> : <p>{folding ? "폴드하면 현재 라운드에서 패배하고 확정된 베팅 칩을 잃게 됩니다."
+                : "현재 게임이 즉시 종료되며, 다시 이어서 진행할 수 없습니다. 진행 중인 라운드의 베팅 칩은 반환되고, 이전에 완료된 게임 기록은 유지됩니다."}</p>}
         </ConfirmModal>}
         <GameProgress stage={frame.stage} turn={turnStatusFor(frame, game, me.id, status)} round={round} observedAt={room.observedAt}
             blessing={abilities?.goldenBlessing} players={room.players} onHelp={setHelp} />
@@ -171,7 +189,7 @@ export const GamePage = () => {
             targeting={targeting} onTarget={handleTarget} onHelp={setHelp} insurance={abilities?.special.used} previewTargets={item?.targetIds} pending={pending} cardStyles={round.cardStyles} />
         {pending.length > 0 && <PendingEffects role="status">{pending.map(({ type, playerId }) => `${playerId === me.id ? me.name : other.name} · ${ABILITY_CATALOG[type].name} 예정`).join(" / ")} · 최종 정산에서 결정</PendingEffects>}
         {frame.stage === "betting" && <Betting key={`bet:${round.id}`} settings={game.settings} me={me} other={other} starterId={round.starterId}
-            offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} />}
+            offer={frame.offer} limits={game.betting} actions={game.actions} disabled={disabled} command={command} withSettlementFee={round.rulesVersion >= CHIP_SINK_RULES_VERSION} />}
         {frame.stage === "betting" && needsChips && <Row><Button as={Link} to="/shop/chips">칩 충전</Button>
             {lowerMinimum && <Muted as="small">대기실에서 최소 베팅 금액을 낮춘 뒤 다시 시작할 수 있어요.</Muted>}</Row>}
         {["player", "wager", "reveal"].includes(frame.stage) && <Controls>
@@ -185,6 +203,8 @@ export const GamePage = () => {
         {abilities && frame.stage !== "result" && <GameAbilities key={round.id} view={abilities} me={me} other={other} selected={selected} item={item}
             targetCards={targetCards} hand={activeHand} round={round} settings={game.settings} disabled={disabled} busy={busy} instant={skipMotion}
             choiceObscured={Boolean(cue || help || confirmation || leaving)}
+            reroll={round.number === 1 || abilityReroll?.remaining === 0 ? abilityReroll : null} rerolled={round.number === 1 && round.phase === "BETTING" && rerolledGame === game.id}
+            onReroll={(event) => handleOpenConfirmation(event, "abilityReroll")}
             onSelect={handleSelectAbility} onAdjust={(adjustment) => setSelection((previous) => ({ ...previous, adjustment }))}
             onCancel={() => setSelection(null)} onUse={handleUseAbility} onChoose={handleChoose} onHelp={setHelp} />}
         {isSettled && <Controls><Stack>
@@ -209,6 +229,11 @@ export const GamePage = () => {
         <Row><Button $danger aria-haspopup="dialog" disabled={busy || !canEnd} onClick={(event) => handleOpenConfirmation(event, "end")}><Square size={16} aria-hidden="true" />게임 종료</Button></Row>
     </GameLayout>;
 };
+
+const RerollQuote = styled.dl`
+    display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 4px 0;
+    dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+`;
 
 const enter = keyframes`from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; }`;
 const GameLayout = styled(Stack)`gap: 10px;`;

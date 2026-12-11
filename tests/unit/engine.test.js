@@ -152,7 +152,7 @@ describe("블랙잭 엔진", () => {
     it("초기 공통 베팅에 설정한 블랙잭 배당을 적용한다", () => {
         const { state, players } = setup(["A", "9", "Q", "9"], { bet: 150, settings: { payout: "6:5" } });
         play(state, "stand", "stand");
-        expect(players[one]).toMatchObject({ chips: 1180, wagered: 150, profit: 180, wins: 1, blackjacks: 1 });
+        expect(players[one]).toMatchObject({ chips: 1171, wagered: 150, profit: 171, wins: 1, blackjacks: 1 });
         expect(players[two]).toMatchObject({ chips: 850, wagered: 150, profit: -150, losses: 1 });
     });
 
@@ -266,7 +266,7 @@ describe("블랙잭 엔진", () => {
         players[one].chips += 4000;
         players[one].chipAdjustment = 4000;
         play(state, "stand", "stand");
-        expect(players[one]).toMatchObject({ chips: 5100, peak: 1100, profit: 100 });
+        expect(players[one]).toMatchObject({ chips: 5095, peak: 1095, profit: 95 });
     });
 
     it("미정산 상태에서는 스플릿과 더블 다운의 추가 베팅도 모두 반환한다", () => {
@@ -318,8 +318,8 @@ describe("라운드 목표 점수", () => {
         const actions = [...extra.map(() => "hit"), "stand", "stand"];
         const resolved = play(state, ...actions);
         const result = pair ? targetScore === 21 ? "BLACKJACK" : "PERFECT_HAND" : "WIN";
-        expect(resolved[0]).toMatchObject({ targetScore, hands: [{ score: targetScore, result, paid: pair ? 220 : 200 }] });
-        expect(players[one].chips).toBe(pair ? 1120 : 1100);
+        expect(resolved[0]).toMatchObject({ targetScore, hands: [{ score: targetScore, result, paid: pair ? 214 : 195 }] });
+        expect(players[one].chips).toBe(pair ? 1114 : 1095);
         expect(players[two].chips).toBe(900);
     });
 
@@ -355,7 +355,7 @@ describe("라운드 목표 점수", () => {
         const { state, round, players } = setup(["A", "K", "A", "Q", "2"], { settings: { targetScore: 22 } });
         const resolved = play(state, "stand", "hit", "stand");
         expect(results(round)).toEqual([["PERFECT_HAND"], ["LOSE"]]);
-        expect(resolved.map((row) => row.hands[0])).toMatchObject([{ score: 22, natural: true, paid: 250 }, { score: 22, natural: false, paid: 0 }]);
+        expect(resolved.map((row) => row.hands[0])).toMatchObject([{ score: 22, natural: true, paid: 243 }, { score: 22, natural: false, paid: 0 }]);
         expect(players[one]).toMatchObject({ perfectHands: 1, blackjacks: 0, wins: 1 });
     });
 
@@ -365,7 +365,7 @@ describe("라운드 목표 점수", () => {
         expect(publicHands(round, one, one, targetScore)[0].natural).toBe(true);
         if (doubled) seedLegacyHands(state, one, { doubled });
         const record = play(state, ...(doubled ? ["stand"] : ["hit", "stand", "stand"]));
-        expect(record[0].hands[0]).toMatchObject({ natural: false, score: 19, result: "WIN", paid: doubled ? 400 : 200 });
+        expect(record[0].hands[0]).toMatchObject({ natural: false, score: 19, result: "WIN", paid: doubled ? 400 : 195 });
     });
 
     it("스플릿 핸드는 사용자 지정 목표를 따르며 두 장으로 달성해도 일반 배당을 받는다", () => {
@@ -392,7 +392,7 @@ describe("라운드 목표 점수", () => {
             [{ natural: true, result: "PUSH", paid: 100 }, { natural: true, result: "PUSH", paid: 100 }]
         );
         const folded = setup(["K", "8", "Q", "7"], { settings });
-        expect(play(folded.state, "stand", "fold")[0].hands[0]).toMatchObject({ natural: true, result: "FOLD_WIN", paid: 200 });
+        expect(play(folded.state, "stand", "fold")[0].hands[0]).toMatchObject({ natural: true, result: "FOLD_WIN", paid: 195 });
     });
 });
 
@@ -401,7 +401,7 @@ describe("이벤트 정산", () => {
         const { state, round } = setup(["A", "K", "7", "9"], { settings: { targetScore: 25 }, event: { type: "goldenCard" } });
         expect(publicHands(round, one, two)[0].cards.every((card) => card.isHidden && !Object.hasOwn(card, "points"))).toBe(true);
         expect(play(state, "stand", "stand")[0]).toMatchObject({
-            targetScore: 25, event: { type: "goldenCard" }, hands: [{ natural: true, result: "PERFECT_HAND", paid: 250, score: 25 }]
+            targetScore: 25, event: { type: "goldenCard" }, hands: [{ natural: true, result: "PERFECT_HAND", paid: 243, score: 25 }]
         });
     });
 
@@ -409,7 +409,7 @@ describe("이벤트 정산", () => {
         const event = { type: "luckyNumber", luckyNumber: 10 };
         const { state } = setup(["A", "10", "10", "9"], { event });
         const [win, lose] = play(state, "stand", "stand");
-        expect(win.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 300, luckyBonus: 50 });
+        expect(win.hands[0]).toMatchObject({ result: "BLACKJACK", paid: 290, luckyBonus: 50 });
         expect(lose.hands[0]).toMatchObject({ result: "LOSE", paid: 0 });
         expect(lose.hands[0]).not.toHaveProperty("luckyBonus");
     });
@@ -418,7 +418,7 @@ describe("이벤트 정산", () => {
         const { state } = setup(["K", "Q", "10", "10"], { event: { type: "luckyNumber", luckyNumber: 10 } });
         const ledger = play(state, "stand", action);
         expect(ledger.every((row) => !Object.hasOwn(row.hands[0], "luckyBonus"))).toBe(true);
-        expect(ledger.map((row) => row.hands[0].paid)).toEqual(action === "stand" ? [100, 100] : [200, 0]);
+        expect(ledger.map((row) => row.hands[0].paid)).toEqual(action === "stand" ? [100, 100] : [195, 0]);
     });
 
     it("행운 보상은 저장된 더블 다운의 실제 베팅액과 카드에 적용한다", () => {

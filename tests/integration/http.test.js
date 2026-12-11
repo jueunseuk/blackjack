@@ -139,10 +139,10 @@ it("라운드 생성 때 장착을 확정하고 변경·재조회·정산에도 
     expect(rejoined.data.game.round.hands.PLAYER_ONE[0].cards).toEqual(concealed.cards);
     const stood = (await command("game/action", a.cookie, rejoined.data, { action: "stand" })).data;
     const settled = (await command("game/action", b.cookie, stood, { action: "stand" })).data;
-    expect(settled.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1300, 1], [1100, 0]]);
+    expect(settled.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1295, 1], [1100, 0]]);
     expect(settled.game.round.hands.PLAYER_ONE[0].cards.map(({ id }) => id)).toEqual(concealed.cards.map(({ id }) => id));
     const history = (await request("statistics/history", a.cookie)).data;
-    expect(history.rows.find(({ playerId }) => playerId === a.data.id)).toMatchObject({ cardStyles: first, hands: [{ score: 20, result: "WIN", paid: 200 }] });
+    expect(history.rows.find(({ playerId }) => playerId === a.data.id)).toMatchObject({ cardStyles: first, hands: [{ score: 20, result: "WIN", paid: 195 }] });
     const agreed = (await command("game/next", a.cookie, settled)).data;
     const next = (await command("game/next", b.cookie, agreed)).data;
     expect(next.game.round.cardStyles.PLAYER_ONE).toEqual(changed);
@@ -166,7 +166,7 @@ it("승리 골드와 동물 구매가 경합해도 각각 한 번 반영된다",
         request("game/action", b.cookie, "POST", stand)
     ]);
     expect(results.every(({ success }) => success)).toBe(true);
-    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 1, chips: 1300, cosmetics: { ownedAnimals: ["HAMSTER"] } });
+    expect((await request("shop/inventory", a.cookie)).data).toMatchObject({ gold: 1, chips: 1295, cosmetics: { ownedAnimals: ["HAMSTER"] } });
     expect((await request("statistics/history", b.cookie)).data.rows).toHaveLength(2);
 }, {
     repository: memoryRepository({ PLAYER_ONE: ANIMALS.HAMSTER.price }),
@@ -773,7 +773,7 @@ it("무료 적립과 베팅·정산·교환은 같은 잔액에서 갱신되고 
     ]);
     expect([settled.status, traded.status]).toEqual([200, 200]);
     const current = (await request("room", b.cookie)).data;
-    expect(current.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1106, 0], [2406, 1]]);
+    expect(current.players.map(({ chips, gold }) => [chips, gold])).toEqual([[1106, 0], [2401, 1]]);
     expect(current.economy).toMatchObject({ freeChipsReceived: 6, nextAccrualAt: 3 * CHIP_ACCRUAL_INTERVAL });
 }, { repository: memoryRepository({ PLAYER_TWO: 10 }) }));
 
@@ -813,7 +813,7 @@ it("큰 칩 잔액에서도 안전한 정수 범위에서 지급할 수 있는 �
     const dealt = (await command("game/bet/accept", b.cookie, offer)).data;
     const stood = (await command("game/action", a.cookie, dealt, { action: "stand" })).data;
     const settled = (await command("game/action", b.cookie, stood, { action: "stand" })).data;
-    expect(settled.players[0]).toMatchObject({ chips: Number.MAX_SAFE_INTEGER - 60, gold: 1 });
+    expect(settled.players[0]).toMatchObject({ chips: Number.MAX_SAFE_INTEGER - 61, gold: 1 });
 }, { deckFactory: () => ["K", "8", "Q", "9"].map((rank) => ({ rank, suit: "♠" })).reverse() }));
 
 it("같은 적립 구간에 전체 초기화와 교환이 들어와도 한 번의 적립과 영수증만 기록한다", () => withApi(async ({ request, join, command, advance, seed }) => {
@@ -863,7 +863,7 @@ it("게임 종료와 안전 발동 정산이 경합해도 반환 여부, 칩, �
     if (rows.length) {
         expect(rows).toHaveLength(2);
         expect(rows[0].safeEffects[0].status).toBe("returned");
-        expect(wallet).toMatchObject({ chips: 1300, gold: 1, specialAbilities: { nullify: 1 } });
+        expect(wallet).toMatchObject({ chips: 1295, gold: 1, specialAbilities: { nullify: 1 } });
     } else {
         expect(wallet).toMatchObject({ chips: 1200, gold: 0, specialAbilities: { nullify: 0 } });
     }

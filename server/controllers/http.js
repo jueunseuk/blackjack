@@ -20,7 +20,7 @@ const SHOP = {
 const COMMANDS = {
     "POST room/ready": "ready", "PATCH room/settings": "settings", "POST room/start": "start", "POST player/refill": "refill",
     "POST game/bet/propose": "propose", "POST game/bet/accept": "accept", "POST game/bet/cancel": "cancel", "POST game/action": "action",
-    "POST game/ability/use": "ability", "POST game/ability/choose": "choose",
+    "POST game/ability/use": "ability", "POST game/ability/choose": "choose", "POST game/ability/reroll": "abilityReroll",
     "POST game/next": "next", "POST game/lobby": "lobby", "POST game/end": "end",
     "POST auth/logout": "leave", "POST room/leave": "leave", "POST game/leave": "leave",
     "PATCH settings/chips": "setChips", "POST settings/reset/statistics": "resetStatistics", "POST settings/reset/all": "resetAll"
@@ -185,7 +185,9 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 const body = await readBody(req);
                 const command = COMMANDS[route];
                 if (typeof body.requestId !== "string" || !/^[\da-f-]{36}$/i.test(body.requestId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0 || !(body.roundId === null || typeof body.roundId === "string")) throw badBody();
-                if (["end", "ability", "choose"].includes(command) && (!isUuid(body.gameId) || !isUuid(body.roundId))) throw badBody();
+                if (["end", "ability", "choose", "abilityReroll"].includes(command) && (!isUuid(body.gameId) || !isUuid(body.roundId))) throw badBody();
+                if (command === "abilityReroll" && (!isUuid(body.requestId) ||
+                    Object.keys(body).some((field) => !["requestId", "expectedVersion", "roundId", "gameId"].includes(field)))) throw badBody();
                 const cardList = (length) => Array.isArray(body.cardIds) && body.cardIds.length === length && body.cardIds.every(isUuid);
                 if (command === "ability") {
                     const normal = isUuid(body.abilityId) && body.specialId === undefined;

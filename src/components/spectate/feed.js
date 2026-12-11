@@ -56,7 +56,7 @@ export const describeEvent = (event, names) => {
             effect.blocked ? "보호막 차단 · 능력 반환" : effect.status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략"}`,
         ROUND_FOLDED: () => `${name} 님이 폴드했습니다.`,
         ROUND_SETTLED: () => Object.entries(event.result).filter(([, value]) => value)
-            .map(([id, value]) => `${names[id]} ${value.net > 0 ? "+" : ""}${chips(value.net)}${value.gold ? ` · +${value.gold}골드` : ""}`).join(" / "),
+            .map(([id, value]) => `${names[id]} ${value.net > 0 ? "+" : ""}${chips(value.net)}${value.settlementFee > 0 ? ` · 수수료 ${chips(value.settlementFee)}` : ""}${value.gold ? ` · +${value.gold}골드` : ""}`).join(" / "),
         ROUND_CANCELLED: () => `라운드 취소${Object.entries(event.refunds).filter(([, sum]) => sum).map(([id, sum]) => ` · ${names[id]} ${chips(sum)} 환급`).join("")}`,
         NEXT_AGREED: () => `${name} 님이 다음 라운드에 동의했습니다.`,
         ACHIEVEMENTS: () => awards.length === 1 ? `${names[awards[0].playerId] ?? "함께 업적"} · ${awards[0].name} 달성` : `새 업적 ${awards.length}개 달성`

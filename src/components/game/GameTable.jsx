@@ -98,9 +98,14 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
                 {over && hasNegativeCards && <Muted as="small">현재 {hand.score}점입니다. 마이너스 카드를 획득하면 목표 점수인 {targetScore}점 이하로 점수를 낮출 수 있습니다.</Muted>}
                 <small><ChipAmount value={hand.bet} instant={instant} label="베팅" /> 베팅</small>
                 {hand.result && <small>{resultExplanation(hand, frame.hands[opponent.id], targetScore)}</small>}
-                {frame.showPayout && Boolean(hand.luckyBonus) && <small>기본 수익 {signedChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</small>}
+                {frame.showPayout && hand.settlement?.returnedPrincipal > 0 && <small>반환 원금 {formatChips(hand.settlement.returnedPrincipal)}칩</small>}
+                {frame.showPayout && hand.settlement?.winningProfit > 0 && <small>승리 배당 {formatChips(hand.settlement.winningProfit)}칩
+                    {hand.luckyBonus > 0 && ` · 그중 행운의 숫자 ${formatChips(hand.luckyBonus)}칩`}</small>}
+                {frame.showPayout && !hand.settlement && Boolean(hand.luckyBonus) && <small>기본 수익 {signedChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</small>}
+                {frame.showPayout && hand.settlement?.fee > 0 && <small>정산 수수료 {signedChips(-hand.settlement.fee)}칩</small>}
                 {frame.showPayout && Boolean(hand.insuranceRefund) && <small>확정 베팅 {formatChips(hand.bet)}칩 · 기본 손실 {signedChips(-hand.bet)}칩 · 보험 반환 +{formatChips(hand.insuranceRefund)}칩</small>}
-                {frame.showPayout && <small>{formatChips(hand.paid)}칩 지급 · 순손익 {signedChips(hand.paid - hand.bet)}칩</small>}
+                {frame.showPayout && <small>{hand.settlement ? `최종 지급액 ${formatChips(hand.paid)}칩` : `${formatChips(hand.paid)}칩 지급`}
+                    {" · 순손익 "}{signedChips(hand.paid - hand.bet)}칩</small>}
                 {["player", "wager"].includes(frame.stage) && hand.done && <small>
                     {frame.rulesVersion >= TURN_RULES_VERSION || (mine && hand.reason === "stand") ? "스탠드" : "행동 완료"}</small>}
             </Hand>;

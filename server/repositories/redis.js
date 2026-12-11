@@ -47,7 +47,7 @@ return { page[1], keys }
 const historyField = (generation, index) => generation === 0 ? `history:${index}` : `history:${generation}:${index}`;
 const balanceField = (id) => `gold:balance:${id}`;
 const inventoryField = (id) => `inventory:${id}`;
-const receiptField = ({ id, requestId }) => `shop:receipt:${id}:${requestId}`;
+const receiptField = ({ id, requestId, scope = "shop" }) => `${scope}:receipt:${id}:${requestId}`;
 const creditedReceiptField = (key) => `achievement:credited:${key}`;
 const balanceFields = IDS.map(balanceField);
 const inventoryFields = IDS.map(inventoryField);
@@ -87,11 +87,14 @@ export const redisRepository = (env) => {
             let transactionReceipt = "";
             for (const { id, inventory } of updates) fields.push(inventoryField(id), JSON.stringify(inventory));
             if (transaction) {
-                const { id, gold, receipt } = transaction;
-                transactionReceipt = receiptField({ id, requestId: receipt.requestId });
+                const { id, gold, receipt, scope } = transaction;
+                transactionReceipt = receiptField({ id, requestId: receipt.requestId, scope });
                 if (gold !== undefined) fields.push(balanceField(id), String(gold));
-                const { kind = "purchase", productId, quantity, total, chips, time } = receipt;
-                fields.push(transactionReceipt, JSON.stringify(receipt), `shop:${kind}:${id}:${receipt.requestId}`, JSON.stringify({ productId, quantity, total, chips, time }));
+                fields.push(transactionReceipt, JSON.stringify(receipt));
+                if (!scope) {
+                    const { kind = "purchase", productId, quantity, total, chips, time } = receipt;
+                    fields.push(`shop:${kind}:${id}:${receipt.requestId}`, JSON.stringify({ productId, quantity, total, chips, time }));
+                }
             }
             const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, transactionReceipt, ...fields];
             const status = Number(await redis.eval(COMMIT, [key], args));

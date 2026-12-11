@@ -27,7 +27,7 @@ const winRate = ({ wins, losses, pushes }) => {
 const ruleLabels = {
     1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표",
     5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택",
-    9: "2인 대결 규칙 · 턴 교대"
+    9: "2인 대결 규칙 · 턴 교대", 10: "2인 대결 규칙 · 정산 수수료"
 };
 
 export const StatisticsPage = () => {
@@ -83,13 +83,20 @@ const History = ({ players, generation, historyCount }) => {
             </Muted>}
             {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
-            {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map((card) => cardLabel(card)).join(" ")} · 베팅 {formatChips(hand.bet)} · 지급 {formatChips(hand.paid)} · 순손익 {formatChips(hand.paid - hand.bet)}칩</p>)}
+            {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {hand.cards.map((card) => cardLabel(card)).join(" ")}
+                {hand.settlement ? ` · 베팅 ${formatChips(hand.bet)}칩 · 최종 지급액 ${formatChips(hand.paid)}칩 · 순손익 ${signedChips(hand.paid - hand.bet)}칩`
+                    : ` · 베팅 ${formatChips(hand.bet)} · 지급 ${formatChips(hand.paid)} · 순손익 ${formatChips(hand.paid - hand.bet)}칩`}</p>)}
             {row.cardStyles && Object.values(row.cardStyles).some((style) => style !== DEFAULT_CARD_STYLE) && <HistoricalCards>
                 <summary>당시 카드 디자인</summary>
                 {row.hands.map((hand, index) => <Cards key={index}>{hand.cards.map((card, cardIndex) =>
                     <PlayingCard key={card.id ?? cardIndex} card={card} animal={row.cardStyles[cardStyleSlot(card)]} />)}</Cards>)}
             </HistoricalCards>}
-            {row.hands.map((hand, index) => Boolean(hand.luckyBonus) && <Muted as="small" key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
+            {row.hands.map((hand, index) => hand.settlement?.winningProfit > 0 && <Muted as="small" key={`settlement-${index}`}>
+                반환 원금 {formatChips(hand.settlement.returnedPrincipal)}칩 · 승리 배당 {formatChips(hand.settlement.winningProfit)}칩
+                {hand.luckyBonus > 0 && ` · 그중 행운의 숫자 ${formatChips(hand.luckyBonus)}칩`}
+                {hand.settlement.fee > 0 && ` · 정산 수수료 ${signedChips(-hand.settlement.fee)}칩`}
+            </Muted>)}
+            {row.hands.map((hand, index) => !hand.settlement && Boolean(hand.luckyBonus) && <Muted as="small" key={`lucky-${index}`}>{row.hands.length > 1 && `핸드 ${index + 1} · `}기본 수익 {formatChips(hand.paid - hand.bet - hand.luckyBonus)}칩 · 행운의 숫자 +{formatChips(hand.luckyBonus)}칩</Muted>)}
             {row.hands.map((hand, index) => (hand.precision || hand.insuranceRefund) && <Muted as="small" key={`effects-${index}`}>
                 {hand.precision ? `정밀 보정 ${signedChips(hand.precision)}점` : `패배 보험 +${formatChips(hand.insuranceRefund)}칩`}
             </Muted>)}

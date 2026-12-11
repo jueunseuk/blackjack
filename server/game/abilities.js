@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 
 import { ABILITY_CATALOG, ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, LEGACY_CHOICE, NORMAL_ABILITIES, NORMAL_ABILITY,
     SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { ABILITY_REROLL_COST, CHIP_SINK_RULES_VERSION } from "../../shared/economy.js";
 import { appendCard, legacyNormalEffects, normalEffects } from "./abilityEffects.js";
 import { IDS, opponentOf } from "./betting.js";
 import { publicCard, recordEvent } from "./events.js";
@@ -13,9 +14,22 @@ const effects = { ...normalEffects, ...specialEffects };
 const legacyEffects = { ...legacyNormalEffects, ...specialEffects };
 const effectFor = (round, type) => (round.rulesVersion >= ABILITY_REWORK_VERSION ? effects : legacyEffects)[type];
 const types = Object.keys(NORMAL_ABILITIES).filter((id) => NORMAL_ABILITIES[id].enabled);
-export const dealAbilities = ({ abilities, abilityCount }, random = randomInt) => Object.fromEntries(IDS.map((id) => [
-    id, abilities ? Array.from({ length: abilityCount }, () => ({ id: randomUUID(), type: types[random(types.length)] })) : []
+export const drawAbilities = (count, random = randomInt) => Array.from({ length: count }, () => ({ id: randomUUID(), type: types[random(types.length)] }));
+export const dealAbilities = ({ abilities, abilityCount }, random) => Object.fromEntries(IDS.map((id) => [
+    id, drawAbilities(abilities ? abilityCount : 0, random)
 ]));
+
+export const abilityRerollFor = ({ round, settings, inventories, abilityRerolls }, id, chips, paused) => {
+    if (round.rulesVersion < CHIP_SINK_RULES_VERSION || !settings.abilities) return null;
+    if (abilityRerolls?.[id]) return { remaining: 0, reason: "이번 게임에서 재추첨을 이용했습니다. 다음 게임에서 다시 이용할 수 있습니다." };
+    const eligible = round.number === 1 && round.phase === "BETTING" && round.initialBet === null && !round.choice;
+    const granted = inventories?.[id]?.length === settings.abilityCount && settings.abilityCount > 0;
+    const reason = !eligible ? "첫 라운드 베팅이 확정되기 전에만 재추첨할 수 있습니다."
+        : !granted ? "랜덤 능력 지급이 완료된 뒤 이용할 수 있습니다."
+        : paused ? "두 플레이어가 다시 연결되면 이용할 수 있습니다."
+        : chips < ABILITY_REROLL_COST ? `랜덤 능력을 재추첨하려면 ${ABILITY_REROLL_COST}칩이 필요합니다.` : null;
+    return { remaining: 1, reason };
+};
 
 const activeHand = (round, id) => round.turn?.id === id ? round.hands[id][round.turn.index ?? 0] : null;
 const contextFor = (game, id) => {

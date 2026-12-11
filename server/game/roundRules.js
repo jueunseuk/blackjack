@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 
-import { TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { CHIP_SINK_RULES_VERSION } from "../../shared/economy.js";
 import { baseCardPoints, score } from "../../shared/scoring.js";
 import { BLACKJACK_TARGET, deckComposition, TARGET_SCORE_RANGE } from "../../shared/settings.js";
 import { EVENTS, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT, LUCKY_RANGE } from "../../shared/strategy.js";
@@ -8,7 +8,7 @@ import { EVENTS, HAND_LIMIT, LUCKY_CAP, LUCKY_PERCENT, LUCKY_RANGE } from "../..
 export { baseCardPoints, cardPoints, score } from "../../shared/scoring.js";
 export const STRATEGY_RULES_VERSION = 5;
 export const SINGLE_HAND_RULES_VERSION = 6;
-export const RULES_VERSION = TURN_RULES_VERSION;
+export const RULES_VERSION = CHIP_SINK_RULES_VERSION;
 
 const chooseInteger = ({ min, max }, random) => min + random(max - min + 1);
 

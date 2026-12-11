@@ -1,7 +1,16 @@
 import { expect, it } from "vitest";
 
 import { accrueChips, economyView, hourlyChipAmount } from "../../server/services/economy.js";
-import { CHIP_ACCRUAL_INTERVAL, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../shared/economy.js";
+import { CHIP_ACCRUAL_INTERVAL, MAX_FREE_CHIPS, MIN_FREE_CHIPS, settlementFee } from "../../shared/economy.js";
+
+it.each([
+    [0, 0], [1, 1], [5, 1], [10, 1], [19, 1], [20, 1], [21, 1], [39, 1], [40, 2], [50, 2],
+    [99, 4], [100, 5], [500, 25], [1000, 50], [4500, 225], [10000, 500], [Number.MAX_SAFE_INTEGER, 450359962737049]
+])("승리 배당 %i에 수수료 %i칩을 부과한다", (profit, expected) => {
+    const fee = settlementFee(profit);
+    expect(fee).toBe(expected);
+    expect(fee).toBeLessThanOrEqual(profit);
+});
 
 it.each([undefined, null, -5, 2.5, Number.NaN, Number.MAX_SAFE_INTEGER, "5"])("잘못된 지급 기준 %s는 소급 지급 없이 교체한다", (previous) => {
     const player = { chips: 8500, peak: 9000, lastChipAccrualAt: previous, freeChipsReceived: 72 };

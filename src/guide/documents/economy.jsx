@@ -8,7 +8,7 @@ import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/g
 import { Button } from "@/styles/theme";
 
 export const Chips = () => <>
-    <p>칩은 베팅에 쓰는 재화입니다. 프로필은 처음 시작할 때 시작 칩을 받고, 이후 정산·무료 적립·교환·구제·업적 보상으로 잔액이 바뀝니다.</p>
+    <p>칩은 베팅에 쓰는 재화입니다. 프로필은 처음 시작할 때 시작 칩을 받고, 이후 정산·무료 적립·교환·구제·업적 보상으로 잔액이 바뀝니다. <Link to="/guide/payout#settlement-fee">정산 수수료</Link>와 <Link to="/guide/abilities#ability-reroll">랜덤 능력 전체 재추첨</Link>에 사용한 칩은 영구 소멸합니다.</p>
     <GuideContents groups={[
         { title: "정기 적립", entries: [["free-chips", "정각 무료 칩"]] },
         { title: "필요할 때 이용", features: true, entries: [["exchange", "골드 교환"], ["rescue", "파산 구제"]] }
