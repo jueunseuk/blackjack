@@ -8,7 +8,7 @@ import { breakpoint, motion } from "@/styles/theme";
 
 const steps = [["betting", "베팅"], ["dealing", "카드 배분"], ["player", "플레이어 행동"], ["reveal", "카드 공개"], ["result", "결과 확인"]];
 
-const RoundRules = ({ round, animateNewRound, blessing, onHelp }) => {
+const RoundRules = ({ round, animateNewRound, blessing, players, onHelp }) => {
     const [animate] = useState(() => {
         try {
             return animateNewRound && sessionStorage.getItem("blackjack:seen-round") !== round.id;
@@ -34,10 +34,14 @@ const RoundRules = ({ round, animateNewRound, blessing, onHelp }) => {
         {blessing && <HelpButton label="황금의 축복 도움말" description={ABILITIES.goldenBlessing.help} onClick={() => onHelp({ ability: "goldenBlessing" })}>
             황금의 축복 · 골드 2배
         </HelpButton>}
+        {players.map(({ id, name }) => round.goldMultipliers?.[id] >= 3 && <HelpButton key={id} label="황금의 가호 도움말"
+            description="가호를 사용한 플레이어가 이길 때 적용합니다." onClick={() => onHelp({ ability: "goldenGrace" })}>
+            {name} · 골드 {round.goldMultipliers[id]}배
+        </HelpButton>)}
     </RuleRow>;
 };
 
-export const GameProgress = ({ stage, turn, round, observedAt, blessing, onHelp }) => {
+export const GameProgress = ({ stage, turn, round, observedAt, blessing, players, onHelp }) => {
     const previous = useRef(null);
     const firstPage = previous.current === null && performance.getEntriesByType("navigation")[0]?.type !== "reload";
     const animate = stage === "betting" && (firstPage || (previous.current && previous.current !== round.id)) && observedAt - round.createdAt < 3500;
@@ -48,7 +52,7 @@ export const GameProgress = ({ stage, turn, round, observedAt, blessing, onHelp 
             {steps.map(([key, label], index) => <Step key={key} aria-current={index === current ? "step" : undefined} $current={index === current} $complete={index < current}>
                 {key === "player" && stage === "wager" ? "추가 베팅" : label}{index < current && <Complete> 완료</Complete>}</Step>)}
         </Steps>
-        <RoundRules key={round.id} round={round} animateNewRound={animate} blessing={blessing} onHelp={onHelp} />
+        <RoundRules key={round.id} round={round} animateNewRound={animate} blessing={blessing} players={players} onHelp={onHelp} />
         <TurnStatus $mine={turn.mine} role="status" aria-atomic="true">{turn.label}</TurnStatus>
     </Progress>;
 };

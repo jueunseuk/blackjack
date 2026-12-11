@@ -195,7 +195,7 @@ const specialInput = (choice, hand, other, target, event) => {
 it("여섯 스페셜 능력의 4,200회 시뮬레이션에서 발동과 반환, 보험, 보상과 칩 장부를 확인한다", () => {
     const random = rng(25803);
     const settings = { ...GAME_DEFAULTS, decks: 1 };
-    const types = Object.keys(SPECIAL_ABILITIES);
+    const types = Object.keys(SPECIAL_ABILITIES).filter((type) => !SPECIAL_ABILITIES[type].minRules);
     const stats = table([...types, "erase"], () => ({ used: 0, applied: 0, returned: 0, sum: 0, paid: 0, first: 0, second: 0, madeTarget: 0, betterPayout: 0 }));
     let rounds = 0;
     let both = 0;
@@ -341,7 +341,9 @@ const simulateFold = async (bet, alwaysA) => {
     const repository = memoryRepository();
     const clock = () => 1000;
     const names = {};
-    const room = createRoom({ repository, clock, names, initialChips: CHIP_RESCUE_TARGET, randomStarter: () => 0, randomRound: () => 6 });
+    let starter = 0;
+    const room = createRoom({ repository, clock, names, initialChips: alwaysA ? CHIP_RESCUE_TARGET : 100,
+        randomStarter: () => starter++ % 2, randomRound: () => 6 });
     const shop = createShop({ repository, clock, names });
     const [a, b] = IDS.map((id) => ({ id, sid: randomUUID() }));
     const command = (actor, cmd, view, fields) => room.command(actor, cmd, {
@@ -388,7 +390,7 @@ it("시간 적립·대량 교환과 20라운드 반복 폴드의 장부를 검�
     const alternating = await simulateFold(CHIP_RESCUE_MIN, false);
     const relieved = await simulateFold(CHIP_RESCUE_TARGET, true);
     expect(alternating).toEqual({ chips: [100, 100], gold: [10, 10], rescues: 0 });
-    expect(relieved).toEqual({ chips: [100, 2100], gold: [0, 20], rescues: 20 });
+    expect(relieved).toEqual({ chips: [10, 210], gold: [0, 20], rescues: 20 });
     console.log("ECONOMY_BALANCE", JSON.stringify({
         daily, after30Days: player.freeChipsReceived, bonusAt100, alternating, relieved,
         alternatingExchange: alternating.gold.map((quantity) => exchangeQuote(quantity).chips),

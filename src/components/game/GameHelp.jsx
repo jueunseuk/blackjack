@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath } from "../../../shared/abilities.js";
+import { ABILITY_REWORK_VERSION, TURN_RULES_VERSION, abilityDefinition, abilityGuidePath } from "../../../shared/abilities.js";
 import { AbilityGuideExcerpt } from "@/components/abilities/AbilityGuideExcerpt";
 import { CHIP_RESCUE_MIN, MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../../shared/economy.js";
 import { actionDetails } from "@/components/game/actionDetails";
@@ -32,7 +32,8 @@ const glossary = (settings, round) => {
     const { targetScore, event } = round;
     const { negative, total } = deckComposition({ ...settings, decks: 1 });
     return [
-        ["2인 대결", "두 플레이어가 직접 승부하고 딜러는 카드 배분과 게임 진행을 담당합니다. 첫 라운드의 선행 플레이어를 무작위로 정하고 다음 라운드마다 교대합니다."],
+        ["2인 대결", round.rulesVersion >= TURN_RULES_VERSION ? "두 플레이어가 직접 승부하고 서버가 매 라운드의 선공을 무작위로 정합니다."
+            : "첫 라운드의 선공을 무작위로 정하고 다음 라운드마다 교대합니다."],
         ["목표 점수 (Target Score)", targetHelp(round, settings)],
         ...(event ? [[eventTitle(event), eventHelp(event)]] : []),
         ["랜덤 능력", "게임 시작 때 무작위로 받아 자신의 카드 조작 차례에 라운드당 하나를 사용할 수 있습니다. 남은 능력은 다음 라운드로 이어집니다."
@@ -75,8 +76,8 @@ export const GameHelp = ({ settings, round, detail, onClose, fallbackFocus }) =>
     };
     const explanation = action ? [ACTIONS[action][0], actionDetails[action].description, `${ACTIONS[action][1]} · ${actionDetails[action].caption}`]
         : card ? [card.name, card.help, card.english] : ruleDetails[rule];
-    const article = { gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "stand"].includes(action) ? "gameplay" : "betting");
-    const guidePath = card ? abilityGuidePath(card.id) : `/guide/${article}${rule === "event" && round.event ? `#${round.event.type}` : ""}`;
+    const article = { gold: "gold", event: "events", payout: "payout", target: "cards" }[rule] ?? (["hit", "pass", "stand"].includes(action) ? "gameplay" : "betting");
+    const guidePath = card ? abilityGuidePath(card.id) : `/guide/${article}${rule === "event" && round.event ? `#${round.event.type}` : action === "pass" ? "#pass-stand" : ""}`;
     const title = explanation ? `${explanation[0]} 도움말` : visibleDetail === "settings" ? "현재 게임 설정" : "게임 도움말";
 
     useEffect(() => {

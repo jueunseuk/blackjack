@@ -202,7 +202,7 @@ test("미정산 라운드에서 파산 구제를 막고 정산 뒤 구제한 칩
         await a.getByRole("link", { name: "칩 충전", exact: true }).click();
         await action(a, "파산 구제 신청").click();
         await action(a, "신청 확정").click();
-        await expect(a.getByText("파산 구제 완료 · +100칩")).toBeVisible();
+        await expect(a.getByText("파산 구제 완료 · +10칩")).toBeVisible();
         await expect(action(a, "파산 구제 신청")).toBeDisabled();
         await a.getByRole("link", { name: "게임으로 돌아가기" }).click();
         await expect(action(a, "다음 라운드")).toBeEnabled();

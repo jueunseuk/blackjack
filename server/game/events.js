@@ -10,15 +10,15 @@ export const recordEvent = (round, type, at, fields = {}) => {
 };
 
 export const publicCard = (card, visible, event) => {
-    const { id, rank, suit, initial, reversed, copy, nullified } = card;
+    const { id, rank, suit, initial, reversed, copy, nullified, fusionValue, shielded } = card;
     if (initial && !visible) return { id, isHidden: true };
     const points = cardPoints(card, event);
-    return { id, rank, suit, ...(points !== baseCardPoints(card) && { points }), ...(reversed && { reversed }),
-        ...(copy && { copy }), ...(nullified && { nullified: true }) };
+    return { id, ...(fusionValue == null ? { rank, suit } : { fusionValue }), ...(points !== baseCardPoints(card) && { points }), ...(reversed && { reversed }),
+        ...(copy && { copy }), ...(nullified && { nullified: true }), ...(shielded && { shielded: true }) };
 };
 
-export const publicSafeEffects = (round) => (round.safeResults ?? []).map(({ playerId, targetId, type, cardId, status, card }) => ({
-    playerId, targetId, type, cardId, status, ...(card && { card: publicCard(card, false, round.event) })
+export const publicSafeEffects = (round) => (round.safeResults ?? []).map(({ playerId, targetId, type, cardId, status, card, blocked }) => ({
+    playerId, targetId, type, cardId, status, ...(blocked && { blocked: true }), ...(card && { card: publicCard(card, false, round.event) })
 }));
 
 const eventFields = {
@@ -34,7 +34,12 @@ const eventFields = {
     CARD_DEALT: ["playerId", "handIndex"],
     CARD_DRAWN: ["playerId", "handIndex"],
     TURN_CHANGED: ["playerId", "handIndex"],
+    TURN_PASSED: ["playerId", "passStreak"],
+    HAND_REOPENED: ["playerId", "handIndex", "ability"],
     HAND_STOOD: ["playerId", "handIndex"],
+    DECK_REORDERED: ["playerId"],
+    HIT_GUARDED: ["playerId"],
+    FAIL_SAFE_RESOLVED: ["playerId"],
     ABILITY_USED: ["playerId", "handIndex", "ability"],
     CHOICE_SELECTED: ["playerId", "handIndex", "ability"],
     ROUND_FOLDED: ["playerId"],
@@ -61,6 +66,9 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
         if (event.removedCard) view.removedCard = publicCard(event.removedCard, false, round.event);
         if (event.targetIds) view.targetIds = event.targetIds;
         if (event.selectedIds) view.selectedIds = event.selectedIds;
+        if (event.fusionSources) view.fusionSources = event.fusionSources;
+        if (event.replacedIds) view.replacedIds = event.replacedIds;
+        if (event.blockedCard) view.blocked = publicCard(event.blockedCard, false, round.event);
         if (event.pending) view.pending = true;
         if (event.choiceCount) view.choiceCount = event.choiceCount;
         view.changes = event.changes.map((change) => {
@@ -71,6 +79,10 @@ export const publicEvents = (round, actorId) => (round.events ?? []).flatMap((ev
                 ...(visible && { score: change.score, bust: change.bust, natural: change.natural, ...(change.precision && { precision: change.precision }) })
             };
         });
+    }
+    if (own && type === "HIT_GUARDED") {
+        view.card = publicCard(card, true, round.event);
+        view.attempted = event.attempted;
     }
     if (card && ["CARD_DEALT", "CARD_DRAWN", "CARD_REVEALED", "CHOICE_SELECTED"].includes(type)) {
         view.card = publicCard(card, own || type === "CARD_REVEALED", round.event);

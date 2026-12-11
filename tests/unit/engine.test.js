@@ -156,7 +156,7 @@ describe("블랙잭 엔진", () => {
         expect(players[two]).toMatchObject({ chips: 850, wagered: 150, profit: -150, losses: 1 });
     });
 
-    it("첫 선행 플레이어를 난수로 선택하고 다음 라운드마다 교대한다", () => {
+    it("새 규칙은 매 라운드에 선공 난수를 사용하고 이전 규칙은 교대한다", () => {
         const { round, state } = setup(["9", "8", "9", "8"], { starter: 1 });
         expect(round.starterId).toBe(two);
         expect(round.turn).toEqual({ id: two });
@@ -164,8 +164,9 @@ describe("블랙잭 엔진", () => {
         expect(round.turn).toEqual({ id: one });
         expect(actionsFor(state, two)).toEqual([]);
         const next = newRound(2, 10, round, () => 1);
-        expect(next.starterId).toBe(one);
-        expect(newRound(3, 20, next).starterId).toBe(two);
+        expect(next.starterId).toBe(two);
+        expect(newRound(3, 20, next, () => 0).starterId).toBe(one);
+        expect(newRound(2, 10, { ...round, rulesVersion: 8 }, () => 1).starterId).toBe(one);
     });
 
     it.each(["double", "split"])("%s 요청은 새 라운드의 카드, 베팅, 차례에 영향을 주지 않는다", (action) => {
@@ -247,9 +248,9 @@ describe("블랙잭 엔진", () => {
 
     it("같은 마이너스 카드라도 단일 핸드에서 덱의 마지막 장까지 받을 수 있다", () => {
         const { state, round } = setup(["-1", "9", "-1", "8", "2"]);
-        expect(actionsFor(state, one)).toEqual(["stand", "fold", "hit", "bet"]);
+        expect(actionsFor(state, one)).toEqual(["stand", "fold", "pass", "hit", "bet"]);
         play(state, "hit");
-        expect(actionsFor(state, one)).toEqual(["stand", "fold", "bet"]);
+        expect(actionsFor(state, one)).toEqual(["stand", "fold", "pass", "bet"]);
         expect(publicHands(round, one, one)).toMatchObject([{ score: 0, done: false }]);
     });
 

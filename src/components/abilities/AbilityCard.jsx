@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Layers3, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
+import { CircleCheck, Merge, RotateCw, ShieldPlus, Sparkles } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
 import { ABILITY_LABELS, ABILITY_RARITIES, abilityDefinition, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
@@ -9,8 +10,15 @@ import { motion } from "@/styles/theme";
 
 const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
     erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield,
-    forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet, [SPECIAL_CHOICE]: Layers3 };
+    forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet, [SPECIAL_CHOICE]: Layers3,
+    reroll: RotateCw, shield: ShieldPlus, reorder: ArrowLeftRight, goldenGrace: Sparkles, fusion: Merge, failSafe: CircleCheck };
 const motifs = {
+    reroll: "M29 18h18v29H29zM73 22h18v29H73zM31 12c14-13 43-13 57 2m-6-8 6 8-10 1M88 57c-14 13-43 13-57-2m6 8-6-8 10-1",
+    shield: "M60 5l30 10v20c0 13-11 23-30 32-19-9-30-19-30-32V15zM44 20h32v33H44z",
+    reorder: "M22 14h22v33H22zM49 12h22v33H49zM76 14h22v33H76zM24 57h71m-8-6 8 6-8 6",
+    goldenGrace: "M25 37a10 10 0 1 0 20 0 10 10 0 1 0-20 0m25-12a10 10 0 1 0 20 0 10 10 0 1 0-20 0m25 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0",
+    fusion: "M24 14h21v34H24zM75 14h21v34H75zM50 32h20v34H50zM34 51l11 8M86 51l-11 8",
+    failSafe: "M44 8h32v51H44zM25 20v31m70-31v31m-67 6h64M51 33l6 6 13-13",
     undo: "M37 53a25 25 0 1 1 39 0M38 17l-7 12 13-1M58 4v7m23 7-4 5m7 25 6 2",
     redraw: "M43 11l-8 45 29 5m10-50 8 45-27 5M24 34l8 7-9 5m72-14-8-7 9-5",
     choice: "M62 54V42L38 19m23 23 22-23M34 11h16v23H34zM76 11h16v23H76z",

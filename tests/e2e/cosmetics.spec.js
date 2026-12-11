@@ -194,6 +194,7 @@ test("공개 카드는 양쪽에 보이고 교환 후 소유자 디자인으로 
         await expect(opponent(a).locator(`[data-table-card="${two}"] svg[data-animal=CHICK]`)).toBeVisible();
         await expect(own(a).locator("svg[data-animal=PUPPY]")).toHaveCount(3);
         await button(b, "스탠드").click();
+        await button(a, "스탠드").click();
         await expect(own(a).locator("svg[data-expression=HAPPY]")).toHaveCount(3);
         await expect(opponent(a).locator("svg[data-expression=SAD]")).toHaveCount(3);
         await a.getByRole("link", { name: "전적", exact: true }).click();

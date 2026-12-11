@@ -588,7 +588,9 @@ test("무작위 교환은 서버가 고른 공개 카드를 강조하고 먼저 
         await expect(seat(b)).toContainText("20점");
         expect(await b.evaluate(() => window.abilityHighlights)).toEqual(expect.arrayContaining([["candidate", 2], ["target", 2]]));
         await fits(b, 320, 740);
+        await expect(a.locator('p[aria-live="polite"]').filter({ hasText: "스탠드가 해제됐어요" })).toBeVisible();
         await action(b, "스탠드").click();
+        await action(a, "스탠드").click();
         await expect(seat(b)).toContainText("골드 코인 +1개");
     } finally {
         await desktop.close();
@@ -646,6 +648,7 @@ test("정밀 보정, 소거로 인한 무효화 반환, 다음 라운드 보험�
         await expect(b.getByRole("button", { name: "소거 ×2", exact: true })).toBeDisabled();
         for (const width of [360, 390, 430, 768, 1024, 1440]) await fits(b, width);
         await action(b, "스탠드").click();
+        await action(a, "스탠드").click();
         await expect(action(a, "다음 라운드")).toBeEnabled();
         await expect(b.getByRole("status", { name: "안전 발동 결과" })).toContainText("무효화 · 미발동 · 능력 반환");
         await b.setViewportSize({ width: 360, height: 800 });
@@ -820,7 +823,8 @@ test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운�
             await expect(action(page, "스플릿")).toHaveCount(0);
             await expect(action(page, "더블 다운")).toHaveCount(0);
             const controls = page.getByRole("group", { name: "플레이어 행동" });
-            await expect(controls.getByRole("button")).toHaveCount(4);
+            await expect(controls.getByRole("button")).toHaveCount(6);
+            await expect(action(page, "패스")).toBeVisible();
             await expect(seat(page).getByRole("group", { name: "핸드", exact: true })).toHaveCount(1);
         }
         await expect(action(b, "히트")).toBeDisabled();
@@ -880,7 +884,7 @@ test("두 브라우저에서 단일 핸드, 도움말, 복구 및 여러 라운�
         await action(a, "스탠드").click();
         await expect(action(b, "스탠드")).toBeEnabled();
         await expect(covered(b)).toHaveCount(2);
-        await expect(seat(b, "상대 자리")).toContainText("행동 완료");
+        await expect(seat(b, "상대 자리")).toContainText("스탠드");
         await expect(seat(b, "상대 자리")).not.toContainText("21점");
         await verifyNetworkPrivacy(b, "PLAYER_ONE", ["5"], true);
         await expect(action(a, "히트")).toBeDisabled();

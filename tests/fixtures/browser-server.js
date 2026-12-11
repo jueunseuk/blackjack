@@ -17,6 +17,13 @@ const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
+    turnExpansion: {
+        target: 27, rules: [12, 99, 12, 99, 12, 99],
+        roundDecks: [["K", "8", "9", "7", "8", "4", "-2", "6", "3", "K", "5"]],
+        gold: { PLAYER_ONE: 15 }, abilities: ["reroll", "goldenBlessing", "reverse", "erase", "forcedDraw", "undo"],
+        inventories: { PLAYER_ONE: { specialAbilities: { shield: 1, reorder: 1, goldenGrace: 1, failSafe: 1 } },
+            PLAYER_TWO: { specialAbilities: { fusion: 1 } } }
+    },
     liveBoard: {
         roundDecks: [["K", "7", "Q", "8", "7", "5", "-3", "2", "4", ...Array(17).fill("-1")]],
         target: 25, rules: [10, 0, 1], abilities: Array(6).fill("reverse"),
@@ -63,13 +70,14 @@ const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities 
     offset = startTime - Date.now();
     repository = memoryRepository(gold, inventories);
     let roll = 0;
+    let starter = 0;
     let inventory = 0;
     return createHandler({
         env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01", INITIAL_CHIPS: initialChips },
         repository,
         achievementDefinitions,
         clock: () => Date.now() + offset,
-        randomStarter: () => 0,
+        randomStarter: () => starter++ % 2,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
         randomAbility: () => Object.keys(NORMAL_ABILITIES).indexOf(abilities[inventory++] ?? "goldenBlessing"),
         randomEffect: () => 0,

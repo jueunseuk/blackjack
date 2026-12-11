@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import { TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { HAND_LIMIT } from "../../shared/strategy.js";
-import { drawCard } from "./cards.js";
+import { clearShield, drawCard, isRealCard } from "./cards.js";
 import { hasCardRoom } from "./roundRules.js";
 
 const lastPublic = (hand) => hand.cards.findLast((card) => !card.initial);
-const realPublicIds = (hand) => hand.cards.filter((card) => !card.initial && !card.copy).map(({ id }) => id);
+const realPublicIds = (hand) => hand.cards.filter((card) => !card.initial && isRealCard(card)).map(({ id }) => id);
 const missingLast = "마지막으로 획득한 공개 카드가 필요합니다.";
 const roomForCard = ({ round, own }) => hasCardRoom(round, own.hand) ? {} : { reason: `핸드당 최대 ${HAND_LIMIT}장까지 보유할 수 있습니다.` };
 
@@ -16,8 +17,9 @@ export const beginChoice = ({ round, own }, count, ability) => {
 };
 
 const replaceLast = (round, hand, card) => {
-    const [removed] = hand.cards.splice(hand.cards.indexOf(lastPublic(hand)), 1);
-    round.discard.push(removed);
+    const last = lastPublic(hand);
+    if (round.rulesVersion >= TURN_RULES_VERSION) discardCard(round, hand, last);
+    else round.discard.push(...hand.cards.splice(hand.cards.indexOf(last), 1));
     if (card) hand.cards.push(card);
 };
 
@@ -76,8 +78,8 @@ export const legacyNormalEffects = {
             const other = opponents.find(({ hand }) => hand.cards.some((card) => card.id === otherCardId));
             const [give] = own.hand.cards.splice(own.hand.cards.findIndex((card) => card.id === cardId), 1);
             const [take] = other.hand.cards.splice(other.hand.cards.findIndex((card) => card.id === otherCardId), 1);
-            own.hand.cards.push(take);
-            other.hand.cards.push(give);
+            own.hand.cards.push(clearShield(take));
+            other.hand.cards.push(clearShield(give));
             return { affected: [own, other] };
         }
     },
@@ -91,7 +93,7 @@ export const legacyNormalEffects = {
         apply: ({ own }, { cardId }) => {
             const { hand } = own;
             const card = hand.cards.find(({ id }) => id === cardId);
-            hand.cards.push({ ...card, id: randomUUID(), copy: true });
+            hand.cards.push({ ...clearShield(card), id: randomUUID(), copy: true });
             hand.extraDrawn = true;
             return { affected: [own], sourceId: cardId };
         }
@@ -112,6 +114,7 @@ export const legacyNormalEffects = {
             const targets = eraseTargets(opponents);
             const selected = prepare(() => targets[random(targets.length)].card.id);
             const { target, card } = targets.find((candidate) => candidate.card.id === selected);
+            if (card.shielded) return { blockedCard: card, selectedIds: [card.id] };
             discardCard(round, target.hand, card);
             (round.erased ??= {})[own.id] = card;
             return { affected: [target], removedCard: card, targetIds: targets.map((entry) => entry.card.id), selectedIds: [card.id] };
@@ -120,10 +123,10 @@ export const legacyNormalEffects = {
 };
 
 export const publicCards = (hand) => hand.cards.filter((card) => !card.initial);
-const realPublicCards = (hand) => publicCards(hand).filter((card) => !card.copy);
+export const realPublicCards = (hand) => publicCards(hand).filter(isRealCard);
 export const discardCard = (round, hand, card) => {
     hand.cards.splice(hand.cards.indexOf(card), 1);
-    if (!card.copy) round.discard.push(card);
+    if (isRealCard(card)) round.discard.push(clearShield(card));
 };
 export const appendCard = (hand, card) => {
     hand.cards.push(card);
@@ -148,6 +151,19 @@ const receivingCards = ({ round, opponents }) => hasCardRoom(round, opponents[0]
 
 export const normalEffects = {
     ...legacyNormalEffects,
+    reroll: {
+        availability: ({ round, own }) => {
+            const count = publicCards(own.hand).length;
+            if (!count) return { reason: "교체할 내 공개 카드가 없습니다." };
+            return round.deck.length >= count ? {} : { reason: "덱에 공개 카드 수만큼 새 카드가 필요합니다." };
+        },
+        apply: ({ round, own }) => {
+            const removed = publicCards(own.hand);
+            for (const card of removed) discardCard(round, own.hand, card);
+            for (let index = 0; index < removed.length; index++) appendCard(own.hand, drawCard(round));
+            return { affected: [own], replacedIds: removed.map(({ id }) => id), removedCount: removed.filter(isRealCard).length };
+        }
+    },
     undo: pickTargets(({ own: { hand } }) => [hand.cards.length > 2 ? publicCards(hand) : []], ({ round, own }, [card]) => {
         discardCard(round, own.hand, card);
         return { affected: [own], removedCard: card };
@@ -162,7 +178,8 @@ export const normalEffects = {
         return { affected: [own] };
     }, "부호를 반전할 수 있는 공개 카드가 없습니다."),
     swap: pickTargets(({ own, opponents }) => [realPublicCards(own.hand), realPublicCards(opponents[0].hand)], (context, [give, take]) =>
-        legacyNormalEffects.swap.apply(context, { cardId: give.id, otherCardId: take.id }), "양쪽에 교환할 수 있는 실제 공개 카드가 필요합니다."),
+        take.shielded ? { blockedCard: take } : legacyNormalEffects.swap.apply(context, { cardId: give.id, otherCardId: take.id }),
+    "양쪽에 교환할 수 있는 실제 공개 카드가 필요합니다."),
     copy: pickTargets(({ round, own }) => [hasCardRoom(round, own.hand) ? realPublicCards(own.hand) : []], (context, [original]) =>
         legacyNormalEffects.copy.apply(context, { cardId: original.id }), "실제 공개 카드와 카드를 추가할 자리가 필요합니다."),
     forcedDraw: {
@@ -180,7 +197,7 @@ export const normalEffects = {
         return [hand.cards.length > 2 && receivingCards(context) ? realPublicCards(hand) : []];
     }, ({ own, opponents: [other] }, [card]) => {
         own.hand.cards.splice(own.hand.cards.indexOf(card), 1);
-        appendCard(other.hand, card);
+        appendCard(other.hand, clearShield(card));
         return { affected: [own, other] };
     }, "내 실제 공개 카드를 넘긴 뒤 두 장 이상 남아야 하며 상대 핸드에 자리가 필요합니다.")
 };

@@ -85,10 +85,11 @@ const statusText = (game, names, paused) => {
     if (paused) return "플레이어 재접속 대기";
     const { round } = game;
     if (round.phase === "ROUND_RESULT") return round.foldedBy ? `${names[round.foldedBy]} 폴드 · 다음 라운드 대기` : "정산 완료 · 다음 라운드 대기";
+    if (round.choosingAbility === "reorder") return `${names[round.choosing]} 님이 다음 카드 세 장의 순서를 정하는 중`;
     if (round.choosing) return `${names[round.choosing]} 님이 ${round.choosingAbility === SPECIAL_CHOICE ? "카드 세 장 중 한 장을" : "후보 카드를"} 선택 중`;
     if (round.offer) return `${round.offer.amount.toLocaleString("ko-KR")}칩 제안 · ${names[round.offer.responderId]} 응답 대기`;
     if (round.phase === "BETTING") return `${names[round.starter]} 님의 초기 베팅 제안 차례`;
-    return round.turn ? `${names[round.turn]} 님의 카드 조작 차례` : "카드 조작 진행 중";
+    return round.turn ? `${names[round.turn]} 님의 카드 조작 차례${round.passStreak >= 2 ? " · 연속 패스 제한" : ""}` : "카드 조작 진행 중";
 };
 
 const cardMovements = (events) => {
@@ -98,7 +99,7 @@ const cardMovements = (events) => {
     for (const event of events) {
         if (event.card) moves[event.card.id] = { type: event.type === "CARD_REVEALED" ? "flip-in" : event.type === "CHOICE_SELECTED" ? "ability-draw" : event.type,
             delay: event.type === "CARD_DEALT" ? Math.min(deals++, 5) * 58 : event.type === "CARD_REVEALED" ? Math.min(reveals++, 5) * 44 : 0 };
-        for (const { card } of event.changed ?? []) moves[card.id] = { type: card.reversed ? "ability-reverse" :
+        for (const { card } of event.changed ?? []) moves[card.id] = { type: event.ability === "shield" ? "ability-shield" : card.reversed ? "ability-reverse" :
             card.nullified ? "ability-nullify" : "ability-draw" };
         if (event.effect?.status === "applied") moves[event.effect.cardId] = { type: event.effect.type === "steal" ? "ability-draw" : "ability-nullify" };
     }

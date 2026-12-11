@@ -277,7 +277,8 @@ it("상점 공개 카탈로그와 프로필별 보관함의 인증 및 출처를
     expect(catalog).toMatchObject({ status: 200, data: { products: [
         { id: "insurance", price: 1, rarity: "rare" }, { id: "nullify", price: 2, rarity: "epic" },
         { id: "surgicalRemoval", price: 2, rarity: "epic" }, { id: "precision", price: 3, rarity: "legendary" }, { id: "steal", price: 3, rarity: "legendary" },
-        { id: SPECIAL_CHOICE, price: 2, rarity: "epic" }
+        { id: SPECIAL_CHOICE, price: 2, rarity: "epic" }, { id: "shield", price: 1, rarity: "rare" },
+        ...["reorder", "goldenGrace", "fusion", "failSafe"].map((id) => ({ id, price: 2, rarity: "epic" }))
     ] } });
     expect((await request("shop/inventory")).status).toBe(401);
     const a = await join("PLAYER_ONE");
@@ -712,7 +713,7 @@ it("동시 재전송과 응답 유실 시에도 골드 교환과 스페셜 구�
     expect((await request("shop/rescue", a.cookie, "POST", { requestId: order.requestId })).error.code).toBe("TRANSACTION_CONFLICT");
 }, { repository: memoryRepository({ PLAYER_ONE: 20 }) }));
 
-it("파산 구제는 서버 적립을 반영하고 방 설정과 골드에 관계없이 100칩까지 한 번만 채운다", () => withApi(async ({ advance, command, join, request, seed }) => {
+it("파산 구제는 서버 적립을 반영하고 방 설정과 골드에 관계없이 10칩까지 한 번만 채운다", () => withApi(async ({ advance, command, join, request, seed }) => {
     const a = await join("PLAYER_ONE");
     await command("room/settings", a.cookie, a.data, { settings: { ...DEFAULTS, min: 80 } }, "PATCH");
     await seed((state) => { state.players.PLAYER_ONE.chips = 7; });
@@ -723,7 +724,7 @@ it("파산 구제는 서버 적립을 반영하고 방 설정과 골드에 관�
     await seed((state) => { state.players.PLAYER_ONE.chips = 9; });
     const order = { requestId: randomUUID() };
     const results = await Promise.all(Array.from({ length: 5 }, () => request("shop/rescue", a.cookie, "POST", order)));
-    expect(results.every(({ data }) => data.receipt.chips === 91 && data.wallet.chips === 100 && data.wallet.gold === 20)).toBe(true);
+    expect(results.every(({ data }) => data.receipt.chips === 1 && data.wallet.chips === 10 && data.wallet.gold === 20)).toBe(true);
     expect((await request("shop/rescue", a.cookie, "POST", { requestId: randomUUID() })).error.code).toBe("RESCUE_UNAVAILABLE");
 }, { repository: memoryRepository({ PLAYER_ONE: 20 }) }));
 
@@ -747,7 +748,7 @@ it("정산 전에는 잔액이 모두 베팅에 들어갔어도 구제를 거절
     expect(called.data.game.round.bets).toEqual({ PLAYER_ONE: 200, PLAYER_TWO: 200 });
     const result = await command("game/action", a.cookie, called.data, { action: "fold" });
     expect(result.data.game.round.phase).toBe("ROUND_RESULT");
-    expect((await rescue()).data.wallet).toMatchObject({ chips: 100, gold: 0 });
+    expect((await rescue()).data.wallet).toMatchObject({ chips: 10, gold: 0 });
 }, { repository: memoryRepository({ PLAYER_ONE: 1 }) }));
 
 it("무료 적립과 베팅·정산·교환은 같은 잔액에서 갱신되고 지불 시각을 잃지 않는다", () => withApi(async ({ request, start, command, advance, seed }) => {
@@ -776,18 +777,18 @@ it("무료 적립과 베팅·정산·교환은 같은 잔액에서 갱신되고 
     expect(current.economy).toMatchObject({ freeChipsReceived: 6, nextAccrualAt: 3 * CHIP_ACCRUAL_INTERVAL });
 }, { repository: memoryRepository({ PLAYER_TWO: 10 }) }));
 
-it.each([0, 3, 7, 9])("파산 구제는 %i칩을 가진 프로필만 100칩까지 채우고 초기 베팅에 반영한다", (previous) => withApi(async ({ request, join, command, seed }) => {
+it.each([0, 1, 3, 5, 7, 9])("파산 구제는 %i칩을 가진 프로필만 10칩까지 채우고 초기 베팅에 반영한다", (previous) => withApi(async ({ request, join, command, seed }) => {
     const a = await join("PLAYER_ONE");
     const b = await join("PLAYER_TWO");
     await seed((state) => { state.players.PLAYER_ONE.chips = previous; });
     const outcome = await request("shop/rescue", a.cookie, "POST", { requestId: randomUUID() });
-    expect(outcome.data).toMatchObject({ receipt: { chips: 100 - previous, balance: 100 }, wallet: { chips: 100, gold: 0 } });
+    expect(outcome.data).toMatchObject({ receipt: { chips: 10 - previous, balance: 10 }, wallet: { chips: 10, gold: 0 } });
     const lobby = (await request("room", b.cookie)).data;
     const ready = (await command("room/ready", a.cookie, lobby, { ready: true })).data;
     const both = (await command("room/ready", b.cookie, ready, { ready: true })).data;
     const started = (await command("room/start", a.cookie, both)).data;
-    const offer = (await command("game/bet/propose", a.cookie, started, { amount: 100 })).data;
-    expect((await command("game/bet/accept", b.cookie, offer)).data.players.map(({ chips }) => chips)).toEqual([0, 1100]);
+    const offer = (await command("game/bet/propose", a.cookie, started, { amount: 10 })).data;
+    expect((await command("game/bet/accept", b.cookie, offer)).data.players.map(({ chips }) => chips)).toEqual([0, 1190]);
 }));
 
 it("교환의 상대 프로필 지정, 역교환, 합산 잔액 오버플로는 재화에 영향을 주지 않는다", () => withApi(async ({ repository, request, join, seed }) => {
@@ -841,7 +842,7 @@ it("적립 조회와 구제가 겹치면 먼저 지급된 무료 칩을 기준�
         request("shop/rescue", a.cookie, "POST", order), request("shop/rescue", a.cookie, "POST", order), request("shop/inventory", a.cookie)
     ]);
     expect(first.data).toEqual(replay.data);
-    expect(first.data).toMatchObject({ receipt: { chips: 94, balance: 100 }, wallet: { gold: 0, chips: 100, economy: { freeChipsReceived: 3 } } });
+    expect(first.data).toMatchObject({ receipt: { chips: 4, balance: 10 }, wallet: { gold: 0, chips: 10, economy: { freeChipsReceived: 3 } } });
 }));
 
 it("게임 종료와 안전 발동 정산이 경합해도 반환 여부, 칩, 골드, 전적이 서로 일치한다", () => withApi(async ({ request, start, command, commandBody }) => {
@@ -921,7 +922,7 @@ it("구버전 설정과 직접 보낸 더블 다운·스플릿은 게임에 영�
     expect(round.turn).toEqual({ id: a.data.id });
     expect(Object.values(round.hands).map((hands) => hands.length)).toEqual([1, 1]);
     expect(round).not.toHaveProperty("individualBets");
-    expect((await request("game/state", a.cookie)).data.game.actions).toEqual(["stand", "fold", "hit", "bet"]);
+    expect((await request("game/state", a.cookie)).data.game.actions).toEqual(["stand", "fold", "pass", "hit", "bet"]);
 }));
 
 it("구버전 Choice HTTP 요청은 게임·라운드와 참여자를 검증하고 상대의 조회·로그에 후보나 미사용 능력을 싣지 않는다", () => withApi(async ({ request, start, command, commandBody, seed }) => {

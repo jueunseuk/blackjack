@@ -186,12 +186,14 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
                 const command = COMMANDS[route];
                 if (typeof body.requestId !== "string" || !/^[\da-f-]{36}$/i.test(body.requestId) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0 || !(body.roundId === null || typeof body.roundId === "string")) throw badBody();
                 if (["end", "ability", "choose"].includes(command) && (!isUuid(body.gameId) || !isUuid(body.roundId))) throw badBody();
+                const cardList = (length) => Array.isArray(body.cardIds) && body.cardIds.length === length && body.cardIds.every(isUuid);
                 if (command === "ability") {
                     const normal = isUuid(body.abilityId) && body.specialId === undefined;
                     const special = body.abilityId === undefined && typeof body.specialId === "string";
-                    if ((!normal && !special) || [body.cardId, body.otherCardId].some((value) => value !== undefined && !isUuid(value))) throw badBody();
+                    if ((!normal && !special) || [body.cardId, body.otherCardId].some((value) => value !== undefined && !isUuid(value)) ||
+                        (body.cardIds !== undefined && (!cardList(2) || body.specialId !== "fusion"))) throw badBody();
                 }
-                if (command === "choose" && !isUuid(body.cardId)) throw badBody();
+                if (command === "choose" && !(body.cardIds === undefined ? isUuid(body.cardId) : body.cardId === undefined && cardList(3))) throw badBody();
                 data = await room.command(actor, command, body);
                 if (command === "leave") res.setHeader("Set-Cookie", cookie("", 0, secure));
             } else {

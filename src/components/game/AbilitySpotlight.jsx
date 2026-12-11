@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef } from "react";
 import { BookOpen, X } from "lucide-react";
 import styled, { keyframes } from "styled-components";
 
-import { ABILITY_CATALOG, ABILITY_LABELS, abilityDefinition, isChoiceAbility, SPECIAL_ABILITY } from "../../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_LABELS, abilityDefinition, isChoiceAbility, SPECIAL_ABILITY, waitsForCards } from "../../../shared/abilities.js";
+import { cardLabel } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { Button, motion, Muted, Row } from "@/styles/theme";
 
@@ -39,7 +40,9 @@ export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDis
     const targets = (event.changed?.map(({ card }) => card) ??
         event.changes?.flatMap(({ cards }) => cards.filter(({ id }) => event.selectedIds?.includes(id))) ?? [])
         .filter((card) => !card.isHidden);
-    const summary = event.pending ? "대상 예약 · 정상 정산에서 발동 판정" : isChoiceAbility(event.ability)
+    const summary = event.blocked ? "보호막으로 효과 차단" : event.ability === "reorder" ? "덱의 다음 세 장 순서를 정하는 중"
+        : event.ability === "failSafe" ? "다음 일반 히트에 예약" : event.ability === "goldenGrace" ? "사용자의 승리 골드 ×3"
+        : event.pending ? "대상 예약 · 정상 정산에서 발동 판정" : isChoiceAbility(event.ability)
         ? event.choiceCount ? "후보 세 장 중 한 장을 선택하는 중" : "후보 카드 선택 중"
         : "능력 사용 확정";
     return <Spotlight ref={dialog} aria-label={title} $large={large} $read={remaining}
@@ -49,14 +52,14 @@ export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDis
             <CardArea>
                 <AbilityCard type={event.ability} rulesVersion={rulesVersion} />
                 <Effect><strong>{summary}</strong><p>{ability.help}</p>
-                    {confirmed && !confirmed.isHidden && <p>제거한 공개 카드 <b>{confirmed.rank}{confirmed.suit}</b></p>}
-                    {!confirmed && targets.length > 0 && <p>관련 공개 카드 <b>{targets.map(({ rank, suit, points }) => `${rank}${suit}${points == null ? "" : ` (${points}점)`}`).join(" · ")}</b></p>}
+                    {confirmed && !confirmed.isHidden && <p>제거한 공개 카드 <b>{cardLabel(confirmed)}</b></p>}
+                    {!confirmed && targets.length > 0 && <p>관련 공개 카드 <b>{targets.map((card) => cardLabel(card)).join(" · ")}</b></p>}
                 </Effect>
             </CardArea>
         </div>
         <Actions>
             <Button onClick={onDetails}><BookOpen size={16} aria-hidden="true" />자세히 보기</Button>
-            <Button ref={close} onClick={onDismiss}><X size={17} aria-hidden="true" />{mine && isChoiceAbility(event.ability) ? "닫고 후보 보기" : "닫기"}</Button>
+            <Button ref={close} onClick={onDismiss}><X size={17} aria-hidden="true" />{mine && waitsForCards(event.ability) ? "닫고 후보 보기" : "닫기"}</Button>
         </Actions>
         <Timer aria-hidden="true"><span /></Timer>
         <Muted as="small">바깥 화면을 누르거나 Esc를 누르면 닫힙니다.</Muted>
