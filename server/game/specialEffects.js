@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ABILITY_CATALOG, ABILITY_REWORK_VERSION, PRECISION_VALUES, SPECIAL_CHOICE, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, ABILITY_REWORK_VERSION, GOLDEN_DOMINION_RULES_VERSION, PRECISION_VALUES, SPECIAL_CHOICE, SPECIAL_CHOICE_CANDIDATES, SPECIAL_CHOICE_RULES_VERSION } from "../../shared/abilities.js";
 import { fusionPreview } from "../../shared/scoring.js";
 import { appendCard, beginChoice, discardCard, publicCards, realPublicCards } from "./abilityEffects.js";
 import { isRealCard } from "./cards.js";
@@ -44,7 +44,13 @@ export const specialEffects = {
         }
     },
     goldenGrace: {
+        availability: ({ round }) => round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION && round.goldenDominion
+            ? { reason: "이번 라운드에는 이미 황금의 권능 효과가 적용되어 있습니다." } : {},
         apply: ({ round, own }) => {
+            if (round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION) {
+                round.goldenDominion = true;
+                return {};
+            }
             (round.goldenGrace ??= {})[own.id] = true;
             return { pending: true };
         }

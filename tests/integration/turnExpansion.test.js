@@ -125,7 +125,7 @@ it("골드 6배 지급은 정산 재시도에도 한 번이며 기존 구제 영
     const first = (await command("game/ability/use", a.cookie, view, { gameId, specialId: "goldenGrace" })).data;
     const golden = first.game.abilities.items.find(({ type }) => type === "goldenBlessing");
     const multiplied = (await command("game/ability/use", a.cookie, first, { gameId, abilityId: golden.id })).data;
-    expect(multiplied.game.round.goldMultipliers).toEqual({ [one]: 6, [two]: 2 });
+    expect(multiplied.game.round.goldMultiplier).toBe(6);
     const stood = (await command("game/action", a.cookie, multiplied, { action: "stand" })).data;
     const close = commandBody(stood, { action: "stand" });
     const settled = await Promise.all([request("game/action", b.cookie, "POST", close), request("game/action", b.cookie, "POST", close)]);

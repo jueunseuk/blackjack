@@ -27,7 +27,7 @@ const winRate = ({ wins, losses, pushes }) => {
 const ruleLabels = {
     1: "이전 규칙 · 딜러 대결", 2: "2인 대결 규칙", 3: "2인 대결 규칙 · 공통 베팅", 4: "2인 대결 규칙 · 사용자 지정 목표",
     5: "2인 대결 규칙 · 라운드 전략", 6: "2인 대결 규칙 · 단일 핸드", 7: "2인 대결 규칙 · 안전 발동", 8: "2인 대결 규칙 · 스페셜 선택",
-    9: "2인 대결 규칙 · 턴 교대", 10: "2인 대결 규칙 · 정산 수수료"
+    9: "2인 대결 규칙 · 턴 교대", 10: "2인 대결 규칙 · 정산 수수료", 11: "2인 대결 규칙 · 라운드 골드 배율"
 };
 
 export const StatisticsPage = () => {
@@ -79,7 +79,7 @@ const History = ({ players, generation, historyCount }) => {
             {(row.event || row.ability || row.specialAbility || row.goldenBlessing || row.goldEarned) && <Muted>
                 {[row.event && eventTitle(row.event), row.ability && `랜덤 능력 · ${ABILITY_CATALOG[row.ability].name} 사용`,
                     row.specialAbility && `스페셜 능력 · ${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
-                    row.goldEarned && `골드 코인 +${row.goldEarned}개`].filter(Boolean).join(" · ")}
+                    row.goldEarned && `골드 코인 +${row.goldEarned}개 · 적용 배율 ×${row.goldEarned}`].filter(Boolean).join(" · ")}
             </Muted>}
             {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}

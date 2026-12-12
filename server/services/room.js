@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { ABILITY_REWORK_VERSION, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION } from "../../shared/abilities.js";
-import { ABILITY_REROLL_COST } from "../../shared/economy.js";
+import { ABILITY_REWORK_VERSION, GOLDEN_DOMINION_RULES_VERSION, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { ABILITY_REROLL_COST, CHIP_SINK_RULES_VERSION } from "../../shared/economy.js";
 import { BLACKJACK_TARGET } from "../../shared/settings.js";
 import { goldMultiplier } from "../../shared/strategy.js";
 import { beforeRoundAction, collectRoundEvents, ensureAchievements, recordGameEnd, recordRoundStart, recordSettlement, recordWallet } from "../achievements/metrics.js";
@@ -50,7 +50,7 @@ const endGame = (state, now, reason, endedBy) => {
 
 const migrate = (state, now) => {
     const legacyGame = state.game && ![COMMON_BET_RULES_VERSION, FIXED_TARGET_RULES_VERSION, STRATEGY_RULES_VERSION, SINGLE_HAND_RULES_VERSION,
-        ABILITY_REWORK_VERSION, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
+        ABILITY_REWORK_VERSION, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION, CHIP_SINK_RULES_VERSION, RULES_VERSION].includes(state.game.round.rulesVersion);
     if (state.schema === SCHEMA && !legacyGame) return false;
     state.schema = SCHEMA;
     state.historyGeneration ??= 0;
@@ -120,7 +120,8 @@ const view = (state, id, names, now, gold, inventories, achievements, abilityRer
                 offer: round.offer, initialBet: round.initialBet, deckRemaining: round.deck?.length ?? 0, foldedBy: round.foldedBy,
                 starterId: round.starterId, rulesVersion: round.rulesVersion, events: publicEvents(round, id), targetScore, event: round.event ?? null,
                 ...(round.rulesVersion >= TURN_RULES_VERSION && { passStreak: round.passStreak ?? 0,
-                    goldMultipliers: Object.fromEntries(IDS.map((key) => [key, goldMultiplier(round.goldenBlessing, round.goldenGrace?.[key])])),
+                    ...(round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION ? { goldMultiplier: goldMultiplier(round) }
+                        : { goldMultipliers: Object.fromEntries(IDS.map((key) => [key, goldMultiplier(round, key)])) }),
                     ...(round.failSafe?.[id] && { failSafe: true }) }),
                 ...(round.cardStyles && { cardStyles: round.cardStyles }),
                 ...(usesLegacyHands(round) && { individualBets: !!round.individualBets }),

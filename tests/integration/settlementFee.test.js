@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import { RULES_VERSION } from "../../server/game/engine.js";
 import { withApi } from "../fixtures/http.js";
 import { memoryRepository } from "../fixtures/memory.js";
 
@@ -42,7 +43,7 @@ it.each([
     if (ranks.length >= 5) current = (await action(context, b.cookie, current, "hit")).data;
     const settled = await action(context, b.cookie, current, "stand");
     expect(settled.status).toBe(200);
-    expect(settled.data.game.round.rulesVersion).toBe(10);
+    expect(settled.data.game.round.rulesVersion).toBe(RULES_VERSION);
     expect(hand(settled.data, one)).toMatchObject({
         result, paid: bet + profit - fee, settlement: { returnedPrincipal: bet, winningProfit: profit, grossPayout: bet + profit, fee }
     });

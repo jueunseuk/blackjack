@@ -24,8 +24,8 @@ const open = async ({ browser, baseURL, request }, exercise, playerMotion = "red
     try {
         const [a, b, tv] = await Promise.all(contexts.map((context) => context.newPage()));
         await Promise.all([a.goto("/"), b.goto("/"), tv.goto("/")]);
-        await Promise.all([post(a, "auth/join", { playerId: "PLAYER_ONE", password: "browser-fixture" }),
-            post(b, "auth/join", { playerId: "PLAYER_TWO", password: "browser-fixture" }),
+        await post(a, "auth/join", { playerId: "PLAYER_ONE", password: "browser-fixture" });
+        await Promise.all([post(b, "auth/join", { playerId: "PLAYER_TWO", password: "browser-fixture" }),
             post(tv, "spectate/auth", { password: "browser-fixture" })]);
         await Promise.all([a.goto("/lobby"), b.goto("/lobby"), tv.goto("/spectate")]);
         await command(a, "room/ready", { ready: true });
@@ -152,7 +152,7 @@ test("재배치 후보 복구와 6골드·안전장치 공개 범위를 실제 �
         await expect(seat(a).getByRole("img", { name: "4 ♠", exact: true })).toHaveCount(0);
         await visual(a, info, "guarded-hit");
         await b.goto("/shop/special-abilities");
-        for (const name of ["보호막", "재배치", "황금의 가호", "융합", "안전장치"]) await expect(button(b, `${name} 구매`)).toBeVisible();
+        for (const name of ["보호막", "재배치", "황금의 권능", "융합", "안전장치"]) await expect(button(b, `${name} 구매`)).toBeVisible();
         await visual(b, info, "special-shop", true);
     }, "no-preference");
 });

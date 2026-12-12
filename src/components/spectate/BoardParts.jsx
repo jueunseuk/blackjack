@@ -48,6 +48,7 @@ export const BoardSeat = ({ player, round, active, side, moves, removed, remaini
         </Rack>
         <SeatFooter>{result ? <>
             <strong data-net={Math.sign(result.net)}>{signed(result.net)}칩{result.gold > 0 && ` · +${result.gold}골드`}</strong>
+            {result.gold > 0 && <span>승리 골드 적용 배율 ×{result.gold}</span>}
             {result.winningProfit > 0 && <span>승리 배당 {formatChips(result.winningProfit)}칩
                 {result.settlementFee > 0 && ` · 정산 수수료 ${signed(-result.settlementFee)}칩`} · 최종 지급액 {formatChips(result.paid)}칩</span>}
             {(result.lucky > 0 || result.insurance > 0) && <span>{result.lucky > 0 && `행운 배당 +${result.lucky}칩 `}{result.insurance > 0 && `보험 ${result.insurance}칩 반환`}</span>}

@@ -73,7 +73,7 @@ const PlayerHands = ({ player, opponent, frame, mine, instant, activeId, targetS
             <GoldAmount value={frame.gold[player.id]} onHelp={() => onHelp({ rule: "gold" })} /><span>{player.connected ? "접속 중" : "미접속"}</span></SeatMeta>
         {goldReward?.playerId === player.id && frame.showPayout && (!frame.hold || frame.move?.kind === "balances") &&
             <><GoldAward amount={goldReward.amount} animate={!instant && frame.move?.kind === "balances"} />
-                {goldReward.amount >= 3 && <Muted as="small">기본 1골드{goldReward.amount === 6 && " · 황금의 축복 ×2"} · 황금의 가호 ×3</Muted>}</>}
+                <Muted as="small">적용 배율 ×{goldReward.amount}</Muted></>}
         {hands.length ? <Hands $multiple={multipleHands}>{hands.map((hand, index) => {
             const isActive = frame.stage === "player" && active && (frame.turn?.index ?? 0) === index && !hand.done;
             const label = multipleHands ? `핸드 ${index + 1}` : "핸드";

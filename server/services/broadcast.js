@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 
-import { ABILITY_CATALOG } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, GOLDEN_DOMINION_RULES_VERSION } from "../../shared/abilities.js";
 import { ANIMALS, cardStyleSlot } from "../../shared/cosmetics.js";
 import { EVENTS, goldMultiplier } from "../../shared/strategy.js";
 import { confirmedBet, IDS, unmatchedBet } from "../game/betting.js";
@@ -116,7 +116,8 @@ export const createBroadcast = (repository, names, secret) => {
             turn: safe ? null : round.turn?.id ?? null, starter: round.starterId, choosing: round.choice?.playerId ?? null,
             ...(round.choice?.ability && { choosingAbility: round.choice.ability }),
             ...(round.passStreak != null && { passStreak: round.passStreak,
-                goldMultipliers: byPlayer((id) => goldMultiplier(round.goldenBlessing, round.goldenGrace?.[id])) }),
+                ...(round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION ? { goldMultiplier: goldMultiplier(round) }
+                    : { goldMultipliers: byPlayer((id) => goldMultiplier(round, id)) }) }),
             foldedBy: settled ? round.foldedBy : null, rulesVersion: round.rulesVersion,
             next: byPlayer((id) => Boolean(round.agreed?.[id])),
             pending: settled ? [] : (round.safeEffects ?? []).flatMap(({ type, playerId, targetId, cardId }) =>

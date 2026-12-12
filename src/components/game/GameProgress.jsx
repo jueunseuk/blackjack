@@ -3,6 +3,7 @@ import styled, { css, keyframes } from "styled-components";
 
 import { TargetNumber } from "@/components/game/TargetNumber";
 import { HelpButton } from "@/components/game/HelpButton";
+import { RoundGoldBonus } from "@/components/game/RoundGoldBonus";
 import { ABILITIES, EVENTS, eventTitle, TARGET_HELP } from "@/constants/app";
 import { breakpoint, motion } from "@/styles/theme";
 
@@ -31,11 +32,16 @@ const RoundRules = ({ round, animateNewRound, blessing, players, onHelp }) => {
         {event && <HelpButton label={`${eventTitle(event)} 도움말`} description={EVENTS[event.type].help} onClick={() => onHelp({ rule: "event" })} align="start">
             <span><strong>{eventTitle(event)}</strong><small>{EVENTS[event.type].short}</small></span>
         </HelpButton>}
-        {blessing && <HelpButton label="황금의 축복 도움말" description={ABILITIES.goldenBlessing.help} onClick={() => onHelp({ ability: "goldenBlessing" })}>
+        {round.goldMultiplier > 1 && <GoldBonusHelp><HelpButton label="라운드 골드 보상 도움말"
+            description={round.goldMultiplier === 6 ? "황금의 축복과 황금의 권능이 함께 활성화됐습니다." : "이번 라운드의 승자에게 적용합니다."}
+            onClick={() => onHelp({ ability: round.goldMultiplier === 2 ? "goldenBlessing" : "goldenGrace" })}>
+            <RoundGoldBonus multiplier={round.goldMultiplier} />
+        </HelpButton></GoldBonusHelp>}
+        {round.goldMultiplier === undefined && blessing && <HelpButton label="황금의 축복 도움말" description={ABILITIES.goldenBlessing.short} onClick={() => onHelp({ ability: "goldenBlessing" })}>
             황금의 축복 · 골드 2배
         </HelpButton>}
-        {players.map(({ id, name }) => round.goldMultipliers?.[id] >= 3 && <HelpButton key={id} label="황금의 가호 도움말"
-            description="가호를 사용한 플레이어가 이길 때 적용합니다." onClick={() => onHelp({ ability: "goldenGrace" })}>
+        {players.map(({ id, name }) => round.goldMultipliers?.[id] >= 3 && <HelpButton key={id} label="황금의 권능 도움말"
+            description="이 게임에서는 능력을 사용한 플레이어가 이길 때 적용합니다." onClick={() => onHelp({ ability: "goldenGrace" })}>
             {name} · 골드 {round.goldMultipliers[id]}배
         </HelpButton>)}
     </RuleRow>;
@@ -79,6 +85,9 @@ const TargetPlate = styled.div`
     border-radius: 9px; background: radial-gradient(ellipse, #4d3e2b, #242624 82%);
     box-shadow: inset 0 0 0 1px #b28c505e, 0 3px 15px #0004;
     button { padding: 4px 10px; min-height: 48px; background: transparent; border: 0; }
+`;
+const GoldBonusHelp = styled.span`
+    button { border-color: #d5a65580; background: linear-gradient(145deg, #473925, #2b2928); }
 `;
 const reveal = keyframes`from { opacity: .5; transform: translateY(4px); } to { opacity: 1; transform: none; }`;
 const RuleRow = styled.div`

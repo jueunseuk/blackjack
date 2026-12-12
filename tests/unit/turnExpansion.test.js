@@ -217,7 +217,7 @@ it("안전장치는 강제 드로우가 써 버리지 못하고 보유 상한을
     expect(f.round.failSafe).toBeUndefined();
 });
 
-it.each([[false, false, 1], [true, false, 2], [false, true, 3], [true, true, 6]])("축복=%s 가호=%s이면 승리 골드는 %i", (blessing, grace, amount) => {
+it.each([[false, false, 1], [true, false, 2], [false, true, 3], [true, true, 6]])("축복=%s 권능=%s이면 승리 골드는 %i", (blessing, grace, amount) => {
     const f = setup();
     if (blessing) expect(f.normal(a, "goldenBlessing")).toBeNull();
     if (grace) expect(f.special(a, "goldenGrace")).toBeNull();
@@ -227,10 +227,13 @@ it.each([[false, false, 1], [true, false, 2], [false, true, 3], [true, true, 6]]
     expect(rows.map(({ hands }) => hands[0].paid)).toEqual([19, 0]);
 });
 
-it("가호 사용자 패배에는 배율을 옮기지 않고 폴드 승리와 무승부도 기존 보상 정책을 따른다", () => {
-    const loss = setup();
+it.each([[9, 1], [10, 1], [RULES_VERSION, 3]])("규칙 %i에서 권능 사용자가 폴드하면 상대가 골드 %i개를 받는다", (version, amount) => {
+    const loss = setup({ version });
     expect(loss.special(a, "goldenGrace")).toBeNull();
-    expect(loss.play(a, "fold")[1].goldEarned).toBe(1);
+    expect(loss.play(a, "fold").map(({ goldEarned }) => goldEarned ?? 0)).toEqual([0, amount]);
+});
+
+it("라운드 공통 배율은 폴드 승리와 무승부의 보상 정책을 따른다", () => {
     const win = setup();
     expect(win.normal(a, "goldenBlessing")).toBeNull();
     expect(win.special(a, "goldenGrace")).toBeNull();
@@ -240,6 +243,29 @@ it("가호 사용자 패배에는 배율을 옮기지 않고 폴드 승리와 �
     expect(push.special(a, "goldenGrace")).toBeNull();
     push.play(a, "stand");
     expect(push.play(b, "stand").every(({ goldEarned }) => !goldEarned)).toBe(true);
+});
+
+it.each([["goldenBlessing", 2], ["goldenGrace", 3], ["both", 6]])("패스 이후 %s의 보상을 사용자의 상대가 받는다", (effect, amount) => {
+    const f = setup({ ranks: ["8", "K", "7", "A"], target: 21 });
+    if (effect !== "goldenGrace") expect(f.normal(a, "goldenBlessing")).toBeNull();
+    if (effect === "goldenGrace") expect(f.special(a, "goldenGrace")).toBeNull();
+    f.play(a, "pass");
+    if (effect === "both") expect(f.special(b, "goldenGrace")).toBeNull();
+    f.play(b, "stand");
+    const rows = f.play(a, "stand");
+    expect(rows.map(({ goldEarned }) => goldEarned ?? 0)).toEqual([0, amount]);
+});
+
+it("스탠드한 상대를 배율로 깨우지 않고 실제 카드가 바뀐 뒤 배율을 유지한다", () => {
+    const f = setup();
+    f.play(a, "stand");
+    expect(f.special(b, "goldenGrace")).toBeNull();
+    expect(f.hand(a).done).toBe(true);
+    expect(f.normal(b, "forcedDraw")).toBeNull();
+    expect(f.hand(a).done).toBe(false);
+    expect(f.round.goldenDominion).toBe(true);
+    f.play(b, "stand");
+    expect(f.play(a, "stand").map(({ goldEarned }) => goldEarned ?? 0)).toEqual([3, 0]);
 });
 
 it("재배치는 원래 순서로 확정할 수 있고 덱이 부족할 때 소비하지 않는다", () => {
