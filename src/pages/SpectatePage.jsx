@@ -8,6 +8,7 @@ import { EVENTS, eventTitle } from "../../shared/strategy.js";
 import { api, errorText } from "@/apis/client";
 import { AbilityGuideExcerpt } from "@/components/abilities/AbilityGuideExcerpt";
 import { AbilitySpotlight, spotlightDuration } from "@/components/game/AbilitySpotlight";
+import { RoundGoldBonus } from "@/components/game/RoundGoldBonus";
 import { InfoDialog } from "@/components/InfoDialog";
 import { TargetNumber } from "@/components/game/TargetNumber";
 import { BoardSeat, BroadcastCallout, LiveFeed, MatchScore } from "@/components/spectate/BoardParts";
@@ -176,6 +177,7 @@ const LiveBoard = ({ data, status, onLogout }) => {
             {round ? <><Kicker>ROUND {String(round.number).padStart(2, "0")}</Kicker>
                 <TargetNumber key={round.id} score={round.target} large animate={newRound && !baseline && hasLiveConnection} />
                 {round.rule && <Rule><Sparkles size="1em" aria-hidden="true" /><strong>{eventTitle(round.rule)}</strong><span>{EVENTS[round.rule.type].short}</span></Rule>}
+                {round.goldMultiplier > 1 && <GoldRule><RoundGoldBonus multiplier={round.goldMultiplier} /></GoldRule>}
             </> : <><Kicker>{ended ? "MATCH COMPLETE" : "BROADCAST STANDBY"}</Kicker>
                 <h2>{ended ? "경기 종료" : "중계 대기 중"}</h2>
                 <Muted>{ended?.cancelled ? "진행 중이던 라운드는 취소되었습니다. " : ""}{players.filter((player) => player.connected).length === 1 && !ended ?
@@ -265,6 +267,10 @@ const Center = styled.section`
     p { overflow-wrap: anywhere; }
 `;
 const Rule = styled.div`display: flex; justify-content: center; flex-wrap: wrap; gap: .38em; align-items: center; color: #ffe1a3; font-size: .74em; span { color: #d4d9dc; }`;
+const GoldRule = styled.div`
+    padding: .26em .72em; border: 1px solid #c899545e; border-radius: .38em;
+    background: linear-gradient(145deg, #4a3b29, #2b2b31); font-size: .75em;
+`;
 const Table = styled.section`
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .62em;
     @media (max-width: 680px) { grid-template-columns: minmax(0, 1fr); }

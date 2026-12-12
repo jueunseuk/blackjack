@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
-import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Eraser, GitFork, Layers3, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
-import { CircleCheck, Merge, RotateCw, ShieldPlus, Sparkles } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Crown, Eraser, GitFork, Layers3, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
+import { CircleCheck, Merge, RotateCw, ShieldPlus } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
 import { ABILITY_LABELS, ABILITY_RARITIES, abilityDefinition, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
@@ -11,12 +11,11 @@ import { motion } from "@/styles/theme";
 const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
     erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield,
     forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet, [SPECIAL_CHOICE]: Layers3,
-    reroll: RotateCw, shield: ShieldPlus, reorder: ArrowLeftRight, goldenGrace: Sparkles, fusion: Merge, failSafe: CircleCheck };
+    reroll: RotateCw, shield: ShieldPlus, reorder: ArrowLeftRight, goldenGrace: Crown, fusion: Merge, failSafe: CircleCheck };
 const motifs = {
     reroll: "M29 18h18v29H29zM73 22h18v29H73zM31 12c14-13 43-13 57 2m-6-8 6 8-10 1M88 57c-14 13-43 13-57-2m6 8-6-8 10-1",
     shield: "M60 5l30 10v20c0 13-11 23-30 32-19-9-30-19-30-32V15zM44 20h32v33H44z",
     reorder: "M22 14h22v33H22zM49 12h22v33H49zM76 14h22v33H76zM24 57h71m-8-6 8 6-8 6",
-    goldenGrace: "M25 37a10 10 0 1 0 20 0 10 10 0 1 0-20 0m25-12a10 10 0 1 0 20 0 10 10 0 1 0-20 0m25 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0",
     fusion: "M24 14h21v34H24zM75 14h21v34H75zM50 32h20v34H50zM34 51l11 8M86 51l-11 8",
     failSafe: "M44 8h32v51H44zM25 20v31m70-31v31m-67 6h64M51 33l6 6 13-13",
     undo: "M37 53a25 25 0 1 1 39 0M38 17l-7 12 13-1M58 4v7m23 7-4 5m7 25 6 2",
@@ -43,7 +42,33 @@ export const AbilityIcon = ({ type, size = 20 }) => {
     return Icon ? <Icon size={size} strokeWidth={1.65} aria-hidden="true" /> : <Zero aria-hidden="true">0</Zero>;
 };
 
-const CardArt = ({ type }) => <Artwork aria-hidden="true">
+const DominionArt = () => {
+    const id = useId();
+    return <DominionArtwork aria-hidden="true"><svg viewBox="0 0 120 70" fill="none">
+        <defs>
+            <radialGradient id={`${id}-glow`}>
+                <stop stopColor="#f9be59" stopOpacity=".46" />
+                <stop offset="1" stopColor="#efae51" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id={`${id}-gold`} x2="0" y2="1">
+                <stop stopColor="#fff2b1" />
+                <stop offset=".48" stopColor="#ffcd66" />
+                <stop offset="1" stopColor="#a86426" />
+            </linearGradient>
+        </defs>
+        <ellipse cx="60" cy="34" rx="53" ry="33" fill={`url(#${id}-glow)`} />
+        <path d="M10 35 27 24 36 12 60 3 84 12 93 24 110 35 93 46 84 58 60 67 36 58 27 46Z" stroke="#d69c4f" opacity=".55" />
+        <path d="M60 5v9m0 42v9M20 18l16 9m48 16 16 9m0-34-16 9M36 43l-16 9M10 35h25m50 0h25" stroke="#ffd389" opacity=".48" />
+        <circle cx="60" cy="35" r="26" stroke="#f6bd63" strokeDasharray="1 3" opacity=".85" />
+        <path d="m29 28 2 4 4 2-4 2-2 4-2-4-4-2 4-2Zm62 0 2 4 4 2-4 2-2 4-2-4-4-2 4-2Z" fill="#ffe6a3" />
+        <path d="m39 22 12 8 9-14 9 14 12-8-6 19H45Zm8 23h26v4H47Z" fill={`url(#${id}-gold)`} stroke="#fff0b1" strokeLinejoin="round" />
+        <path d="M46 38h28m-17-5 3-4 3 4-3 4Z" stroke="#9b592a" strokeLinejoin="round" />
+        <g fill={`url(#${id}-gold)`} stroke="#fff0b1"><ellipse cx="44" cy="55" rx="5" ry="4" /><ellipse cx="60" cy="57" rx="6" ry="4.5" /><ellipse cx="76" cy="55" rx="5" ry="4" /></g>
+        <path d="M44 53v4m16-2v4m16-6v4" stroke="#9b592a" strokeLinecap="round" />
+    </svg></DominionArtwork>;
+};
+
+const CardArt = ({ type }) => type === "goldenGrace" ? <DominionArt /> : <Artwork aria-hidden="true">
         <svg viewBox="0 0 120 70" fill="none">
             <path d="M8 35 60 3l52 32-52 32Z" fill="currentColor" opacity=".07" />
             <ellipse cx="60" cy="35" rx="39" ry="26" stroke="currentColor" strokeDasharray="2 4" opacity=".35" />
@@ -126,6 +151,9 @@ const Artwork = styled.span`
     position: relative; display: grid; place-items: center; height: 50px; color: var(--ability);
     svg:first-child { width: 100%; max-width: 124px; height: 100%; }
     > :nth-child(2) { position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); filter: drop-shadow(0 1px 4px #151821); }
+`;
+const DominionArtwork = styled(Artwork)`
+    svg:first-child { max-width: 146px; filter: drop-shadow(0 1px 4px #f6ae542b); }
 `;
 const Zero = styled.b`font: 750 1.6rem/1 system-ui;`;
 const Name = styled.span`

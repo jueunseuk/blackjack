@@ -17,6 +17,11 @@ const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
+    goldenDominion: {
+        roundDecks: [["9", "8", "K", "8", "2"]],
+        gold: { PLAYER_ONE: 6, PLAYER_TWO: 4 },
+        inventories: { PLAYER_ONE: { specialAbilities: { goldenGrace: 1 } } }
+    },
     chipSink: {
         initialChips: "100", roundDecks: [["9", "8", "K", "8"], ["9", "9", "8", "8"]],
         abilities: ["undo", "redraw", "reverse", "swap", "copy", "reroll", "donate", "goldenBlessing", "erase"]

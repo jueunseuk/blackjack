@@ -64,7 +64,7 @@ export const Payout = () => <>
         ]} />
         <p>같은 베팅 상태에서 미정산 게임을 종료하면 A는 150칩, B는 200칩을 그대로 환급받습니다. 정상 점수 비교에서는 <Link to="/guide/events#luckyNumber">행운의 숫자</Link> 보너스가 승자의 기본 배당에 더해질 수 있고, <Link to="/guide/special-abilities#insurance">패배 보험</Link>은 패자의 손실을 줄일 수 있습니다.</p>
     </Section>
-    <GuideNote>라운드 승자는 폴드로 이겨도 기본 골드 1개를 받습니다. 황금의 축복은 ×2, 승자가 사용한 황금의 가호는 ×3이며 함께 적용되면 6골드입니다. 무승부와 취소에는 골드가 지급되지 않습니다.</GuideNote>
+    <GuideNote>라운드 승자는 폴드로 이겨도 기본 골드 1개를 받습니다. 황금의 축복은 ×2, 황금의 권능은 ×3의 라운드 공통 효과입니다. 두 효과가 활성화되면 누가 사용했든 승자가 6골드를 받습니다. 무승부와 취소에는 골드가 지급되지 않습니다.</GuideNote>
 </>;
 
 const eventDetails = {

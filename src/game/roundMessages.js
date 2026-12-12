@@ -18,7 +18,8 @@ const abilityMessage = ({ ability, pending, choiceCount, blocked }, name) => {
     if (choiceCount) return `${name}님이 스페셜 능력 ‘${entry.name}’으로 카드 세 장 중 한 장을 고르고 있어요.`;
     if (blocked) return `${name}님의 ${entry.name} 효과가 보호막에 막혔어요.`;
     if (ability === "reorder") return `${name}님이 덱의 다음 세 장을 재배치하고 있어요.`;
-    if (ability === "failSafe" || ability === "goldenGrace") return `${name}님이 ${entry.name} 효과를 예약했어요.`;
+    if (ability === "failSafe" || (ability === "goldenGrace" && pending)) return `${name}님이 ${entry.name} 효과를 예약했어요.`;
+    if (ability === "goldenGrace" || ability === "goldenBlessing") return `${name}님이 라운드 공통 효과 ‘${entry.name}’을 활성화했어요.`;
     return `${name}님이 ${ABILITY_LABELS[entry.category]} ‘${entry.name}’${pending ? "의 대상을 지정했어요." : " 사용을 확정했어요."}`;
 };
 const guardedMessage = (event, mine, name) => mine && event.card

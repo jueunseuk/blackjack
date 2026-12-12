@@ -1,3 +1,4 @@
+import { GOLDEN_DOMINION_RULES_VERSION } from "./abilities.js";
 import { TARGET_SCORE_RANGE } from "./settings.js";
 
 export { NORMAL_ABILITIES as ABILITIES } from "./abilities.js";
@@ -6,7 +7,10 @@ export const LUCKY_RANGE = { min: 2, max: 10 };
 export const LUCKY_PERCENT = 50;
 export const LUCKY_CAP = 300;
 export const HAND_LIMIT = 5;
-export const goldMultiplier = (blessing, grace) => (blessing ? 2 : 1) * (grace ? 3 : 1);
+export const goldMultiplier = (round, playerId) => {
+    const dominion = round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION ? round.goldenDominion : round.goldenGrace?.[playerId];
+    return (round.goldenBlessing ? 2 : 1) * (dominion ? 3 : 1);
+};
 export const GOLDEN_POINTS = 14;
 export const NEGATIVE_MULTIPLIER = 2;
 export const TARGET_HELP = `목표 점수는 매 라운드 시작 시 ${TARGET_SCORE_RANGE.min}~${TARGET_SCORE_RANGE.max}점 사이에서 무작위로 결정됩니다.`;

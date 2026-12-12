@@ -5,6 +5,7 @@ export const ABILITY_RARITIES = { common: "일반", rare: "희귀", epic: "영�
 export const ABILITY_REWORK_VERSION = 7;
 export const SPECIAL_CHOICE_RULES_VERSION = 8;
 export const TURN_RULES_VERSION = 9;
+export const GOLDEN_DOMINION_RULES_VERSION = 11;
 export const PASS_LIMIT = 2;
 export const LEGACY_CHOICE = "choice";
 export const SPECIAL_CHOICE = "specialChoice";
@@ -32,7 +33,7 @@ export const NORMAL_ABILITIES = {
         "내 핸드에서 실제 공개 카드를 무작위로 한 장 골라 복제합니다. 복제 카드의 점수와 효과는 적용되며 행운의 숫자 보상에서는 제외합니다.",
         "내 핸드에 실제 공개 카드가 있고 카드를 추가할 수 있어야 합니다.", "#9ca7ff", "random", "common", null),
     goldenBlessing: definition("goldenBlessing", NORMAL_ABILITY, "황금의 축복", "Golden Blessing", "라운드 승자의 골드 보상 2배",
-        "이번 라운드에서 이긴 플레이어가 골드 코인을 2개 획득합니다. 상대방이 승리하면 상대방이 보상을 받으며 효과는 한 번만 적용됩니다.",
+        "이번 라운드에 공통으로 승리 골드 보상 2배를 적용합니다. 누가 사용했든 승자가 보상을 받습니다. 황금의 권능과 함께 활성화되면 6배입니다.",
         "양쪽 모두 아직 이번 라운드에 황금의 축복을 사용하지 않았어야 합니다.", "#f3cb75", "none", "common", null),
     erase: definition("erase", NORMAL_ABILITY, "소거", "Erase", "상대 공개 카드 한 장 무작위 제거",
         "상대방의 공개 카드 중 무작위 한 장을 제거합니다. 제거된 카드는 덱으로 돌아가지 않습니다. 최초 두 장의 비공개 카드는 제거할 수 없습니다.",
@@ -72,9 +73,9 @@ export const SPECIAL_ABILITIES = {
     reorder: definition("reorder", SPECIAL_ABILITY, "재배치", "Reorder", "덱의 다음 세 장 순서 변경",
         "본인만 덱의 다음 세 장을 확인해 등장 순서를 정합니다. 세 장 모두 공용 덱에 남습니다.",
         "덱에 세 장이 필요합니다. 후보 확인 때 소모하며 원래 순서로도 확정할 수 있습니다.", "#bab5ff", "candidates", "epic", 2, { minRules: TURN_RULES_VERSION }),
-    goldenGrace: definition("goldenGrace", SPECIAL_ABILITY, "황금의 가호", "Golden Grace", "내 승리 골드 보상 3배",
-        "이번 라운드에서 내가 이기면 골드를 세 배로 받습니다. 황금의 축복과 함께라면 여섯 배입니다.",
-        "일반 승리와 폴드 승리에 적용하며 칩 배당과 카드 점수는 유지합니다.", "#ffcd65", "none", "epic", 2, { minRules: TURN_RULES_VERSION }),
+    goldenGrace: definition("goldenGrace", SPECIAL_ABILITY, "황금의 권능", "Golden Dominion", "라운드 승자의 골드 보상 3배",
+        "이번 라운드에 공통으로 승리 골드 보상 3배를 적용합니다. 상대방이 이기면 상대방이 받습니다. 황금의 축복과 함께 활성화되면 6배입니다.",
+        "라운드당 한 번 활성화할 수 있습니다. 일반·내추럴·폴드 승리에 적용합니다.", "#ffcd65", "none", "epic", 2, { minRules: TURN_RULES_VERSION }),
     fusion: definition("fusion", SPECIAL_ABILITY, "융합", "Fusion", "공개 카드 두 장의 점수 평균",
         "내 공개 카드 두 장을 없애고 실제 기여도의 평균을 정수로 절삭한 융합 카드 한 장을 만듭니다.",
         "서로 다른 내 공개 카드 두 장을 고릅니다. 에이스의 현재 기여도와 이벤트를 적용합니다.", "#d3a1fa", "pair", "epic", 2, { minRules: TURN_RULES_VERSION }),
@@ -100,5 +101,13 @@ const legacyDetails = {
     copy: { selection: "own", short: "직접 고른 내 공개 카드 복제", help: "내 핸드의 실제 공개 카드 한 장을 선택해 복제합니다." },
     nullify: { safe: false, short: "상대 공개 카드 한 장을 0점으로 고정", help: "선택한 상대 공개 카드의 점수를 즉시 0으로 바꿉니다." }
 };
-export const abilityDefinition = (type, rulesVersion = TURN_RULES_VERSION) => rulesVersion < ABILITY_REWORK_VERSION && Object.hasOwn(legacyDetails, type)
-    ? { ...ABILITY_CATALOG[type], ...legacyDetails[type] } : ABILITY_CATALOG[type];
+export const abilityDefinition = (type, rulesVersion = GOLDEN_DOMINION_RULES_VERSION) => {
+    const ability = ABILITY_CATALOG[type];
+    if (rulesVersion < GOLDEN_DOMINION_RULES_VERSION && type === "goldenGrace") return { ...ability,
+        short: "내 승리 골드 보상 3배", help: "이 게임에서는 이 능력을 사용한 플레이어가 이길 때 승리 골드가 3배입니다. 황금의 축복과 함께 적용되면 6배입니다.",
+        condition: "사용자의 일반·내추럴·폴드 승리에 적용합니다." };
+    if (rulesVersion < GOLDEN_DOMINION_RULES_VERSION && type === "goldenBlessing") return { ...ability,
+        help: "이번 라운드의 승자는 사용한 사람과 관계없이 승리 골드 2배를 받습니다." +
+            (rulesVersion >= TURN_RULES_VERSION ? " 승자가 황금의 권능을 사용한 경우 두 효과가 함께 적용됩니다." : "") };
+    return rulesVersion < ABILITY_REWORK_VERSION && Object.hasOwn(legacyDetails, type) ? { ...ability, ...legacyDetails[type] } : ability;
+};

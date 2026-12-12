@@ -65,7 +65,7 @@
 
 `game.canContinue`는 두 사람이 게임의 최소 베팅을 감당할 수 있고 상한 안에서 정산할 수 있는지를 표시합니다. 서버는 베팅한 칩과 최대 가능한 배당까지 안전한 정수 범위에 들어오는 금액을 허용합니다.
 
-버전 9의 `round.passStreak`는 연속 패스 수, `round.goldMultipliers`는 현재 프로필별 승리 골드 배율입니다. `TURN_PASSED` 뒤에 새 차례의 `TURN_CHANGED`가 이어지며, `HAND_REOPENED`는 실제 상대 카드 변경으로 해제된 스탠드를 알립니다. `round.goldReward.amount`가 실제 지급액입니다.
+버전 9부터 `round.passStreak`는 연속 패스 수입니다. 버전 9·10의 `round.goldMultipliers`는 프로필별 승리 골드 배율이고 버전 11의 `round.goldMultiplier`는 두 사람에게 공통인 1·2·3·6 중 한 값입니다. 같은 필드를 플레이어와 관전 스냅샷에 제공합니다. `TURN_PASSED` 뒤에 새 차례의 `TURN_CHANGED`가 이어지며, `HAND_REOPENED`는 실제 상대 카드 변경으로 해제된 스탠드를 알립니다. `round.goldReward.amount`가 승자 한 명의 실제 지급액입니다. 버전 11의 완료 전적은 골드 보상이 있었던 라운드의 `goldRewardMultiplier`를 양쪽에 저장하고 `goldEarned`는 실제 수령자에 기록합니다.
 
 재배치는 `choice.ability: "reorder"`와 소유자에게만 `options`를 반환합니다. 재배치 확정 이벤트 `DECK_REORDERED`에는 순서나 모양을 싣지 않습니다. 보호된 공개 카드에는 `shielded`, 융합 카드에는 랭크·문양 대신 정수 `fusionValue`가 들어갑니다. `HIT_GUARDED`는 본인에게만 폐기 카드와 `attempted` 예상 점수를 제공합니다. 관전과 상대 플레이어 응답에는 공개 처리 사실만 담습니다.
 

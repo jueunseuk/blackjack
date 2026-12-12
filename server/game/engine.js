@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 
-import { PASS_LIMIT, TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { GOLDEN_DOMINION_RULES_VERSION, PASS_LIMIT, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { CHIP_SINK_RULES_VERSION, settlementFee } from "../../shared/economy.js";
 import { ABILITY_COUNT_RANGE, BLACKJACK_TARGET, EVENT_PROBABILITIES, GAME_DEFAULTS as DEFAULTS, NEGATIVE_CARD_RANGE, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { goldMultiplier } from "../../shared/strategy.js";
@@ -57,6 +57,7 @@ export const newRound = (number, now, previousRound, randomStarter = randomInt, 
         abilityUsed: {}, specialUsed: {}, discard: [], choice: null, goldenBlessing: false
     });
     if (rulesVersion >= TURN_RULES_VERSION) round.passStreak = 0;
+    if (rulesVersion >= GOLDEN_DOMINION_RULES_VERSION) round.goldenDominion = false;
     recordEvent(round, "ROUND_STARTED", now);
     return round;
 };
@@ -169,7 +170,7 @@ const settle = (state, now, foldedBy = null) => {
     }
     const winner = IDS.find((id) => round.hands[id].some((hand) => isWin(hand.result)));
     if (round.rulesVersion >= STRATEGY_RULES_VERSION && winner) {
-        const amount = goldMultiplier(round.goldenBlessing, round.goldenGrace?.[winner]);
+        const amount = goldMultiplier(round, winner);
         round.goldReward = { playerId: winner, amount };
         players[winner].goldEarned = (players[winner].goldEarned ?? 0) + amount;
     }
@@ -186,7 +187,8 @@ const settle = (state, now, foldedBy = null) => {
             ...(round.erased?.[id] && { erasedCard: publicCard(round.erased[id], false, event) }),
             ...(round.nullified?.[id] && { nullifiedCard: publicCard(round.nullified[id], false, event) }),
             ...(round.safeResults?.some(({ playerId }) => playerId === id) && { safeEffects: publicSafeEffects(round).filter(({ playerId }) => playerId === id) }),
-            ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned })
+            ...(round.goldenBlessing && { goldenBlessing: true }), ...(goldEarned && { goldEarned }),
+            ...(round.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION && round.goldReward && { goldRewardMultiplier: round.goldReward.amount })
         };
     });
 };

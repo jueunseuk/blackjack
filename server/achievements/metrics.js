@@ -1,4 +1,4 @@
-import { ABILITY_CATALOG, waitsForCards, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, GOLDEN_DOMINION_RULES_VERSION, waitsForCards, SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { ANIMALS, DEFAULT_CARD_STYLE, STYLE_SLOTS } from "../../shared/cosmetics.js";
 import { BLACKJACK_TARGET, NEGATIVE_RANKS } from "../../shared/settings.js";
 import { EVENTS } from "../../shared/strategy.js";
@@ -201,8 +201,11 @@ export const recordResult = (bucket, row, { legacy = false } = {}) => {
         activation(metrics, "special", "insurance");
         for (const hand of hands) if (hand.insuranceRefund > 0) add(metrics, "special.insuranceChips", hand.insuranceRefund);
     }
-    if (row.ability === "goldenBlessing" && [2, 6].includes(row.goldEarned)) activation(metrics, "ability", row.ability);
-    if (row.specialAbility === "goldenGrace" && row.goldEarned > 0) activation(metrics, "special", "goldenGrace");
+    const roundWideGold = row.rulesVersion >= GOLDEN_DOMINION_RULES_VERSION;
+    if (row.ability === "goldenBlessing" && [2, 6].includes(roundWideGold ? row.goldRewardMultiplier : row.goldEarned)) activation(metrics, "ability", row.ability);
+    if (row.specialAbility === "goldenGrace" && (roundWideGold ? [3, 6].includes(row.goldRewardMultiplier) : row.goldEarned > 0)) {
+        activation(metrics, "special", row.specialAbility);
+    }
     for (const effect of row.safeEffects ?? []) {
         if (!["nullify", "steal"].includes(effect.type)) continue;
         if (effect.status === "applied") {
@@ -348,7 +351,9 @@ export const collectRoundEvents = (round, checkpoint, target) => {
                 useCount(visible, category, ability);
                 if (pending) add(visible, `special.reserved.${ability}`);
                 if (event.blockedCard) activation(publicCounts[opponentOf(id)], "special", "shield");
-                if (!pending && !event.blockedCard && !waitsForCards(ability) && !["insurance", "goldenBlessing", "shield"].includes(ability)) activation(visible, category, ability);
+                if (!pending && !event.blockedCard && !waitsForCards(ability) && !["insurance", "goldenBlessing", "goldenGrace", "shield"].includes(ability)) {
+                    activation(visible, category, ability);
+                }
                 if (event.removedCount) add(visible, `${category}.discarded.${ability}`, event.removedCount);
                 if (ability === "fusion") add(visible, "special.created.fusion");
             }

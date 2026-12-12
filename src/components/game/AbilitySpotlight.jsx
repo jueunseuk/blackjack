@@ -41,7 +41,9 @@ export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDis
         event.changes?.flatMap(({ cards }) => cards.filter(({ id }) => event.selectedIds?.includes(id))) ?? [])
         .filter((card) => !card.isHidden);
     const summary = event.blocked ? "보호막으로 효과 차단" : event.ability === "reorder" ? "덱의 다음 세 장 순서를 정하는 중"
-        : event.ability === "failSafe" ? "다음 일반 히트에 예약" : event.ability === "goldenGrace" ? "사용자의 승리 골드 ×3"
+        : event.ability === "failSafe" ? "다음 일반 히트에 예약"
+        : event.ability === "goldenGrace" ? event.pending ? "사용자의 승리 골드 ×3" : "라운드 공통 · 승리 골드 ×3"
+        : event.ability === "goldenBlessing" ? "라운드 공통 · 승리 골드 ×2"
         : event.pending ? "대상 예약 · 정상 정산에서 발동 판정" : isChoiceAbility(event.ability)
         ? event.choiceCount ? "후보 세 장 중 한 장을 선택하는 중" : "후보 카드 선택 중"
         : "능력 사용 확정";

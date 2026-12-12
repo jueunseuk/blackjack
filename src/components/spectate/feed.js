@@ -39,7 +39,8 @@ export const describeEvent = (event, names) => {
             const entry = ABILITY_CATALOG[ability];
             const title = `${name} · ${ABILITY_LABELS[entry.category]} ${entry.name}`;
             if (event.blocked) return `${title} 사용 · 보호막으로 차단`;
-            if (ability === "goldenGrace") return `${title} 사용 · 사용자의 승리 골드 ×3`;
+            if (ability === "goldenGrace") return `${title} 사용 · ${pending ? "사용자의 승리 골드 ×3" : "라운드 공통 승리 골드 ×3"}`;
+            if (ability === "goldenBlessing") return `${title} 사용 · 라운드 공통 승리 골드 ×2`;
             if (ability === "failSafe") return `${title} 사용 · 다음 히트에 예약`;
             if (ability === "reorder") return `${title} 사용 · 덱 순서 선택 중`;
             if (pending) return `${title} 대상 지정 · 최종 정산에서 판정`;
