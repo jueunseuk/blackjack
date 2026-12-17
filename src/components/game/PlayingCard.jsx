@@ -20,7 +20,7 @@ export const PlayingCard = ({ card, movement, animal, expression, animate, delay
         {!hidden && !fused && <Corner aria-hidden="true" $decorated={decorated}>{card.rank}<br />{card.suit}</Corner>}
         {!hidden && card.shielded && <ShieldMark size={13} aria-hidden="true" />}
         {fused ? <FusionFace aria-hidden="true"><Merge size={15} /><strong>{card.points ?? card.fusionValue}</strong><small>융합</small></FusionFace>
-            : decorated ? <AnimalMark $effect={card.copy || card.points != null} $negative={negative} $tallEars={animal === "RABBIT" || animal === "KITTEN"}><AnimalSuitArtwork key={animate || "still"} animal={animal} slot={slot} expression={expression} animate={!!animate} /></AnimalMark>
+            : decorated ? <AnimalMark $effect={card.copy || card.points != null} $negative={negative} $tallEars={animal === "RABBIT" || animal === "KITTEN"}><AnimalSuitArtwork animal={animal} slot={slot} expression={expression} animate={animate} /></AnimalMark>
             : <Mark aria-hidden="true">{hidden ? "♠" : card.suit}</Mark>}
         {!hidden && !fused && (card.points != null || card.copy) ? <Effect aria-hidden="true" $nullified={card.nullified}>{card.points != null ? `${card.points}점` : "복제"}</Effect>
             : negative && <OppositeCorner aria-hidden="true" $decorated={decorated}>{card.rank}</OppositeCorner>}
@@ -88,5 +88,5 @@ const AnimalMark = styled.span`
     ${({ $negative }) => $negative && css`bottom: max(13%, calc(4% + var(--animal-negative-rank)));`}
     ${({ $effect }) => $effect && css`bottom: max(13%, calc(5px + 1.1 * var(--card-effect, .62rem)));`}
     display: grid; place-items: center;
-    > svg { width: 100%; height: 100%; }
+    > svg { width: 100%; height: 100%; min-height: 0; }
 `;

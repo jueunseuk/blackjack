@@ -136,13 +136,18 @@ test("여섯 동물의 상세 그림과 카드가 표정에 함께 반응하고 
     for (const { name } of Object.values(ANIMALS)) {
         await button(page, `${name} 미리보기`).click();
         const detail = page.getByRole("dialog");
+        const portraitBody = detail.locator('svg[data-animal] [data-idle="body"]').first();
+        await expect(portraitBody).toHaveCSS("animation-iteration-count", "infinite");
+        await portraitBody.evaluate((layer) => { window.previewIdle = layer.getAnimations()[0]; });
         for (const [expression, label] of [["HAPPY", "기쁨"], ["SAD", "시무룩"], ["SURPRISED", "놀람"], ["CONFUSED", "멍함"], ["DEFAULT", "기본"]]) {
             await button(detail, label).click();
             await expect(detail.locator(`svg[data-expression="${expression}"]`)).toHaveCount(6);
         }
         const paw = detail.locator('[data-part="paw"]').first();
         await expect(paw).toHaveCSS("animation-duration", "0.42s");
+        expect(await portraitBody.evaluate((layer) => layer.getAnimations()[0] === window.previewIdle)).toBe(true);
         await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(portraitBody).toHaveCSS("animation-name", "none");
         await expect(paw).toHaveCSS("animation-name", "none");
         await expect(detail.locator('[data-feature="blink"]').first()).toHaveCSS("animation-name", "none");
         await button(detail, "닫기").click();
