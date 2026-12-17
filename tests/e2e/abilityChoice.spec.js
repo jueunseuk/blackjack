@@ -90,7 +90,9 @@ test("스페셜 선택 구매·독립 연출·예상 점수·새로고침과 관
         const chooser = a.getByRole("group", { name: "후보 세 장 중 가져갈 카드 한 장을 고르세요." });
         const pick = button(a, "선택한 카드 받기");
         await expect(chooser.getByRole("button")).toHaveCount(3);
-        await expect(chooser.getByRole("button", { name: /4 ♥.*예상 27점 · 목표 달성/ })).toBeVisible();
+        const themedCandidate = chooser.getByRole("button", { name: /4 ♥.*예상 27점 · 목표 달성/ });
+        await expect(themedCandidate).toBeVisible();
+        await expect(themedCandidate.locator('svg[data-animal="PUPPY"] [data-idle="body"]').first()).toHaveCSS("animation-iteration-count", "infinite");
         await expect(chooser.getByRole("button", { name: /8 ♣.*예상 31점 · 목표 초과/ })).toBeVisible();
         await expect(chooser.getByRole("button", { name: /-2 ♦.*예상 21점 · 유효 점수/ })).toBeVisible();
         await expect(b.getByText("Player 1님이 스페셜 선택으로 카드 세 장 중 한 장을 고르고 있습니다.")).toBeVisible();

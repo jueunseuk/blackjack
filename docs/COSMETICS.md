@@ -21,7 +21,7 @@
 
 1. `shared/cosmetics.js`에 안정적인 대문자 상품 ID, 표시 순서, 이름, 소개, 가격과 강조색을 등록합니다. 지원 문양과 판매 상태를 확인합니다.
 2. `src/components/cosmetics/animalArtwork.jsx`에 같은 ID로 머리 원화, 팔레트, 눈 위치·크기, 볼터치 위치, 입과 발의 윤곽을 등록합니다. `AnimalSuitArtwork.jsx`가 몸통과 문양, 표정을 합성합니다. 털·볼·문양 그라디언트는 SVG 인스턴스마다 `useId`로 구분합니다.
-3. 원화 영역은 `108×110`입니다. 눈은 세로 52~55, 쿠션은 가슴 아래에 둡니다. 귀·날개·앞발·수염의 이벤트 동작은 420ms이며 카바숑은 기본 표정에서 눈을 깜빡입니다. 동작 줄이기 설정에서는 정지한 표정을 표시합니다.
+3. 원화 영역은 `108×110`입니다. 눈은 세로 52~55, 쿠션은 가슴 아래에 둡니다. 여섯 동물의 양쪽 눈은 인스턴스별 3.8~5.5초마다 129~187ms 동안 같이 감겼다가 뜹니다. 몸은 3.4~4.8초 주기로 호흡하고 흔들리며, 종에 따라 귀·날개·고개 또는 몸통이 조금 더 움직입니다. 쿠션 문양과 카드 모서리는 고정하고 420ms 이벤트 반응은 안쪽 파츠에서 재생합니다. 동작 줄이기 설정에서는 정지한 표정을 표시하고 백그라운드 탭에서는 동물을 일시 정지합니다.
 4. 개발 서버의 `/tests/fixtures/animal-design.html`에서 전체 조합을 확인합니다. `?compact`는 42px 카드를 비교합니다. 프로덕션 빌드는 테스트 페이지를 포함하지 않습니다. 등록 일치와 상품·카드 회귀 테스트를 확장합니다.
 
 ## 저장과 공개
@@ -39,3 +39,10 @@
 - [데스크톱·모바일 게임과 Full HD 관전 전후](animal-design/table-and-board.jpg)
 - [상점·상세·보관함·결과·전적](animal-design/surfaces.jpg)
 - [4K 관전 화면과 공개 카드 확대](animal-design/television-4k.jpg)
+
+## 애니메이션 프레임
+
+Chromium 테스트는 5.7초 동안 매 프레임의 SVG 변환을 읽어 개별 카드의 눈과 몸을 확인합니다. 비교 이미지에는 눈 주기의 같은 위치를 맞춰 찍은 세 순간을 담았습니다. 실제 화면에서는 카드마다 다른 시점에 깜빡입니다. [눈 뜸](animal-motion-screens/animal-eyes-open.jpg) · [눈 감음](animal-motion-screens/animal-eyes-closed.jpg) · [다시 뜸](animal-motion-screens/animal-eyes-reopened.jpg)
+
+- [390×844 모바일 게임](animal-motion-screens/animal-motion-mobile.jpg)
+- [1920×1080 BLACKJACK LIVE BOARD](animal-motion-screens/animal-motion-live-board.jpg)

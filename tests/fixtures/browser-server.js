@@ -30,8 +30,12 @@ const scenarios = {
         target: 27, rules: [12, 99, 12, 99, 12, 99],
         roundDecks: [["K", "8", "9", "7", "8", "4", "-2", "6", "3", "K", "5"]],
         gold: { PLAYER_ONE: 15 }, abilities: ["reroll", "goldenBlessing", "reverse", "erase", "forcedDraw", "undo"],
-        inventories: { PLAYER_ONE: { specialAbilities: { shield: 1, reorder: 1, goldenGrace: 1, failSafe: 1 } },
-            PLAYER_TWO: { specialAbilities: { fusion: 1 } } }
+        inventories: {
+            PLAYER_ONE: { specialAbilities: { shield: 1, reorder: 1, goldenGrace: 1, failSafe: 1 },
+                cosmetics: { ownedAnimals: ["PUPPY"], equippedCardStyles: { SPADE: "PUPPY" } } },
+            PLAYER_TWO: { specialAbilities: { fusion: 1 },
+                cosmetics: { ownedAnimals: ["CHICK"], equippedCardStyles: { SPADE: "CHICK", NEGATIVE: "CHICK" } } }
+        }
     },
     liveBoard: {
         roundDecks: [["K", "7", "Q", "8", "7", "5", "-3", "2", "4", ...Array(17).fill("-1")]],

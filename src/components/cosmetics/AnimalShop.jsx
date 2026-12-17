@@ -18,11 +18,11 @@ const AnimalDetails = ({ product, onDismiss }) => {
     const [expression, setExpression] = useState("DEFAULT");
     const [animation, setAnimation] = useState(0);
     return <InfoDialog title={`${product.name} 카드 미리보기`} onDismiss={onDismiss}>
-        <DetailStage $accent={product.accent}><AnimalSuitArtwork key={animation} animal={product.id} expression={expression} animate={animation > 0} />
+        <DetailStage $accent={product.accent}><AnimalSuitArtwork animal={product.id} expression={expression} animate={animation} />
             <p>{product.description}</p></DetailStage>
-        <DetailCards><CardStylePreview key={animation} animal={product.id} expression={expression} animate={animation > 0} /></DetailCards>
+        <DetailCards><CardStylePreview animal={product.id} expression={expression} animate={animation} /></DetailCards>
         <Row role="group" aria-label="동물 표정">{Object.entries(expressions).map(([id, label]) =>
-            <Expression key={id} aria-pressed={id === expression} onClick={() => { setExpression(id); setAnimation(animation + 1); }}>{label}</Expression>)}</Row>
+            <Expression key={id} aria-pressed={id === expression} onClick={() => { setExpression(id); setAnimation((current) => current + 1); }}>{label}</Expression>)}</Row>
     </InfoDialog>;
 };
 

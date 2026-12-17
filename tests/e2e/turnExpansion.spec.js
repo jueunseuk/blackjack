@@ -66,7 +66,9 @@ test("모바일 패스 제한과 보호막·리롤·융합을 플레이어와 TV
         await button(a, "보호막").click();
         await button(seat(a), "8 ♠ 카드 선택").click();
         await button(a, "스페셜 능력 사용").click();
-        await expect(seat(a).getByRole("img", { name: "8 ♠ · 보호막" })).toBeVisible();
+        const shielded = seat(a).getByRole("img", { name: "8 ♠ · 보호막" });
+        await expect(shielded).toBeVisible();
+        await expect(shielded.locator('svg[data-animal="PUPPY"] [data-idle="body"]').first()).toHaveCSS("animation-iteration-count", "infinite");
         await button(a, "패스").click();
         await button(b, "패스").click();
         await expect(button(a, "패스")).toBeDisabled();
@@ -78,11 +80,16 @@ test("모바일 패스 제한과 보호막·리롤·융합을 플레이어와 TV
         await button(a, "랜덤 능력").click();
         await button(a, "리롤").click();
         await button(a, "랜덤 능력 사용").click();
-        await expect(seat(a).getByRole("img", { name: "4 ♠", exact: true })).toBeVisible();
+        const rerolled = seat(a).getByRole("img", { name: "4 ♠", exact: true });
+        await expect(rerolled).toBeVisible();
+        await expect(rerolled.locator('svg[data-animal="PUPPY"] [data-idle="body"]').first()).toHaveCSS("animation-iteration-count", "infinite");
         await expect(seat(a).getByRole("img", { name: /보호막/ })).toHaveCount(0);
         await button(a, "패스").click();
+        await b.emulateMedia({ reducedMotion: "no-preference" });
         await button(b, "히트").click();
         await button(b, "히트").click();
+        await expect(seat(b).getByRole("img", { name: "-2 ♠", exact: true }).locator('svg[data-animal="CHICK"]')).toBeVisible();
+        await expect(seat(b).getByRole("img", { name: "6 ♠", exact: true }).locator('svg[data-animal="CHICK"]')).toBeVisible();
         await button(b, "스페셜 능력").click();
         await button(b, "융합").click();
         await button(seat(b), "-2 ♠ 카드 선택").click();
@@ -92,11 +99,13 @@ test("모바일 패스 제한과 보호막·리롤·융합을 플레이어와 TV
         await preview.scrollIntoViewIfNeeded();
         await visual(b, info, "fusion-preview");
         await button(b, "융합 확정").click();
-        await expect(seat(b).getByRole("img", { name: "융합 2점" })).toBeVisible();
+        const fused = seat(b).getByRole("img", { name: "융합 2점" });
+        await expect(fused).toBeVisible();
+        await expect(fused.locator('svg[data-animal]')).toHaveCount(0);
         await closeTV(tv, "Player 1 랜덤 능력 사용");
         await closeTV(tv, "Player 1 스페셜 능력 사용");
         await expect(tv.getByLabel("Player 2 카드").getByRole("img", { name: "융합 2점" })).toBeAttached();
-    });
+    }, "no-preference");
 });
 
 test("재배치 후보 복구와 6골드·안전장치 공개 범위를 실제 화면에서 확인한다", async ({ browser, baseURL, request }, info) => {
