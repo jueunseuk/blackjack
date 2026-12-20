@@ -1,3 +1,5 @@
+import { MULTIPLAYER_RULES_VERSION } from "./multiplayer.js";
+
 export const NORMAL_ABILITY = "ability";
 export const SPECIAL_ABILITY = "special";
 export const ABILITY_LABELS = { [NORMAL_ABILITY]: "랜덤 능력", [SPECIAL_ABILITY]: "스페셜 능력" };
@@ -101,8 +103,19 @@ const legacyDetails = {
     copy: { selection: "own", short: "직접 고른 내 공개 카드 복제", help: "내 핸드의 실제 공개 카드 한 장을 선택해 복제합니다." },
     nullify: { safe: false, short: "상대 공개 카드 한 장을 0점으로 고정", help: "선택한 상대 공개 카드의 점수를 즉시 0으로 바꿉니다." }
 };
+const multiplayerDetails = {
+    swap: { short: "지정한 상대와 공개 카드 한 장씩 교환", help: "활동 중인 상대 한 명을 지정합니다. 서버가 두 핸드의 실제 공개 카드를 한 장씩 골라 교환하며 카드 효과를 유지합니다." },
+    erase: { short: "지정한 상대의 공개 카드 한 장 제거", help: "활동 중인 상대 한 명을 지정합니다. 서버가 제거 가능한 공개 카드 한 장을 고릅니다. 제거된 카드는 덱에 돌아가지 않습니다." },
+    forcedDraw: { short: "지정한 상대에게 덱의 카드 한 장 지급", help: "활동 중인 상대 한 명을 지정해 덱의 다음 카드 한 장을 공개로 지급합니다. 상대가 스탠드했다면 다시 행동할 수 있습니다." },
+    donate: { short: "지정한 상대에게 내 공개 카드 한 장 전달", help: "활동 중인 상대 한 명을 지정합니다. 서버가 내 실제 공개 카드 한 장을 골라 그 사람에게 넘깁니다." },
+    goldenBlessing: { condition: "이번 라운드의 아무 참가자도 아직 황금의 축복을 활성화하지 않았어야 합니다." },
+    goldenGrace: { help: "이번 라운드의 모든 승리자에게 골드 3배를 적용합니다. 누가 활성화했든 승리자가 받고, 황금의 축복과 함께 활성화되면 6배입니다." },
+    nullify: { help: "상대 한 명의 공개 카드 한 장을 지정합니다. 정산에서 예약 순서에 따라 양쪽 손패 강도를 검증하고, 발동하지 않으면 능력 한 개를 돌려받습니다." },
+    steal: { help: "상대 한 명의 실제 공개 카드 한 장을 지정합니다. 정산에서 카드가 원래 대상에게 있고 안전 조건을 충족하면 가져오며, 미발동 시 능력 한 개를 돌려받습니다." }
+};
 export const abilityDefinition = (type, rulesVersion = GOLDEN_DOMINION_RULES_VERSION) => {
     const ability = ABILITY_CATALOG[type];
+    if (rulesVersion >= MULTIPLAYER_RULES_VERSION && Object.hasOwn(multiplayerDetails, type)) return { ...ability, ...multiplayerDetails[type] };
     if (rulesVersion < GOLDEN_DOMINION_RULES_VERSION && type === "goldenGrace") return { ...ability,
         short: "내 승리 골드 보상 3배", help: "이 게임에서는 이 능력을 사용한 플레이어가 이길 때 승리 골드가 3배입니다. 황금의 축복과 함께 적용되면 6배입니다.",
         condition: "사용자의 일반·내추럴·폴드 승리에 적용합니다." };

@@ -4,6 +4,14 @@ import { isChipAmount } from "../../shared/settings.js";
 import { ACHIEVEMENT_DEFINITIONS, compileAchievements } from "../achievements/registry.js";
 import { createAchievements } from "../achievements/service.js";
 import { IDS } from "../game/engine.js";
+import { createAccounts, MEMBER_COOKIE, SESSION_SECONDS } from "../multiplayer/accounts.js";
+import { createMemberAchievements } from "../multiplayer/achievements.js";
+import { createGames } from "../multiplayer/games.js";
+import { memberStatistics, readCompletedGames, readMemberHistory } from "../multiplayer/history.js";
+import { createRooms } from "../multiplayer/rooms.js";
+import { createRoomSpectator, ROOM_SPECTATOR_COOKIE, ROOM_SPECTATOR_SECONDS } from "../multiplayer/spectator.js";
+import { createMemberShop, memberReceipt } from "../multiplayer/wallet.js";
+import { redisMultiplayer } from "../repositories/multiplayer.js";
 import { redisRepository } from "../repositories/redis.js";
 import { createBroadcast } from "../services/broadcast.js";
 import { createRoom } from "../services/room.js";
@@ -31,6 +39,7 @@ const signed = (payload, secret) => createHmac("sha256", secret).update(payload)
 const cookieName = "blackjack_session";
 const spectatorCookie = "blackjack_spectator";
 const spectatorLifetime = 24 * 60 * 60;
+const MULTIPLAYER_ROOM_ACTIONS = new Set(["ready", "settings", "cede", "remove", "start", "leave", "close"]);
 const cookieValue = (req, name) => req.headers.cookie?.split(";").map((item) => item.trim())
     .find((item) => item.startsWith(name + "="))?.slice(name.length + 1);
 const spectatorToken = (expires, id, secret) => `${expires}.${id}.${signed(`spectate:${expires}:${id}`, secret)}`;
@@ -78,12 +87,20 @@ const readBody = async (req) => {
     }
 };
 
-export const createHandler = ({ env = process.env, repository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
+export const createHandler = ({ env = process.env, repository, multiplayerRepository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
     randomChipAmount, achievementDefinitions = ACHIEVEMENT_DEFINITIONS } = {}) => {
     const definitions = compileAchievements(achievementDefinitions);
     let storage = repository;
     let achievements;
     let broadcast;
+    let accounts;
+    let rooms;
+    let games;
+    let spectators;
+    let memberShop;
+    let memberAchievements;
+    let memberStorage = multiplayerRepository;
+    const multiplayer = env.BLACKJACK_MODE !== "legacy";
     const names = { PLAYER_ONE: env.PLAYER_ONE_NAME || "Player 1", PLAYER_TWO: env.PLAYER_TWO_NAME || "Player 2" };
     return async (req, res) => {
         const send = (status, payload) => {
@@ -99,8 +116,109 @@ export const createHandler = ({ env = process.env, repository, clock = Date.now,
             const url = new URL(req.url, "http://localhost");
             const path = (url.pathname === "/api/index" ? url.searchParams.get("endpoint") || "" : url.pathname.slice(5)).replace(/^\/+|\/+$/g, "");
             const route = `${req.method} ${path}`;
+            if (route === "GET service") return send(200, { success: true, data: { multiplayer } });
             if (route === "GET shop/catalog") return send(200, { success: true, data: { products: shopCatalog() } });
             if (route === "GET shop/cosmetics") return send(200, { success: true, data: { products: cosmeticCatalog() } });
+            const maintenance = env.BLACKJACK_MAINTENANCE || "open";
+            if (!["open", "drain"].includes(maintenance) || maintenance === "drain" &&
+                ["POST room/start", "POST rooms/start", "POST auth/register", "POST game/next"].includes(route)) {
+                throw new RoomError("MAINTENANCE", "서비스 전환을 준비 중입니다. 잠시 후 다시 이용해 주세요.", 503);
+            }
+            if (multiplayer) {
+                if (req.method !== "GET" && (req.headers.origin !== origin || req.headers["x-blackjack-request"] !== "1")) {
+                    throw new RoomError("ORIGIN", "허용되지 않은 요청입니다.", 403);
+                }
+                const roomCommand = req.method === "POST" && path.startsWith("rooms/") ? path.slice(6) : null;
+                const roomRoute = route === "GET rooms/current" || ["create", "join", "heartbeat"].includes(roomCommand) || MULTIPLAYER_ROOM_ACTIONS.has(roomCommand);
+                const gameRoute = ["GET games/current", "POST games/action"].includes(route);
+                const spectatorRoute = ["POST spectate/auth", "POST spectate/logout", "GET spectate/state"].includes(route);
+                const memberShopRoute = Object.hasOwn(SHOP, route);
+                const memberAchievementRoute = ["GET achievements", "POST achievements/claim", "POST achievements/claim-all"].includes(route);
+                if (!roomRoute && !gameRoute && !spectatorRoute && !memberShopRoute && !memberAchievementRoute &&
+                    !["POST auth/register", "POST auth/login", "GET auth/session", "POST auth/logout", "POST auth/profile", "GET statistics", "GET statistics/history", "GET statistics/games",
+                        "GET transactions/receipt", "POST settings/reset/statistics"].includes(route)) {
+                    throw new RoomError("NOT_FOUND", "API를 찾을 수 없습니다.", 404);
+                }
+                if (!multiplayerRepository && (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN)) {
+                    throw new RoomError("CONFIG", "서버 환경 변수 설정을 확인해 주세요.", 503);
+                }
+                memberStorage ??= redisMultiplayer(env);
+                const source = (env.VERCEL === "1" ? req.headers["x-vercel-forwarded-for"] : null) || req.socket.remoteAddress || "unknown";
+                if (spectatorRoute) {
+                    if (route === "POST spectate/logout") {
+                        res.setHeader("Set-Cookie", cookie("", 0, secure, ROOM_SPECTATOR_COOKIE));
+                        return send(200, { success: true, data: {} });
+                    }
+                    spectators ??= createRoomSpectator({ repository: memberStorage, secret: env.SESSION_SECRET, clock });
+                    if (route === "POST spectate/auth") {
+                        const issued = await spectators.join(await readBody(req), source);
+                        res.setHeader("Set-Cookie", cookie(issued, ROOM_SPECTATOR_SECONDS, secure, ROOM_SPECTATOR_COOKIE));
+                        return send(200, { success: true, data: {} });
+                    }
+                    const data = await spectators.read(cookieValue(req, ROOM_SPECTATOR_COOKIE), url.searchParams.get("roomId"), url.searchParams.get("gameId"),
+                        url.searchParams.get("cursor"), url.searchParams.get("revision"));
+                    return send(200, { success: true, data });
+                }
+                accounts ??= createAccounts({ repository: memberStorage, initialChips: Number(env.INITIAL_CHIPS || 1000), clock });
+                const token = cookieValue(req, MEMBER_COOKIE);
+                if (route === "GET transactions/receipt") {
+                    const actor = await accounts.actor(token);
+                    return send(200, { success: true, data: await memberReceipt(memberStorage, actor, url.searchParams.get("scope"), url.searchParams.get("requestId")) });
+                }
+                if (memberAchievementRoute) {
+                    memberAchievements ??= createMemberAchievements({ repository: memberStorage, clock });
+                    const actor = await accounts.actor(token);
+                    const data = req.method === "GET" ? await memberAchievements.list(actor) : await memberAchievements.claim(actor,
+                        await readBody(req), route === "POST achievements/claim-all");
+                    return send(200, { success: true, data });
+                }
+                if (memberShopRoute) {
+                    memberShop ??= createMemberShop({ repository: memberStorage, clock });
+                    const actor = await accounts.actor(token);
+                    const kind = SHOP[route];
+                    const data = kind === "inventory" ? await memberShop.inventory(actor) : await memberShop.trade(actor, kind, await readBody(req));
+                    return send(200, { success: true, data });
+                }
+                if (gameRoute) {
+                    games ??= createGames({ repository: memberStorage, clock, deckFactory });
+                    const body = req.method === "POST" ? await readBody(req) : null;
+                    if (maintenance === "drain" && body?.action === "next") throw new RoomError("MAINTENANCE", "게임 전환을 준비 중입니다.", 503);
+                    const actor = await accounts.actor(token);
+                    const data = route === "GET games/current" ? await games.get(actor, url.searchParams.get("roomId"), url.searchParams.get("gameId")) :
+                        await games.command(actor, body);
+                    return send(200, { success: true, data });
+                }
+                if (roomRoute) {
+                    rooms ??= createRooms({ repository: memberStorage, clock, randomAbility });
+                    const actor = await accounts.actor(token);
+                    const body = req.method === "POST" ? await readBody(req) : null;
+                    const data = body === null ? await rooms.current(actor, url.searchParams.get("roomId")) :
+                        roomCommand === "heartbeat" ? await rooms.heartbeat(actor, body.roomId) :
+                        ["create", "join"].includes(roomCommand) ? await rooms[roomCommand](actor, body) : await rooms.command(actor, roomCommand, body);
+                    return send(200, { success: true, data });
+                }
+                if (route === "GET auth/session") return send(200, { success: true, data: (await accounts.actor(token)).data });
+                if (route === "POST auth/profile") return send(200, { success: true, data: await accounts.updateProfile(await accounts.actor(token), await readBody(req)) });
+                if (route === "POST settings/reset/statistics") {
+                    return send(200, { success: true, data: await accounts.resetStatistics(await accounts.actor(token), await readBody(req)) });
+                }
+                if (route === "GET statistics") return send(200, { success: true, data: await memberStatistics(memberStorage, await accounts.actor(token)) });
+                if (route === "GET statistics/games") return send(200, { success: true, data: await readCompletedGames(memberStorage, await accounts.actor(token),
+                    Number(url.searchParams.get("offset") ?? 0)) });
+                if (route === "GET statistics/history") {
+                    const actor = await accounts.actor(token);
+                    return send(200, { success: true, data: await readMemberHistory(memberStorage, actor, Number(url.searchParams.get("offset") ?? 0)) });
+                }
+                if (route === "POST auth/logout") {
+                    const data = await accounts.logout(token);
+                    res.setHeader("Set-Cookie", cookie("", 0, secure, MEMBER_COOKIE));
+                    return send(200, { success: true, data });
+                }
+                const body = await readBody(req);
+                const next = await accounts[route === "POST auth/register" ? "register" : "login"](body, source);
+                res.setHeader("Set-Cookie", cookie(next.token, SESSION_SECONDS, secure, MEMBER_COOKIE));
+                return send(route === "POST auth/register" ? 201 : 200, { success: true, data: next.data });
+            }
             if (route === "GET auth/profiles") {
                 if (!storage && env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN) storage = redisRepository(env);
                 const gold = await storage?.readGold().catch(() => null);

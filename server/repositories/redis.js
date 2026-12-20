@@ -1,6 +1,7 @@
 import { Redis } from "@upstash/redis";
 
 import { IDS } from "../game/betting.js";
+import { guardedResult, guardedScript } from "./maintenance.js";
 
 // State, history and permanent assets share one HSET.
 const COMMIT = `
@@ -64,11 +65,14 @@ const inventories = (raw) => Object.fromEntries(IDS.map((id, index) => {
     return [id, { ...inventory, specialAbilities: counts }];
 }));
 
-export const redisRepository = (env) => {
-    if (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN) throw new Error("CONFIG");
-    const redis = new Redis({ url: env.UPSTASH_REDIS_REST_URL, token: env.UPSTASH_REDIS_REST_TOKEN, automaticDeserialization: false, signal: () => AbortSignal.timeout(2500), retry: false });
+export const redisRepository = (env, client) => {
+    if (!client && (!env.UPSTASH_REDIS_REST_URL || !env.UPSTASH_REDIS_REST_TOKEN)) throw new Error("CONFIG");
+    const redis = client ?? new Redis({ url: env.UPSTASH_REDIS_REST_URL, token: env.UPSTASH_REDIS_REST_TOKEN, automaticDeserialization: false, signal: () => AbortSignal.timeout(2500), retry: false });
     const prefix = env.REDIS_KEY_PREFIX || `blackjack:${env.VERCEL_ENV || "dev"}`;
     const key = `${prefix}:room`;
+    const gate = `${prefix}:maintenance`;
+    const commit = guardedScript(COMMIT, "legacy");
+    const limit = guardedScript(LIMIT, "legacy");
     const readFields = (...fields) => redis.eval(READ_FIELDS, [key], fields);
     return {
         readSnapshot: async (lookup) => {
@@ -97,7 +101,7 @@ export const redisRepository = (env) => {
                 }
             }
             const args = [before ?? "", reward?.playerId ?? "", reward?.roundId ?? "", reward?.amount ?? 0, transactionReceipt, ...fields];
-            const status = Number(await redis.eval(COMMIT, [key], args));
+            const status = guardedResult(await redis.eval(commit, [key, gate], args));
             if (status < 0) throw new Error("GOLD_SETTLEMENT_CONFLICT");
             return status === 1;
         },
@@ -124,6 +128,6 @@ export const redisRepository = (env) => {
                 key: field, id: field.split(":")[2], receipt: JSON.parse(values[index * 2] ?? "null")
             }]);
         },
-        limit: async (id) => Number(await redis.eval(LIMIT, [`${prefix}:limit:${id}`], []))
+        limit: async (id) => guardedResult(await redis.eval(limit, [`${prefix}:limit:${id}`, gate], []))
     };
 };

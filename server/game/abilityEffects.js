@@ -188,8 +188,9 @@ export const normalEffects = {
             return receivingCards(context) ? {} : { reason: "상대 핸드에 카드를 추가할 수 없습니다." };
         },
         apply: ({ round, opponents: [other] }) => {
-            appendCard(other.hand, drawCard(round));
-            return { affected: [other] };
+            const card = drawCard(round);
+            appendCard(other.hand, card);
+            return { affected: [other], selectedIds: [card.id] };
         }
     },
     donate: pickTargets((context) => {

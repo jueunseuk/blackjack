@@ -7,6 +7,7 @@ import { goldMultiplier } from "../../shared/strategy.js";
 import { bettingLimits, confirmedBet, handStake, IDS, isAmount, matchedCommonBet, opponentOf, placeCommonBet, refundOpenOffer, unmatchedBet } from "./betting.js";
 import { clearShield, drawCard, makeDeck, newCard } from "./cards.js";
 import { publicCard, publicSafeEffects, recordEvent } from "./events.js";
+import { hitHand } from "./hit.js";
 import { legacyCommonBetClosed, legacyTurn, usesLegacyHands } from "./legacyHands.js";
 import { BUST_STRENGTH, chooseRoundRules, handNatural, handStrength, hasCardRoom, luckyBonus, NATURAL_STRENGTH, natural, roundTarget, RULES_VERSION, score, scoreHand, STRATEGY_RULES_VERSION } from "./roundRules.js";
 import { resolveSafeEffects, specialRefund } from "./specialEffects.js";
@@ -297,20 +298,6 @@ export const act = (state, id, action, now, target) => {
         });
         return advance(state, now);
     }
-    const card = drawCard(round);
-    if (round.rulesVersion >= TURN_RULES_VERSION) round.passStreak = 0;
-    if (round.failSafe?.[id]) {
-        delete round.failSafe[id];
-        const attempted = score([...hand.cards, card], targetScore, round.event, hand.precision).total;
-        if (attempted > targetScore) {
-            round.discard.push(card);
-            recordEvent(round, "HIT_GUARDED", now, { playerId: id, handIndex: index, card, attempted });
-            return [];
-        }
-        recordEvent(round, "FAIL_SAFE_RESOLVED", now, { playerId: id });
-    }
-    hand.cards.push(card);
-    hand.extraDrawn = true;
-    recordEvent(round, "CARD_DRAWN", now, { playerId: id, handIndex: index, card, score: scoreHand(hand, targetScore, round.event).total, natural: false });
+    hitHand(round, id, index, targetScore, now);
     return [];
 };

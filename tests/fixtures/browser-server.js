@@ -7,6 +7,7 @@ import { NORMAL_ABILITIES, SPECIAL_CHOICE } from "../../shared/abilities.js";
 import { browserAchievements } from "./achievements.js";
 import { seedLegacyChoice, seedLegacyHands } from "./legacy.js";
 import { memoryRepository } from "./memory.js";
+import { memoryMultiplayer } from "./multiplayer.js";
 
 const decks = [
     ["8", "10", "8", "10", "5", "3"],
@@ -17,6 +18,8 @@ const wagerDecks = [["K", "10", "8", "7", "5", "-1", "-3", "2", "4"]];
 const targetDecks = [["K", "10", "Q", "10", "8", "-1", "-3", "A", "2"]];
 const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
+    members: { multiplayer: true, abilities: Array(25).fill("forcedDraw"),
+        roundDecks: [["8", "8", "8", "8", "8", "8", "8", "8", "7", "7", "7", "7", "7", "7", "7", "7", "2", "3", "4"]] },
     goldenDominion: {
         roundDecks: [["9", "8", "K", "8", "2"]],
         gold: { PLAYER_ONE: 6, PLAYER_TWO: 4 },
@@ -79,14 +82,16 @@ const scenarios = {
 let offset;
 let repository;
 const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {}, initialChips = "1000",
-    startTime = Date.parse("2026-01-01T09:30:00+09:00"), achievementDefinitions } = {}) => {
+    startTime = Date.parse("2026-01-01T09:30:00+09:00"), achievementDefinitions, multiplayer = false } = {}) => {
     offset = startTime - Date.now();
     repository = memoryRepository(gold, inventories);
     let roll = 0;
     let starter = 0;
     let inventory = 0;
     return createHandler({
-        env: { ROOM_PASSWORD: "browser-fixture", SESSION_SECRET: "browser-fixture-only-signing-key-01", INITIAL_CHIPS: initialChips },
+        env: { BLACKJACK_MODE: multiplayer ? "multiplayer" : "legacy", ROOM_PASSWORD: "browser-fixture",
+            SESSION_SECRET: "browser-fixture-only-signing-key-01", INITIAL_CHIPS: initialChips },
+        multiplayerRepository: multiplayer ? memoryMultiplayer(() => Date.now() + offset) : undefined,
         repository,
         achievementDefinitions,
         clock: () => Date.now() + offset,

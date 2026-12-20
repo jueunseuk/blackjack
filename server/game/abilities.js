@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { ABILITY_CATALOG, ABILITY_LABELS, ABILITY_REWORK_VERSION, abilityDefinition, LEGACY_CHOICE, NORMAL_ABILITIES, NORMAL_ABILITY,
     SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, SPECIAL_CHOICE_RULES_VERSION, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { ABILITY_REROLL_COST, CHIP_SINK_RULES_VERSION } from "../../shared/economy.js";
+import { MULTIPLAYER_RULES_VERSION } from "../../shared/multiplayer.js";
 import { appendCard, legacyNormalEffects, normalEffects } from "./abilityEffects.js";
 import { IDS, opponentOf } from "./betting.js";
 import { publicCard, recordEvent } from "./events.js";
@@ -14,12 +15,16 @@ const effects = { ...normalEffects, ...specialEffects };
 const legacyEffects = { ...legacyNormalEffects, ...specialEffects };
 const effectFor = (round, type) => (round.rulesVersion >= ABILITY_REWORK_VERSION ? effects : legacyEffects)[type];
 const types = Object.keys(NORMAL_ABILITIES).filter((id) => NORMAL_ABILITIES[id].enabled);
+const opponentAbilities = new Set(["swap", "erase", "forcedDraw", "donate", "nullify", "steal"]);
+const isMultiplayer = (round) => round.rulesVersion >= MULTIPLAYER_RULES_VERSION;
+const opponentsFor = (round, id) => isMultiplayer(round) ? round.order.filter((player) => player !== id && !round.players[player].folded) : [opponentOf(id)];
 export const drawAbilities = (count, random = randomInt) => Array.from({ length: count }, () => ({ id: randomUUID(), type: types[random(types.length)] }));
 export const dealAbilities = ({ abilities, abilityCount }, random) => Object.fromEntries(IDS.map((id) => [
     id, drawAbilities(abilities ? abilityCount : 0, random)
 ]));
 
-export const abilityRerollFor = ({ round, settings, inventories, abilityRerolls }, id, chips, paused) => {
+export const abilityRerollFor = ({ round, settings: config, inventories, abilityRerolls }, id, chips, paused) => {
+    const settings = config.rules ?? config;
     if (round.rulesVersion < CHIP_SINK_RULES_VERSION || !settings.abilities) return null;
     if (abilityRerolls?.[id]) return { remaining: 0, reason: "이번 게임에서 재추첨을 이용했습니다. 다음 게임에서 다시 이용할 수 있습니다." };
     const eligible = round.number === 1 && round.phase === "BETTING" && round.initialBet === null && !round.choice;
@@ -32,15 +37,16 @@ export const abilityRerollFor = ({ round, settings, inventories, abilityRerolls 
 };
 
 const activeHand = (round, id) => round.turn?.id === id ? round.hands[id][round.turn.index ?? 0] : null;
-const contextFor = (game, id) => {
+const contextFor = (game, id, opponentId) => {
     const { round } = game;
-    const opponentId = opponentOf(id);
+    const opponent = opponentId ?? opponentsFor(round, id)[0];
     return { round, target: roundTarget(game), own: { id, index: round.turn.index ?? 0, hand: activeHand(round, id) },
-        opponents: round.hands[opponentId].map((hand, index) => ({ id: opponentId, index, hand })) };
+        opponents: (round.hands[opponent] ?? []).map((hand, index) => ({ id: opponent, index, hand })) };
 };
 
 const restriction = ({ round, settings }, id, paused, category = NORMAL_ABILITY) => {
-    if (category === NORMAL_ABILITY && !settings.abilities) return "이 게임에서는 랜덤 능력을 사용하지 않습니다.";
+    if (category === NORMAL_ABILITY && !(settings.rules ?? settings).abilities) return "이 게임에서는 랜덤 능력을 사용하지 않습니다.";
+    if (category === SPECIAL_ABILITY && settings.specialAbilities === false) return "이 게임에서는 스페셜 능력을 사용하지 않습니다.";
     if (category === SPECIAL_ABILITY && usesLegacyHands(round)) return "이전 규칙으로 시작한 게임입니다. 새 게임에서 스페셜 능력을 사용할 수 있습니다.";
     if (paused) return "두 플레이어가 다시 연결되면 사용할 수 있습니다.";
     if (round.event?.type === "abilityLock") return "능력 봉쇄가 적용된 라운드입니다.";
@@ -60,7 +66,7 @@ const unavailableInRound = (type, category, round) => category === SPECIAL_ABILI
     : type === LEGACY_CHOICE ? round.rulesVersion >= SPECIAL_CHOICE_RULES_VERSION
         : Boolean(ABILITY_CATALOG[type]?.minRules && round.rulesVersion < ABILITY_CATALOG[type].minRules);
 
-export const hasOwnedSpecial = (inventories, round = { rulesVersion: RULES_VERSION }) => Object.values(inventories).some(({ specialAbilities }) =>
+export const hasOwnedSpecial = (inventories, round = { rulesVersion: RULES_VERSION }) => Object.values(inventories).some(({ specialAbilities = {} } = {}) =>
     Object.values(SPECIAL_ABILITIES).some(({ id, enabled }) => enabled && specialAvailableFor(id, round) && specialAbilities[id] > 0));
 
 const choiceView = (game, id) => {
@@ -82,20 +88,25 @@ export const abilityView = (game, id, paused, inventory = { specialAbilities: {}
     const { round, inventories = {} } = game;
     const viewItems = (items, category) => {
         const reason = restriction(game, id, paused, category);
-        const context = reason ? null : contextFor(game, id);
         return items.map((item) => {
             const unavailable = reason ?? (unavailableInRound(item.type, category, round)
                 ? "현재 게임의 규칙에서는 이 능력을 사용할 수 없습니다." : null);
-            return { ...item, ...(unavailable ? { reason: unavailable } : eligibility(context, item.type)) };
+            if (unavailable) return { ...item, reason: unavailable };
+            if (isMultiplayer(round) && opponentAbilities.has(item.type)) {
+                const targets = opponentsFor(round, id).map((targetId) => ({ id: targetId, ...eligibility(contextFor(game, id, targetId), item.type) }));
+                if (!targets.some((target) => !target.reason)) return { ...item, reason: targets[0]?.reason ?? "대상으로 선택할 수 있는 상대가 없습니다." };
+                return { ...item, targets };
+            }
+            return { ...item, ...eligibility(contextFor(game, id), item.type) };
         });
     };
     const specialItems = Object.values(SPECIAL_ABILITIES).flatMap(({ id: type, enabled }) => {
-        const count = inventory.specialAbilities[type] ?? 0;
+        const count = inventory?.specialAbilities?.[type] ?? 0;
         return enabled && count > 0 ? [{ id: type, type, count }] : [];
     });
     return {
         items: viewItems(inventories[id] ?? [], NORMAL_ABILITY),
-        remaining: Object.fromEntries(IDS.map((player) => [player, inventories[player]?.length ?? 0])),
+        remaining: Object.fromEntries((isMultiplayer(round) ? round.order : IDS).map((player) => [player, inventories[player]?.length ?? 0])),
         used: round.abilityUsed ?? {},
         special: { items: viewItems(specialItems, SPECIAL_ABILITY), used: round.specialUsed ?? {} },
         goldenBlessing: !!round.goldenBlessing,
@@ -127,7 +138,15 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
     const blocked = restriction(game, id, false, ability.category);
     if (blocked) return blocked;
 
-    const context = contextFor(game, id);
+    let targetId;
+    if (isMultiplayer(game.round)) {
+        const candidates = opponentsFor(game.round, id);
+        if (opponentAbilities.has(type)) {
+            targetId = body.targetId ?? (candidates.length === 1 ? candidates[0] : undefined);
+            if (!candidates.includes(targetId)) return "이번 라운드에서 활동 중인 상대 한 명을 선택해 주세요.";
+        } else if (body.targetId !== undefined) return "이 능력에는 상대를 지정할 수 없습니다.";
+    }
+    const context = contextFor(game, id, targetId);
     const availability = eligibility(context, type);
     if (availability.reason) return availability.reason;
     const pair = ability.selection === "pair";
@@ -153,10 +172,14 @@ export const useAbility = (game, id, body, now, { inventory, random = randomInt,
         round.abilityUsed[id] = type;
     }
     const reopened = round.rulesVersion >= TURN_RULES_VERSION ? affected.filter((target) => target.id !== id && target.hand.done) : [];
-    for (const target of reopened) target.hand.done = false;
+    for (const target of reopened) {
+        target.hand.done = false;
+        if (isMultiplayer(round)) round.players[target.id].stood = false;
+    }
     if (round.rulesVersion >= TURN_RULES_VERSION && !blockedCard && !round.choice) round.passStreak = 0;
     recordEvent(round, "ABILITY_USED", now, { playerId: id, ability: type, handIndex: own.index,
         changes: affected.map((target) => handChange(game, target)), sourceId, removedCard, targetIds, selectedIds, pending, blockedCard, fusionSources, replacedIds, removedCount,
+        ...(targetId && { targetPlayerId: targetId }),
         ...(type === SPECIAL_CHOICE && { choiceCount: round.choice.options.length }) });
     for (const target of reopened) recordEvent(round, "HAND_REOPENED", now, { playerId: target.id, handIndex: target.index, ability: type });
     return null;

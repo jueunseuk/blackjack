@@ -14,7 +14,7 @@ import { newRuns, recordPairMetrics, recordRoundMetrics } from "./roundMetrics.j
 export const GROUP_ID = IDS.join(":");
 const byProfile = (build) => Object.fromEntries(IDS.map((id) => [id, build()]));
 export const emptyMetrics = () => ({ players: byProfile(() => ({})), group: {}, streaks: {} });
-const MAX_METRICS = new Set(["score.highest", "bet.maxConfirmed", "wallet.peakChips", "wallet.peakGold", "cards.longestHand", "cards.longestReal", "style.same", "style.variety", "style.filled", "style.matches", "style.bothFilled", "style.bothVariety"]);
+const MAX_METRICS = new Set(["score.highest", "bet.maxConfirmed", "wallet.peakChips", "wallet.peakGold", "cards.longestHand", "cards.longestReal", "style.same", "style.variety", "style.filled", "style.matches", "style.bothFilled", "style.bothVariety", "table.sameStyle", "table.perfectPlayers"]);
 const MIN_METRICS = new Set(["score.lowest"]);
 const wins = ["WIN", "BLACKJACK", "PERFECT_HAND", "FOLD_WIN"];
 const losses = ["LOSE", "BUST", "FOLD_LOSS"];
