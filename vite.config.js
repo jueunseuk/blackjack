@@ -12,5 +12,10 @@ export default defineConfig(({ mode }) => ({
             server.middlewares.use((req, res, next) => req.url.startsWith("/api/") ? handler(req, res) : next());
         }
     }],
+    server: {
+        host: "127.0.0.1",
+        port: 5180,
+        strictPort: true
+    },
     test: { exclude: ["tests/e2e/**", "**/node_modules/**", "**/dist/**"] }
 }));

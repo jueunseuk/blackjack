@@ -71,3 +71,19 @@
 - `default` 자격을 재발급해 구 토큰을 무효화했고 임시 legacy·migration ACL을 비활성화하고 Vercel Protection Bypass Secret을 폐기했습니다. Linux의 `/home/returns/workspace/blackjack`에서 Node 24.23.0, `run-expire.sh`, `.env.cron`, `flock`으로 5분 단위 만료 작업을 운영하며 수동·자동 실행을 운영자가 확인했습니다.
 - 로컬 `feat/multi`는 `a58c1ae`, 원격 기본 브랜치와 `master`는 `16c4967`이며 원격 `feat/multi`는 없습니다. 문서와 기존 `.gitignore` 변경만 미커밋입니다. Legacy 임시 worktree는 detached 상태로 보존 중입니다. Vercel 자동 배포는 차단 상태입니다. [Git 반영·정리·관측](DEPLOYMENT_RUNBOOK.md#운영-공개-후-인계)
 - 이번 단계에서는 Git 상태와 문서만 확인했습니다. Merge, Push, 배포, 운영 Redis 변경, worktree 삭제와 전체 회귀는 수행하지 않았습니다.
+
+## 회원 화면 UX 개선 · 2026-12-20 13:07 KST
+
+- `feat/guide`의 기준 커밋은 `2f071c6`입니다. 이번 대화의 디자인·UX 요청에 따라 헤더, 회원 가이드, 랜딩과 진입 경로를 개편했습니다.
+- `MemberHeader.jsx`는 넓은 화면의 가로 메뉴와 좁은 화면의 접이식 메뉴, 현재 위치와 계정 영역을 제공합니다. `MemberGuide.jsx`는 14개 주제, 두 능력 목록과 개별 상세, 랜덤 이벤트와 단계별 예시를 제공합니다.
+- `MemberHome.jsx`와 `MemberApp.jsx`는 `/` 랜딩, `/login`·`/register`, `/lobby`를 연결합니다. 보호 페이지는 로그인 후 원래 경로로 돌아가며 `/#join=…` 초대 링크와 기존 능력 링크를 지원합니다. 화면 전환과 가이드 설명을 수정했고 서버 측 규칙·인증·저장 코드는 기존 버전을 사용합니다.
+- 13:07 KST · Node 24.23.0과 격리 Redis 7.0.15에서 `BLACKJACK_TEST_REDIS_PORT=6431 npm run test` 864/864. `npm run lint`, `npm run build`, `git diff --check` 통과. Vite 기본 청크 520.52 kB 경고가 남습니다.
+- 13:02~13:07 KST · `npm run test:e2e -- --config <격리 설정> --shard=N/3`과 변경 대상 재검증을 합쳐 Chromium 43/43. 첫 실행에서 확인한 모바일 메뉴 조작, 가이드 선택 요소, 회원가입 화면 전환 대기를 테스트에 반영했습니다. `multiplayerAccounts.spec.js` 3/3, `multiplayerGame.spec.js` 5/5를 관련 변경 후 재검증했습니다.
+- Chromium에서 320·360·390·768·1440px로 랜딩, 헤더, 가이드와 예시의 가로 넘침과 배치를 점검했습니다. Firefox·WebKit에서 랜딩, 접이식 메뉴, 이벤트 선택과 능력 딥링크를 확인했습니다. 검증은 격리 환경에서 진행했으며 실기기 검증은 남아 있습니다.
+
+## 회원 비밀번호 변경 · 2026-12-20 14:57 KST
+
+- 계정 설정에 세 입력란과 개별 표시 버튼을 추가했습니다. 변경이 확정되면 로그인 화면에 성공 안내를 표시합니다. 회원가입과 변경은 12자 이상, UTF-8 128바이트 이하 정책을 공유합니다.
+- `POST /api/auth/password`는 기존 Origin 검사와 회원 세션을 사용합니다. 현재 비밀번호 확인은 계정별 60초에 5회까지 허용합니다. 새 salt·해시와 기존 세션 무효화를 같은 CAS에 기록합니다.
+- 14:55 KST · Node 24.23.0과 격리 Redis 7.0.15에서 `BLACKJACK_TEST_REDIS_PORT=6433 npm run test -- tests/integration/multiplayerAccounts.test.js` 13/13. 권한, 비밀번호 검증, 동시 변경, 기존 세션·비밀번호 차단, 자산·인벤토리·업적·전적 보존을 확인했습니다.
+- 14:56 KST · Chromium Playwright에서 회원가입, 모바일 비밀번호 변경·재로그인, 다인용 정산과 전적 초기화 3/3. 변경 파일 ESLint와 `npm run build` 통과. 기존 Vite 기본 청크 520.52 kB 경고가 남습니다.

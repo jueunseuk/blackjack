@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 
 import { CHIP_ACCRUAL_INTERVAL } from "../../shared/economy.js";
 import { isMultiplayerId } from "../../shared/multiplayer.js";
+import { MAX_PASSWORD_BYTES, PASSWORD_POLICY_MESSAGE, validMemberPassword } from "../../shared/passwordPolicy.js";
 import { isChipAmount } from "../../shared/settings.js";
 import { record } from "../repositories/multiplayer.js";
 import { demand } from "../services/roomAuth.js";
@@ -29,11 +30,11 @@ const nickname = (value) => {
     const name = value.trim().normalize("NFC");
     return /^[\p{L}\p{N} _-]{2,16}$/u.test(name) ? name : null;
 };
-const passwordLength = (value) => typeof value === "string" && Buffer.byteLength(value) <= 128;
-const passwordValid = (value) => passwordLength(value) && Array.from(value).length >= 12;
+const passwordLength = (value) => typeof value === "string" && Buffer.byteLength(value) <= MAX_PASSWORD_BYTES;
+const requirePasswordPolicy = (password) => demand(validMemberPassword(password), "INVALID_PASSWORD", PASSWORD_POLICY_MESSAGE, 400);
 
 export const passwordCredential = async (password) => {
-    demand(passwordValid(password), "INVALID_PASSWORD", "비밀번호는 12자 이상, UTF-8 128바이트 이하여야 합니다.", 400);
+    requirePasswordPolicy(password);
     const salt = randomBytes(16).toString("hex");
     const hash = (await derive(password, Buffer.from(salt, "hex"), 32, SCRYPT_OPTIONS)).toString("hex");
     return { algorithm: "scrypt-v1", salt, hash };
@@ -114,7 +115,7 @@ export const createAccounts = ({ repository, initialChips, clock = Date.now }) =
         demand(false, "CONFLICT", "다시 로그인해 주세요.", 409);
     };
 
-    const actor = async (token) => {
+    const actor = async (token, { accrueChips = true } = {}) => {
         const [, id, secret] = typeof token === "string" && token.match(sessionPattern) || [];
         demand(id && uuid.test(id), "UNAUTHORIZED", "로그인해 주세요.", 401);
         const fields = fieldsFor(id);
@@ -126,10 +127,32 @@ export const createAccounts = ({ repository, initialChips, clock = Date.now }) =
             const valid = typeof session?.digest === "string" && /^[a-f0-9]{64}$/.test(session.digest);
             demand(session?.expiresAt > now && valid && timingSafeEqual(expected, Buffer.from(session.digest, "hex")) &&
                 record(before, fields.wallet) && record(before, fields.profile), "UNAUTHORIZED", "다시 로그인해 주세요.", 401);
-            const snapshot = await accrueMember(repository, before, id, fields, now);
+            const snapshot = accrueChips ? await accrueMember(repository, before, id, fields, now) : before;
             if (snapshot) return { id, before: snapshot, fields, session: before.get(fields.session), data: ownView(snapshot, fields, record(snapshot, fields.wallet)) };
         }
         demand(false, "RETRY", "계정을 다시 불러와 주세요.", 503);
+    };
+
+    const changePassword = async ({ id, fields, session }, body) => {
+        const { currentPassword, newPassword, confirmation } = body;
+        demand(Object.keys(body).every((key) => ["currentPassword", "newPassword", "confirmation"].includes(key)) &&
+            [currentPassword, newPassword, confirmation].every((value) => typeof value === "string" && value.length > 0),
+            "INVALID_BODY", "현재 비밀번호, 새 비밀번호, 새 비밀번호 확인을 모두 입력해 주세요.", 400);
+        demand(newPassword === confirmation, "PASSWORD_CONFIRMATION", "새 비밀번호 확인이 일치하지 않습니다.", 400);
+        requirePasswordPolicy(newPassword);
+
+        const before = await repository.read([fields.user, fields.session]);
+        const user = record(before, fields.user);
+        const expiresAt = record(before, fields.session)?.expiresAt;
+        demand(before.get(fields.session) === session && expiresAt > clock() && user?.credential, "UNAUTHORIZED", "다시 로그인해 주세요.", 401);
+        demand(await repository.limit(`password-change:${id}`) <= 5, "RATE_LIMIT", "비밀번호 확인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.", 429);
+        demand(passwordLength(currentPassword) && await verifyPassword(currentPassword, user.credential),
+            "CURRENT_PASSWORD_MISMATCH", "현재 비밀번호가 일치하지 않습니다.", 403);
+        demand(!Buffer.from(currentPassword).equals(Buffer.from(newPassword)), "PASSWORD_UNCHANGED", "새 비밀번호는 현재 비밀번호와 달라야 합니다.", 400);
+
+        const credential = await passwordCredential(newPassword);
+        const updates = new Map([[fields.user, { ...user, credential }], [fields.session, null]]);
+        demand(expiresAt > clock() && await repository.write(before, updates), "UNAUTHORIZED", "다시 로그인해 주세요.", 401);
     };
 
     const logout = async (token) => {
@@ -188,5 +211,5 @@ export const createAccounts = ({ repository, initialChips, clock = Date.now }) =
         demand(false, "RETRY", "계정 설정을 다시 저장해 주세요.", 503);
     };
 
-    return { register, login, actor, logout, updateProfile, resetStatistics };
+    return { register, login, actor, changePassword, logout, updateProfile, resetStatistics };
 };

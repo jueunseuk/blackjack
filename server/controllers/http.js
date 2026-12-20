@@ -135,7 +135,7 @@ export const createHandler = ({ env = process.env, repository, multiplayerReposi
                 const memberShopRoute = Object.hasOwn(SHOP, route);
                 const memberAchievementRoute = ["GET achievements", "POST achievements/claim", "POST achievements/claim-all"].includes(route);
                 if (!roomRoute && !gameRoute && !spectatorRoute && !memberShopRoute && !memberAchievementRoute &&
-                    !["POST auth/register", "POST auth/login", "GET auth/session", "POST auth/logout", "POST auth/profile", "GET statistics", "GET statistics/history", "GET statistics/games",
+                    !["POST auth/register", "POST auth/login", "GET auth/session", "POST auth/logout", "POST auth/profile", "POST auth/password", "GET statistics", "GET statistics/history", "GET statistics/games",
                         "GET transactions/receipt", "POST settings/reset/statistics"].includes(route)) {
                     throw new RoomError("NOT_FOUND", "API를 찾을 수 없습니다.", 404);
                 }
@@ -199,6 +199,11 @@ export const createHandler = ({ env = process.env, repository, multiplayerReposi
                 }
                 if (route === "GET auth/session") return send(200, { success: true, data: (await accounts.actor(token)).data });
                 if (route === "POST auth/profile") return send(200, { success: true, data: await accounts.updateProfile(await accounts.actor(token), await readBody(req)) });
+                if (route === "POST auth/password") {
+                    await accounts.changePassword(await accounts.actor(token, { accrueChips: false }), await readBody(req));
+                    res.setHeader("Set-Cookie", cookie("", 0, secure, MEMBER_COOKIE));
+                    return send(200, { success: true, data: {} });
+                }
                 if (route === "POST settings/reset/statistics") {
                     return send(200, { success: true, data: await accounts.resetStatistics(await accounts.actor(token), await readBody(req)) });
                 }

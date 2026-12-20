@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Club } from "lucide-react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 
 import { DEFAULT_CARD_STYLES } from "../../shared/cosmetics.js";
@@ -10,6 +9,9 @@ import { ChipAmount } from "@/components/game/ChipAmount";
 import { GoldAmount } from "@/components/game/GoldAmount";
 import { RoomLobby } from "@/multiplayer/RoomLobby";
 import { MemberGuide } from "@/multiplayer/MemberGuide";
+import { MemberHeader } from "@/multiplayer/MemberHeader";
+import { MemberHome } from "@/multiplayer/MemberHome";
+import { MemberPasswordForm } from "@/multiplayer/MemberPasswordForm";
 import { RoomContext } from "@/contexts/RoomContext";
 import { AchievementsPage } from "@/pages/AchievementsPage";
 import { ShopPage } from "@/pages/ShopPage";
@@ -19,13 +21,18 @@ import { Button, Input, Muted, Notice, Panel, Row, Stack } from "@/styles/theme"
 export const MemberApp = () => {
     const [account, setAccount] = useState(null);
     const [loading, setLoading] = useState(true);
-    const [mode, setMode] = useState("login");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    const [passwordChanged, setPasswordChanged] = useState(false);
     const [portfolio, setPortfolio] = useState(null);
     const [statistics, setStatistics] = useState(null);
     const location = useLocation();
-    const signup = mode === "register";
+    const navigate = useNavigate();
+    const signup = Boolean(useMatch("/register"));
+    const mode = signup ? "register" : "login";
+    const requested = location.state?.returnTo;
+    const returnTo = typeof requested === "string" && /^\/(?:lobby|settings|achievements|statistics|shop(?:\/[\w-]+)?)\/?(?:[?#].*)?$/i.test(requested)
+        ? requested : "/lobby";
     const handleWallet = useCallback((wallet) => setAccount((previous) => previous &&
         (previous.wallet.chips !== wallet.chips || previous.wallet.gold !== wallet.gold) ? { ...previous, wallet } : previous), []);
     const syncRoom = useCallback(async () => {
@@ -80,6 +87,7 @@ export const MemberApp = () => {
         setBusy(true);
         try {
             setAccount(await api(`auth/${mode}`, { method: "POST", body }));
+            setPasswordChanged(false);
             form.reset();
         } catch (failure) {
             setError(errorText(failure));
@@ -88,15 +96,26 @@ export const MemberApp = () => {
         }
     };
 
+    const clearAccount = () => {
+        setAccount(null);
+        setPortfolio(null);
+        setStatistics(null);
+        setError("");
+    };
+
+    const handlePasswordChanged = () => {
+        setPasswordChanged(true);
+        clearAccount();
+        navigate("/login", { replace: true });
+    };
+
     const handleLogout = async () => {
         setBusy(true);
         setError("");
         try {
             await api("auth/logout", { method: "POST", body: {} });
-            setAccount(null);
-            setPortfolio(null);
-            setStatistics(null);
-            setMode("login");
+            clearAccount();
+            navigate("/", { replace: true });
         } catch (failure) {
             setError(errorText(failure));
         } finally {
@@ -105,8 +124,8 @@ export const MemberApp = () => {
     };
 
     const handleMode = () => {
-        setMode(signup ? "login" : "register");
         setError("");
+        navigate(signup ? "/login" : "/register", { replace: true, state: location.state });
     };
 
     const room = account && {
@@ -118,48 +137,53 @@ export const MemberApp = () => {
         gameHistoryCount: statistics?.gameHistoryCount ?? 0
     };
 
+    const accountPending = <p role="status">계정을 확인하는 중입니다.</p>;
+    const authentication = loading ? accountPending : account ? <Navigate to={returnTo} replace /> : <FormCard>
+        <Stack as="form" key={mode} onSubmit={handleSubmit}>
+            <h1>{signup ? "회원가입" : "로그인"}</h1>
+            {!signup && passwordChanged && <Notice role="status">비밀번호를 변경했습니다. 새 비밀번호로 로그인해 주세요.</Notice>}
+            <label>아이디<Input name="login" required autoComplete="username" pattern="[A-Za-z0-9_]{4,24}" minLength={4} maxLength={24} autoCapitalize="none" /></label>
+            {signup && <label>닉네임<Input name="nickname" required autoComplete="nickname" minLength={2} maxLength={16} /></label>}
+            <label>비밀번호<Input name="password" type="password" required autoComplete={signup ? "new-password" : "current-password"}
+                minLength={signup ? 12 : undefined} maxLength={128} /></label>
+            {signup && <label>비밀번호 확인<Input name="confirmation" type="password" required autoComplete="new-password" minLength={12} maxLength={128} /></label>}
+            {signup && <Muted>아이디는 영문·숫자·밑줄 4~24자, 비밀번호는 12자 이상입니다.</Muted>}
+            {error && <Notice role="alert">{error}</Notice>}
+            <Button $primary disabled={busy}>{busy ? "확인 중…" : signup ? "계정 만들기" : "로그인"}</Button>
+            <Button type="button" onClick={handleMode} disabled={busy}>{signup ? "로그인으로 돌아가기" : "회원가입"}</Button>
+        </Stack>
+    </FormCard>;
+    const protect = (page) => loading ? accountPending : account ? <RoomContext.Provider value={{ room, status: "online", syncRoom }}>
+        {error && <Notice role="alert">{error}</Notice>}{page}
+    </RoomContext.Provider> : <Navigate to="/login" replace state={passwordChanged ? undefined : { returnTo: location.pathname + location.search + location.hash }} />;
+    const invite = new URLSearchParams(location.hash.slice(1)).has("join");
+
     return <>
-        <Header><Brand to="/"><Club fill="currentColor" size={23} aria-hidden="true" />BLACKJACK</Brand>
-            <Navigation aria-label="주 메뉴">
-                {account && <><NavLink to="/">게임방</NavLink><NavLink to="/shop">상점</NavLink><NavLink to="/achievements">업적</NavLink>
-                    <NavLink to="/statistics">전적</NavLink><NavLink to="/settings">계정 설정</NavLink></>}
-                <NavLink to="/guide">가이드</NavLink><NavLink to="/spectate">관전</NavLink>
-            </Navigation>
-            {account && <Button onClick={handleLogout} disabled={busy}>로그아웃</Button>}</Header>
+        <MemberHeader account={account} loading={loading} busy={busy} onLogout={handleLogout} />
         <Main>
-            {location.pathname.startsWith("/guide") ? <Routes><Route path="/guide/*" element={<MemberGuide />} /></Routes> :
-                loading ? <p role="status">계정을 확인하는 중입니다.</p> : account ? <RoomContext.Provider value={{ room, status: "online", syncRoom }}>
-                    {error && <Notice role="alert">{error}</Notice>}
-                    <Routes>
-                        <Route path="shop/:category?" element={<ShopPage />} />
-                        <Route path="achievements" element={<AchievementsPage />} />
-                        <Route path="statistics" element={<StatisticsPage />} />
-                        <Route path="settings" element={<ProfileSettings key={account.profile.id} account={account} onAccount={setAccount} />} />
-                        <Route path="*" element={<Stack>
-                            <h1>{account.profile.name}님의 블랙잭</h1>
-                            <Panel><h2>내 지갑</h2><Row><ChipAmount value={account.wallet.chips} /><GoldAmount value={account.wallet.gold} /></Row></Panel>
-                            <RoomLobby key={account.profile.id} onWallet={handleWallet} />
-                        </Stack>} />
-                    </Routes>
-                </RoomContext.Provider> : <FormCard>
-                <Stack as="form" key={mode} onSubmit={handleSubmit}>
-                    <h1>{signup ? "회원가입" : "로그인"}</h1>
-                    <label>아이디<Input name="login" required autoComplete="username" pattern="[A-Za-z0-9_]{4,24}" minLength={4} maxLength={24} autoCapitalize="none" /></label>
-                    {signup && <label>닉네임<Input name="nickname" required autoComplete="nickname" minLength={2} maxLength={16} /></label>}
-                    <label>비밀번호<Input name="password" type="password" required autoComplete={signup ? "new-password" : "current-password"}
-                        minLength={signup ? 12 : undefined} maxLength={128} /></label>
-                    {signup && <label>비밀번호 확인<Input name="confirmation" type="password" required autoComplete="new-password" minLength={12} maxLength={128} /></label>}
-                    {signup && <Muted>아이디는 영문·숫자·밑줄 4~24자, 비밀번호는 12자 이상입니다.</Muted>}
-                    {error && <Notice role="alert">{error}</Notice>}
-                    <Button $primary disabled={busy}>{busy ? "확인 중…" : signup ? "계정 만들기" : "로그인"}</Button>
-                    <Button type="button" onClick={handleMode} disabled={busy}>{signup ? "로그인으로 돌아가기" : "회원가입"}</Button>
-                </Stack>
-            </FormCard>}
+            <Routes>
+                <Route path="/" element={invite ? <Navigate to={{ pathname: "/lobby", hash: location.hash }} replace /> : <MemberHome account={account} loading={loading} />} />
+                <Route path="/login" element={authentication} />
+                <Route path="/register" element={authentication} />
+                <Route path="/join" element={<Navigate to="/login" replace />} />
+                <Route path="/guide/*" element={<MemberGuide />} />
+                <Route path="/shop/:category?" element={protect(<ShopPage />)} />
+                <Route path="/achievements" element={protect(<AchievementsPage />)} />
+                <Route path="/statistics" element={protect(<StatisticsPage />)} />
+                <Route path="/settings" element={protect(account && <ProfileSettings key={account.profile.id} account={account}
+                    onAccount={(next) => setAccount((current) => current?.profile.id === next.profile.id ? next : current)} onPasswordChanged={handlePasswordChanged} />)} />
+                <Route path="/lobby" element={protect(account && <Stack>
+                    <h1>{account.profile.name}님의 블랙잭</h1>
+                    <Panel><h2>내 지갑</h2><Row><ChipAmount value={account.wallet.chips} /><GoldAmount value={account.wallet.gold} /></Row></Panel>
+                    <RoomLobby key={account.profile.id} onWallet={handleWallet} />
+                </Stack>)} />
+                <Route path="*" element={<Navigate to="/lobby" replace />} />
+            </Routes>
         </Main>
     </>;
 };
 
-const ProfileSettings = ({ account, onAccount }) => {
+const ProfileSettings = ({ account, onAccount, onPasswordChanged }) => {
     const [name, setName] = useState(account.profile.name);
     const [feedback, setFeedback] = useState("");
     const [error, setError] = useState("");
@@ -180,12 +204,12 @@ const ProfileSettings = ({ account, onAccount }) => {
             setBusy(false);
         }
     };
-    return <FormCard><Stack as="form" onSubmit={handleSave}>
+    return <ProfileCard><Stack as="form" onSubmit={handleSave}>
         <h1>계정 설정</h1>
         <label>닉네임<Input required minLength={2} maxLength={16} value={name} onChange={(event) => setName(event.target.value)} /></label>
         {error && <Notice role="alert">{error}</Notice>}{feedback && <Notice role="status">{feedback}</Notice>}
         <Button $primary disabled={busy}>닉네임 저장</Button>
-    </Stack><MemberStatisticsReset /></FormCard>;
+    </Stack><MemberPasswordForm onChanged={onPasswordChanged} /><MemberStatisticsReset /></ProfileCard>;
 };
 
 const MemberStatisticsReset = () => {
@@ -227,16 +251,6 @@ const MemberStatisticsReset = () => {
     </Stack>;
 };
 
-const Header = styled.header`
-    min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px max(16px, (100vw - 1080px) / 2);
-    border-bottom: 1px solid ${({ theme }) => theme.border}; background: ${({ theme }) => theme.surface};
-    > svg { color: ${({ theme }) => theme.primary}; } > button { margin-left: auto; white-space: nowrap; }
-`;
-const Brand = styled(Link)`display: flex; align-items: center; gap: 7px; font-weight: 850; svg { color: ${({ theme }) => theme.primary}; }`;
-const Navigation = styled.nav`
-    display: flex; gap: 3px 12px; flex-wrap: wrap; color: ${({ theme }) => theme.muted}; font-size: .9rem;
-    a { display: inline-flex; align-items: center; min-height: 40px; }
-    [aria-current="page"] { color: ${({ theme }) => theme.primary}; }
-`;
-const Main = styled.main`width: min(100%, 1080px); margin: 0 auto; padding: clamp(20px, 5vw, 52px) 16px;`;
+const Main = styled.main`width: min(100%, 1160px); margin: 0 auto; padding: clamp(24px, 4vw, 48px) 16px 48px;`;
 const FormCard = styled(Panel)`width: min(100%, 460px); margin: 0 auto; label { display: grid; gap: 6px; }`;
+const ProfileCard = styled(FormCard)`display: grid; gap: 20px;`;
