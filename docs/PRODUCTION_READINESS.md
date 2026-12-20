@@ -1,5 +1,7 @@
 # 운영 전환 판단
 
+**운영 공개 완료 · 2026-12-20 KST.** 운영자 보고 기준 `a58c1ae` 회원 서비스가 일반 공개됐고, 기존 두 계정 이전·로그인·자산·멀티플레이와 Linux 5분 cron이 확인됐습니다. 전체 DB 백업·RDB·운영 복원 리허설은 위험 수용으로 생략했습니다. 자동 배포 재개와 Production 브랜치 반영은 아직 승인 대기입니다. 아래 CONDITIONAL GO는 전환 전 리뷰 기록입니다. [실제 운영 이전](DATA_MIGRATION_VERIFICATION.md#실제-운영-결과--2026-12-20) · [운영 공개 후 인계](DEPLOYMENT_RUNBOOK.md#운영-공개-후-인계)
+
 **CONDITIONAL GO · 2026-12-20 KST.** 리뷰 11개 영역을 마쳤습니다. 확인한 CRITICAL 1건, HIGH 6건, MEDIUM 4건, LOW 1건을 수정했습니다. 실제 운영 창에서 입증해야 하는 조건은 아래와 같습니다. [전체 발견 목록과 Phase별 근거](FINAL_CODE_REVIEW.md)
 
 ## 운영 담당자가 확인할 조건

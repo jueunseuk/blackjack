@@ -55,3 +55,19 @@
 - 마지막 전체 회귀 이후의 미커밋 파일 수정 시각을 대조했습니다. 이 세션은 `actions.js`의 끝 빈 줄을 정리하고 전환·복구 순서와 체크포인트를 갱신했습니다. 소스의 다른 내용은 같았으므로 전체 회귀를 재실행하지 않았습니다. `git diff --check HEAD`, 스테이징 검사와 추적되지 않은 소스·문서의 공백 검사를 통과했습니다.
 - 마감 시점 소스·설정·테스트·자산 등 문서 제외 Git 파일 186개의 SHA-256 목록 다이제스트는 `F6334B2CC15D7D195D9DF5A6E3E8B9CB08A34A4756372C51203E83F52614D495`입니다. 경로별 SHA-256을 파일 경로순으로 줄바꿈해 집계한 값이며 직전 실행 당시의 다이제스트는 기록되지 않았습니다.
 - **CONDITIONAL GO.** 승인된 운영 창에서 구 배포의 쓰기 권한 폐기, 안전한 드레인·동결, 공급자 백업 복원·Dry Run, 두 계정 연결 및 일반 개방 전 만료 실행기 가동을 확인해야 합니다. 운영 Redis 접근, 운영 이전, 커밋, Push, Production 배포는 수행하지 않았습니다. [운영 판단](PRODUCTION_READINESS.md) · [Runbook](DEPLOYMENT_RUNBOOK.md)
+
+## 운영 전환 사전 준비 · 2026-12-20
+
+- **코드 동일성 VERIFIED.** 시작 시 `feat/multi`는 깨끗했고 기존 로컬 커밋 `a58c1aecf5aa3ca511048da48c2428bd2f6ce8fc`에 리뷰 산출물이 들어 있었습니다. 기준 커밋 `16c4967`과 비교한 변경은 89개 파일입니다. 문서를 제외한 186개 파일의 SHA-256 목록 다이제스트가 마감 기록과 일치했습니다. 새 기능과 재검증이 필요한 코드 변경은 없습니다.
+- **운영 절차 REVIEWED.** [Runbook](DEPLOYMENT_RUNBOOK.md)에 릴리스 포함·제외 범위, 동일 SHA의 legacy 드레인·회원 스테이징, 공식 Origin에서 보호된 Smoke와 일반 개방, 기존 URL·REST 자격 폐기, 환경변수와 계정 매핑, 선택 가능한 비밀 표준 입력, 전체 백업의 별도 DB 복원, 외부 systemd 분 단위 실행과 복귀 분기를 기록했습니다.
+- **문서 예제 VERIFIED.** 10:19–10:20 KST에 PowerShell 명령 블록 8개의 구문과 매핑 예제 JSON, 합성 유니코드 입력의 PowerShell→Node UTF-8 파이프, `systemd-analyze calendar`의 1분 주기, `git diff --check`를 로컬에서 확인했습니다. 실행 코드는 리뷰 다이제스트와 같으므로 기존 자동 테스트를 재실행하지 않았습니다.
+- **운영 창 조건 PENDING.** Vercel·Upstash 프로젝트 설정과 권한, 실제 두 계정 매핑, 복원 DB 및 실행기, 운영 창과 단계별 승인은 담당자가 확인해야 합니다. 운영 Redis, Vercel 배포나 자격 증명은 조회·변경하지 않았고 이전·커밋·Push도 수행하지 않았습니다.
+
+## 운영 이전과 일반 공개 완료 · 2026-12-20
+
+- 운영자 보고 기준 `a58c1ae`로 회원 서비스를 배포·승격했습니다. Vercel Hobby와 Upstash Free Tier, 접두어 `blackjack:dev`를 유지합니다. Redis 상태는 `member-open`이며 Vercel은 Standard Protection으로 일반 공개했습니다.
+- 기존 테스트 회원 `r2turns`를 운영자가 제거한 뒤 기존 회원 두 명을 이전했습니다. 원본 287필드, 전체 전적 166개, 활성 전적 146개, 영수증 36개입니다. `apply`·`verify`는 `COMPLETE`와 `authentication=VERIFIED`를 반환했습니다. 두 계정 로그인·자산·멀티플레이를 운영자가 확인했습니다.
+- `backup.json`과 기존 `blackjack:dev:room`을 보존했습니다. 공급자 전체 백업, RDB Export 및 복원 리허설은 운영자 위험 수용으로 생략했습니다. [운영 이전 증거와 복구 한계](DATA_MIGRATION_VERIFICATION.md)
+- `default` 자격을 재발급해 구 토큰을 무효화했고 임시 legacy·migration ACL을 비활성화하고 Vercel Protection Bypass Secret을 폐기했습니다. Linux의 `/home/returns/workspace/blackjack`에서 Node 24.23.0, `run-expire.sh`, `.env.cron`, `flock`으로 5분 단위 만료 작업을 운영하며 수동·자동 실행을 운영자가 확인했습니다.
+- 로컬 `feat/multi`는 `a58c1ae`, 원격 기본 브랜치와 `master`는 `16c4967`이며 원격 `feat/multi`는 없습니다. 문서와 기존 `.gitignore` 변경만 미커밋입니다. Legacy 임시 worktree는 detached 상태로 보존 중입니다. Vercel 자동 배포는 차단 상태입니다. [Git 반영·정리·관측](DEPLOYMENT_RUNBOOK.md#운영-공개-후-인계)
+- 이번 단계에서는 Git 상태와 문서만 확인했습니다. Merge, Push, 배포, 운영 Redis 변경, worktree 삭제와 전체 회귀는 수행하지 않았습니다.
