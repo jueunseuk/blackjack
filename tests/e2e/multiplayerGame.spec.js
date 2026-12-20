@@ -19,7 +19,7 @@ test("네 자리 대기실에서 방 코드로 시작하고 세션을 복구해 
     try {
         const accounts = await Promise.all(contexts.map((context, index) => add(context, baseURL, index)));
         const a = await contexts[0].newPage();
-        await a.goto("/");
+        await a.goto("/lobby");
         await a.getByLabel("방 이름").fill("브라우저 공동 정산");
         await a.getByLabel("타겟 넘버").selectOption("21");
         await a.getByLabel("지정 라운드 수").fill("1");
@@ -62,18 +62,21 @@ test("네 자리 대기실에서 방 코드로 시작하고 세션을 복구해 
         if (await cue.isVisible()) await cue.getByRole("button", { name: "닫기", exact: true }).click();
         await summary.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
         await a.screenshot({ path: info.outputPath("mobile-multiplayer-result.jpg"), type: "jpeg" });
+        await a.getByRole("button", { name: "게임방", exact: true }).click();
         await a.getByRole("link", { name: "전적", exact: true }).click();
         await expect(a.getByRole("heading", { name: "게임 전적" })).toBeVisible();
         await expect(a.getByText("라운드 지정 · 지정 라운드 완료 · 4명 · 1라운드")).toBeVisible();
         await expect(a.getByText(/다인용 규칙/)).toBeVisible();
+        await a.getByRole("button", { name: "전적", exact: true }).click();
         await a.getByRole("link", { name: "업적", exact: true }).click();
         await expect(a.getByRole("heading", { name: "업적" })).toBeVisible();
         await expect(a.getByRole("button", { name: "모두 받기" })).toBeEnabled();
         await a.getByRole("link", { name: "계정 설정" }).click();
         await a.getByRole("button", { name: "내 게임 전적 초기화" }).click();
-        await a.getByLabel("현재 비밀번호").fill("browser-only fixture password");
+        await a.getByRole("dialog", { name: "내 게임 전적 초기화" }).getByLabel("현재 비밀번호").fill("browser-only fixture password");
         await a.getByRole("button", { name: "내 전적 초기화" }).click();
         await expect(a.getByText("내 누적 통계와 전적 보기를 초기화했습니다.")).toBeVisible();
+        await a.getByRole("button", { name: "메뉴", exact: true }).click();
         await a.getByRole("link", { name: "전적", exact: true }).click();
         await expect(a.getByText("완료한 다인용 게임이 없습니다.")).toBeVisible();
         await expect(a.getByText("완료한 라운드가 없습니다.")).toBeVisible();
@@ -164,7 +167,7 @@ test("8인 최대 정원과 1920×1080 관전에서 방 전용 세션과 최초 
         }
         await tv.screenshot({ path: info.outputPath("eight-seat-4k-board.jpg"), type: "jpeg" });
         const gamePage = await viewers[0].newPage();
-        await gamePage.goto("/");
+        await gamePage.goto("/lobby");
         await expect(gamePage.getByRole("region", { name: "내 카드" })).toBeVisible();
         await expect(gamePage.getByRole("region", { name: / 카드$/ })).toHaveCount(8);
     } finally {
@@ -190,7 +193,7 @@ for (const size of [2, 3, 6]) {
             const ready = (await (await host.request.get("/api/rooms/current")).json()).data;
             const started = await post(host.request, baseURL, "rooms/start", { roomId: room.id, actionId: randomUUID(), expectedVersion: ready.version });
             const page = await host.newPage();
-            await page.goto("/");
+            await page.goto("/lobby");
             const get = async (context) => (await (await context.request.get("/api/games/current")).json()).data;
             const move = (context, state, action, extra = {}) => post(context.request, baseURL, "games/action", { action, roomId: room.id, gameId: started.gameId,
                 roundId: state.round.id, actionId: randomUUID(), expectedVersion: state.version, offerVersion: state.round.offerVersion, ...extra });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import { CHIP_ACCRUAL_INTERVAL } from "../../shared/economy.js";
 import { fieldsFor } from "../../server/multiplayer/accounts.js";
 import { record } from "../../server/repositories/multiplayer.js";
 import { withApi } from "../fixtures/http.js";
@@ -8,6 +9,8 @@ import { memoryMultiplayer } from "../fixtures/multiplayer.js";
 
 const mode = { BLACKJACK_MODE: "multiplayer", INITIAL_CHIPS: "1200" };
 const password = "fixture only password";
+const changedPassword = "가".repeat(42) + "ab";
+const change = { currentPassword: password, newPassword: changedPassword, confirmation: changedPassword };
 const registration = { login: "First_Player", nickname: "테스트 계정", password, confirmation: password };
 const open = (multiplayerRepository, exercise) => withApi(exercise, { env: mode, multiplayerRepository });
 
@@ -16,7 +19,7 @@ test.each(["legacy", "multiplayer"])("%s 전환 동결은 GET을 포함한 모�
     const env = { BLACKJACK_MODE: service, BLACKJACK_MAINTENANCE: "frozen" };
     await withApi(async ({ request }) => {
         for (const [path, verb] of [["auth/session", "GET"], ["achievements", "GET"], ["games/current", "GET"],
-            ["auth/register", "POST"], ["shop/purchase", "POST"], ["game/end", "POST"]]) {
+            ["auth/register", "POST"], ["auth/password", "POST"], ["shop/purchase", "POST"], ["game/end", "POST"]]) {
             expect((await request(path, null, verb, verb === "GET" ? undefined : {})).error.code).toBe("MAINTENANCE");
         }
         env.BLACKJACK_MAINTENANCE = "drain";
@@ -77,6 +80,87 @@ describe.each([
             const expiry = await login();
             advance(8 * 24 * 60 * 60 * 1000);
             expect((await request("auth/session", expiry.cookie)).status).toBe(401);
+        });
+    }, 15_000);
+    test.runIf(enabled)("비밀번호와 세션만 원자적으로 변경하고 128바이트 새 비밀번호로 다시 로그인한다", async () => {
+        const repo = create();
+        await open(repo, async ({ request, advance }) => {
+            const member = await request("auth/register", null, "POST", registration);
+            const { id } = member.data.profile;
+            const fields = fieldsFor(id);
+            const history = `history:${id}:0`;
+            const completedGame = `completed-game:${id}:0`;
+            const summary = "game-summary:fixture";
+            const dataFields = [fields.profile, fields.wallet, fields.inventory, fields.achievements, fields.statistics, history, completedGame, summary,
+                `login:${registration.login.toLowerCase()}`];
+            const fixture = await repo.read(dataFields);
+            expect(await repo.write(fixture, new Map([
+                [fields.wallet, { ...record(fixture, fields.wallet), chips: 900, gold: 8 }],
+                [fields.inventory, { ...record(fixture, fields.inventory), specialAbilities: { goldenGrace: 1 } }],
+                [fields.achievements, { ...record(fixture, fields.achievements), claims: { fixture: true } }],
+                [fields.statistics, { ...record(fixture, fields.statistics), historyCount: 1, gameHistoryCount: 1 }],
+                [history, { id, bet: 100, result: "WIN" }], [completedGame, summary],
+                [summary, { id: "fixture", completedRounds: 1, participants: { [id]: { name: registration.nickname } }, bankruptcy: [], score: {} }]
+            ]))).toBe(true);
+            const dataBefore = await repo.read(dataFields);
+            const beforeUser = record(await repo.read([fields.user]), fields.user);
+            advance(CHIP_ACCRUAL_INTERVAL);
+
+            const changed = await request("auth/password", member.cookie, "POST", change);
+            expect(changed).toMatchObject({ status: 200, data: {}, cookie: "blackjack_member=" });
+            expect(changed.setCookie).toMatch(/; HttpOnly; SameSite=Strict; Max-Age=0$/);
+            const account = await repo.read([fields.user, fields.session]);
+            const afterUser = record(account, fields.user);
+            expect(afterUser).toEqual({ ...beforeUser, credential: { algorithm: "scrypt-v1", salt: expect.any(String), hash: expect.any(String) } });
+            expect(afterUser.credential.salt).not.toBe(beforeUser.credential.salt);
+            expect(record(account, fields.session)).toBeNull();
+            expect(await repo.read(dataFields)).toEqual(dataBefore);
+            expect((await request("auth/session", member.cookie)).status).toBe(401);
+            expect((await request("auth/login", null, "POST", { login: registration.login, password })).error.code).toBe("BAD_CREDENTIALS");
+            const login = await request("auth/login", null, "POST", { login: registration.login, password: changedPassword });
+            expect(login).toMatchObject({ status: 200, data: { profile: member.data.profile, wallet: { chips: 900, gold: 8 } } });
+            expect(await repo.read(dataFields)).toEqual(dataBefore);
+            expect(await request("statistics/games", login.cookie)).toMatchObject({ status: 200, data: { games: [{ id: "fixture", completedRounds: 1 }] } });
+        });
+    }, 15_000);
+
+    test.runIf(enabled)("비밀번호 입력, Origin, 다른 회원 대상 지정과 반복된 현재 비밀번호 오류를 차단한다", async () => {
+        await open(create(), async ({ request }) => {
+            const member = await request("auth/register", null, "POST", registration);
+            const otherPassword = "other member fixture password";
+            const other = await request("auth/register", null, "POST", { ...registration, login: "second_player", password: otherPassword, confirmation: otherPassword });
+            const update = (body, cookie = member.cookie, origin) => request("auth/password", cookie, "POST", body, origin);
+            expect(await update(change, null)).toMatchObject({ status: 401, error: { code: "UNAUTHORIZED" } });
+            expect(await update(change, member.cookie, "https://other.example")).toMatchObject({ status: 403, error: { code: "ORIGIN" } });
+            expect(await update({ ...change, userId: member.data.profile.id }, other.cookie)).toMatchObject({ status: 400, error: { code: "INVALID_BODY" } });
+            expect(await update(change, other.cookie)).toMatchObject({ status: 403, error: { code: "CURRENT_PASSWORD_MISMATCH" } });
+            expect(await update({ ...change, currentPassword: "" })).toMatchObject({ status: 400, error: { code: "INVALID_BODY" } });
+            expect(await update({ ...change, confirmation: "different fixture" })).toMatchObject({ status: 400, error: { code: "PASSWORD_CONFIRMATION" } });
+            for (const value of ["short", "가".repeat(43)]) {
+                expect(await update({ ...change, newPassword: value, confirmation: value })).toMatchObject({ status: 400, error: { code: "INVALID_PASSWORD" } });
+            }
+            expect(await update({ ...change, newPassword: password, confirmation: password })).toMatchObject({ status: 400, error: { code: "PASSWORD_UNCHANGED" } });
+            const wrong = { ...change, currentPassword: otherPassword };
+            for (let attempt = 0; attempt < 4; attempt++) {
+                expect(await update(wrong)).toMatchObject({ status: 403, error: { code: "CURRENT_PASSWORD_MISMATCH" } });
+            }
+            expect(await update(wrong)).toMatchObject({ status: 429, error: { code: "RATE_LIMIT" } });
+            expect((await request("auth/session", member.cookie)).status).toBe(200);
+            expect((await request("auth/session", other.cookie)).status).toBe(200);
+            expect((await request("auth/login", null, "POST", { login: "second_player", password: otherPassword })).status).toBe(200);
+        });
+    }, 15_000);
+
+    test.runIf(enabled)("같은 세션에서 동시에 비밀번호를 바꾸면 한 요청만 확정한다", async () => {
+        await open(create(), async ({ request }) => {
+            const member = await request("auth/register", null, "POST", registration);
+            const candidates = [changedPassword, "another fixture password"];
+            const results = await Promise.all(candidates.map((next) => request("auth/password", member.cookie, "POST",
+                { ...change, newPassword: next, confirmation: next })));
+            expect(results.map(({ status }) => status).sort()).toEqual([200, 401]);
+            const login = (index) => request("auth/login", null, "POST", { login: registration.login, password: candidates[index] });
+            expect((await login(results.findIndex(({ status }) => status === 401))).status).toBe(401);
+            expect((await login(results.findIndex(({ status }) => status === 200))).status).toBe(200);
         });
     }, 15_000);
 });
