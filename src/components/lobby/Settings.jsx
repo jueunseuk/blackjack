@@ -21,7 +21,7 @@ const DeckPreview = ({ settings }) => {
     </Preview>;
 };
 
-export const Settings = ({ settings, editable, disabled, save }) => {
+export const Settings = ({ settings, editable, disabled, save, submitLabel = "설정 저장" }) => {
     const [draft, setDraft] = useState(settings);
     const values = editable ? draft : settings;
     const fieldsDisabled = !editable || disabled;
@@ -94,7 +94,7 @@ export const Settings = ({ settings, editable, disabled, save }) => {
                 </Select></label>
             </FieldGrid>
         </Fields>
-        {editable && <Row><Button type="submit" disabled={disabled}>설정 저장</Button><Button type="button" disabled={disabled} onClick={() => setDraft(DEFAULTS)}>기본값 불러오기</Button></Row>}
+        {editable && <Row><Button type="submit" disabled={disabled}>{submitLabel}</Button><Button type="button" disabled={disabled} onClick={() => setDraft(DEFAULTS)}>기본값 불러오기</Button></Row>}
     </Stack>;
 };
 

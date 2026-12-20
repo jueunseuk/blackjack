@@ -14,13 +14,13 @@ export const walletFor = (state, id, name, { gold, inventories }, observedAt) =>
     cosmetics: cosmeticsFor(inventories[id]), revision: state.revision, observedAt, economy: economyView(state, id, observedAt)
 });
 
-const fieldsByKind = {
+export const fieldsByKind = {
     purchase: ["productId", "quantity", "unitPrice"], exchange: ["quantity"], rescue: [],
     animal: ["productId", "unitPrice"], equip: ["styles", "expectedStyleVersion"]
 };
 const validId = (value) => typeof value === "string" && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value);
 
-const applyPurchase = (state, id, snapshot, { productId, quantity, unitPrice }) => {
+export const applyPurchase = (state, id, snapshot, { productId, quantity, unitPrice }) => {
     demand(typeof productId === "string" && Number.isSafeInteger(quantity) && quantity > 0 &&
         Number.isSafeInteger(unitPrice) && unitPrice > 0, "INVALID_PURCHASE", "상품과 수량을 다시 확인해 주세요.", 400);
     const item = Object.hasOwn(SPECIAL_ABILITIES, productId) ? SPECIAL_ABILITIES[productId] : null;
@@ -37,7 +37,7 @@ const applyPurchase = (state, id, snapshot, { productId, quantity, unitPrice }) 
     return { gold, inventory, details: { productId, quantity, unitPrice, total, gold, owned } };
 };
 
-const applyExchange = (state, id, snapshot, { quantity }) => {
+export const applyExchange = (state, id, snapshot, { quantity }) => {
     const quote = exchangeQuote(quantity);
     demand(quote, "INVALID_EXCHANGE", "교환할 골드 수량을 양의 정수로 입력해 주세요.", 400);
     demand(snapshot.gold[id] >= quantity, "INSUFFICIENT_GOLD", "교환에 필요한 골드 코인이 부족합니다.");
@@ -48,7 +48,7 @@ const applyExchange = (state, id, snapshot, { quantity }) => {
     return { gold, details: { ...quote, gold, balance: player.chips } };
 };
 
-const applyRescue = (state, id) => {
+export const applyRescue = (state, id) => {
     const player = state.players[id];
     demand(balancesCanRescue(state.game), "RESCUE_ACTIVE_ROUND", "라운드의 베팅과 정산이 끝난 후 파산 구제를 신청할 수 있습니다.");
     demand(player.chips < CHIP_RESCUE_MIN, "RESCUE_UNAVAILABLE", `보유 칩이 ${CHIP_RESCUE_MIN}칩 미만일 때 파산 구제를 신청할 수 있습니다.`);

@@ -220,5 +220,12 @@
 ## 동물 카드 테마 애니메이션
 
 - 여섯 동물과 다섯 문양은 공통 SVG의 눈 깜빡임과 몸 움직임을 사용합니다. 인스턴스마다 주기와 시작 시점이 다르고, 동물별 귀·날개·호흡·고개 움직임이 더해집니다. 숫자와 문양을 고정한 채 상점, 보관함, 장착, 카드 선택, 게임과 관전에 표시합니다. [요구사항](ANIMAL_CARD_ANIMATION_REQUIREMENTS.md) · [움직임과 비교 프레임](COSMETICS.md#애니메이션-프레임)
-- 일회성 반응은 SVG의 해당 부분에서 재생합니다. 카드 이동과 공개 애니메이션에는 바깥 카드 요소를 사용합니다. 탭을 숨기면 반복을 일시 정지하고 시스템의 동작 줄이기 설정에서는 정지한 표정을 표시합니다. [작업 체크포인트](CURRENT_TASK.md)
-- 2026년 12월 17일 격리 검증에서 Vitest 786/786, Chromium 35/35와 보호막·리롤·융합 보완 2/2, ESLint와 Vite 빌드를 통과했습니다. [실제 검증과 범위](CURRENT_TASK.md#실제-검증)
+- 일회성 반응은 SVG의 해당 부분에서 재생합니다. 카드 이동과 공개 애니메이션에는 바깥 카드 요소를 사용합니다. 탭을 숨기면 반복을 일시 정지하고 시스템의 동작 줄이기 설정에서는 정지한 표정을 표시합니다. [작업 체크포인트](ANIMAL_CARD_ANIMATION_CHECKPOINT.md)
+- 2026년 12월 17일 격리 검증에서 Vitest 786/786, Chromium 35/35와 보호막·리롤·융합 보완 2/2, ESLint와 Vite 빌드를 통과했습니다. [실제 검증과 범위](ANIMAL_CARD_ANIMATION_CHECKPOINT.md#실제-검증)
+
+## 회원제 BLACKJACK 및 2~8인 멀티플레이
+
+- 회원가입·로그인과 계정별 지갑 및 보관함, 초대 코드와 여러 방, 규칙 12의 2~8인 카드 턴·베팅·정산·종료 모드를 구현했습니다. 랜덤 10종과 스페셜 11종, 조건부 Stand, 수수료, 골드와 정산 예약을 기존 규칙에서 확장했습니다. [아키텍처](MULTIPLAYER_ARCHITECTURE.md) · [능력](MULTIPLAYER_ABILITY_MATRIX.md)
+- 방별 읽기 전용 LIVE BOARD, 비공개 카드 및 후보 분리, 관전 화면 설정, 계정별 전적·개인 업적과 새 가이드를 연결했습니다. 원본 함께 업적 40개를 개인 통합·전환·비활성으로 처리했으며, 이전 수령 증거를 보존합니다. [화면](MULTIPLAYER_VISUAL_REVIEW.md) · [업적 이전](ACHIEVEMENT_MIGRATION.md)
+- 2026년 12월 19일의 격리 검증에서 Vitest 850/850, Playwright Chromium 42/42, ESLint와 Vite 빌드가 통과했습니다. 운영 Redis를 사용하지 않고 CLI를 백업부터 이전 검증까지 실행했으며 재실행·기존 값·계정 연결을 대조했습니다. [최종 보고와 범위](MULTIPLAYER_DELIVERY.md) · [체크포인트](CURRENT_TASK.md) · [운영 전환 Runbook](DEPLOYMENT_RUNBOOK.md)
+- 2026년 12월 20일 최종 코드 리뷰를 마감했습니다. 격리 Redis 동결·계정 인증 이전·복구와 Vitest 864/864, Chromium 42/42 및 변경된 회원 경로 7/7, Firefox·WebKit 각 2/2의 최종 실행 기록을 확인했습니다. 운영 전환 판단은 CONDITIONAL GO입니다. [리뷰 결과](FINAL_CODE_REVIEW.md) · [운영 준비 조건](PRODUCTION_READINESS.md)

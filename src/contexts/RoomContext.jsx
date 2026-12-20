@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { api, errorText, newRequestId } from "@/apis/client";
 import { POLL } from "@/constants/app";
 
-const RoomContext = createContext(null);
+export const RoomContext = createContext(null);
 export const useRoom = () => useContext(RoomContext);
 
 export const RoomProvider = ({ children }) => {

@@ -12,7 +12,7 @@ const exit = 120;
 const readDuration = (event) => ABILITY_CATALOG[event.ability]?.category === SPECIAL_ABILITY ? 5000 : 4000;
 export const spotlightDuration = (event) => entrance + readDuration(event) + exit;
 
-export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDismiss, onDetails }) => {
+export const AbilitySpotlight = ({ event, name, targetName, mine, large, rulesVersion, onDismiss, onDetails }) => {
     const dialog = useRef(null);
     const close = useRef(null);
     const outside = useRef(false);
@@ -38,8 +38,9 @@ export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDis
     };
     const confirmed = event.removedCard ?? event.removed;
     const targets = (event.changed?.map(({ card }) => card) ??
-        event.changes?.flatMap(({ cards }) => cards.filter(({ id }) => event.selectedIds?.includes(id))) ?? [])
+        event.changes?.flatMap(({ cards }) => cards.filter(({ id }) => event.selectedIds?.includes(id) || event.sourceId === id)) ?? [])
         .filter((card) => !card.isHidden);
+    if (event.targetCard && !targets.some(({ id }) => id === event.targetCard.id)) targets.push(event.targetCard);
     const summary = event.blocked ? "보호막으로 효과 차단" : event.ability === "reorder" ? "덱의 다음 세 장 순서를 정하는 중"
         : event.ability === "failSafe" ? "다음 일반 히트에 예약"
         : event.ability === "goldenGrace" ? event.pending ? "사용자의 승리 골드 ×3" : "라운드 공통 · 승리 골드 ×3"
@@ -54,6 +55,7 @@ export const AbilitySpotlight = ({ event, name, mine, large, rulesVersion, onDis
             <CardArea>
                 <AbilityCard type={event.ability} rulesVersion={rulesVersion} />
                 <Effect><strong>{summary}</strong><p>{ability.help}</p>
+                    {targetName && <p>대상 <b>{targetName}</b></p>}
                     {confirmed && !confirmed.isHidden && <p>제거한 공개 카드 <b>{cardLabel(confirmed)}</b></p>}
                     {!confirmed && targets.length > 0 && <p>관련 공개 카드 <b>{targets.map((card) => cardLabel(card)).join(" · ")}</b></p>}
                 </Effect>

@@ -521,7 +521,7 @@ it("게임 종료 API가 인증, Origin, 게임·라운드 ID를 검증하고 �
 
 it("입장 암호, Origin, 쿠키, 인증된 세션 및 저장소 장애", async () => {
     const repository = memoryRepository();
-    const env = { ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5) };
+    const env = { BLACKJACK_MODE: "legacy", ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5) };
     const server = createServer(createHandler({ env, repository }));
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;

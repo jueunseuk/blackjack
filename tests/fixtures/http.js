@@ -7,7 +7,7 @@ import { memoryRepository } from "./memory.js";
 
 export const withApi = async (exercise, { repository = memoryRepository(), startTime = 1000, ...overrides } = {}) => {
     let now = startTime;
-    const env = { ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5), INITIAL_CHIPS: "1200" };
+    const env = { BLACKJACK_MODE: "legacy", ROOM_PASSWORD: "test-room", SESSION_SECRET: "test-key".repeat(5), INITIAL_CHIPS: "1200" };
     const deckFactory = () => ["5", "8", "-2", "K", "-3", "7"].map((rank) => ({ id: `raw-${rank}`, rank, suit: "♠" })).reverse();
     const server = createServer(createHandler({ env, repository, clock: () => now, deckFactory, randomStarter: () => 0,
         randomRound: (max) => max === 21 ? 6 : max - 1, randomChipAmount: () => 3, ...overrides }));
@@ -17,7 +17,8 @@ export const withApi = async (exercise, { repository = memoryRepository(), start
         const headers = { Origin: source, "Content-Type": "application/json", "X-Blackjack-Request": "1" };
         if (cookie) headers.Cookie = cookie;
         const response = await fetch(`${origin}/api/${path}`, { method, headers, body: JSON.stringify(body) });
-        return { status: response.status, cookie: response.headers.get("set-cookie")?.split(";")[0], ...(await response.json()) };
+        const setCookie = response.headers.get("set-cookie");
+        return { status: response.status, cookie: setCookie?.split(";")[0], setCookie, ...(await response.json()) };
     };
     const join = (playerId) => request("auth/join", null, "POST", { playerId, password: env.ROOM_PASSWORD });
     const commandBody = (snapshot, values = {}) => ({ requestId: randomUUID(), expectedVersion: snapshot.version, roundId: snapshot.game?.round.id ?? snapshot.roundId ?? null, ...values });

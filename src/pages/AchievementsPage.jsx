@@ -29,9 +29,9 @@ const savePending = (id, order) => {
     }
 };
 
-const AchievementList = ({ id, syncRoom }) => {
+const AchievementList = ({ id, syncRoom, personalOnly }) => {
     const [search, setSearch] = useSearchParams();
-    const scope = search.get("scope") === "COOPERATIVE" ? "COOPERATIVE" : "PERSONAL";
+    const scope = !personalOnly && search.get("scope") === "COOPERATIVE" ? "COOPERATIVE" : "PERSONAL";
     const filter = (key, options) => Object.hasOwn(options, search.get(key)) ? search.get(key) : "";
     const query = search.get("q") ?? "";
     const sort = search.get("sort") ?? "";
@@ -126,10 +126,10 @@ const AchievementList = ({ id, syncRoom }) => {
             <div><strong>수령 가능한 보상</strong><Muted>{listing.summary.unclaimed}개 업적 · 총 {listing.summary.unclaimedChips.toLocaleString("ko-KR")}칩</Muted></div>
             <Button $primary disabled={!listing.summary.unclaimed || busy || Boolean(pending)} onClick={() => handleClaim("*")}>모두 받기</Button>
         </RewardBar>}
-        <Tabs aria-label="업적 유형">
+        {!personalOnly && <Tabs aria-label="업적 유형">
             {Object.entries(ACHIEVEMENT_SCOPES).map(([key, label]) =>
                 <Button as={Link} key={key} to={scopePath(key)} aria-current={scope === key ? "page" : undefined}>{label}{listing && <small>{completionCount(listing.items.filter((item) => item.scope === key))}</small>}</Button>)}
-        </Tabs>
+        </Tabs>}
         <Filters aria-label="업적 필터">
             <label>업적 검색<Input type="search" value={query} placeholder="이름 또는 조건 검색" onChange={(event) => handleFilter("q", event.target.value)} /></label>
             <label>카테고리<Select aria-label="카테고리" value={category} onChange={(event) => handleFilter("category", event.target.value)}>
@@ -167,7 +167,7 @@ const AchievementList = ({ id, syncRoom }) => {
 
 export const AchievementsPage = () => {
     const { room, syncRoom } = useRoom();
-    return <AchievementList key={room.id} id={room.id} syncRoom={syncRoom} />;
+    return <AchievementList key={room.id} id={room.id} syncRoom={syncRoom} personalOnly={room.multiplayer} />;
 };
 
 const Header = styled(Row)`justify-content: space-between; align-items: flex-start; > div { display: grid; gap: 7px; } svg { color: ${({ theme }) => theme.primary}; }`;

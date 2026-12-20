@@ -12,23 +12,12 @@ import { RoundGoldBonus } from "@/components/game/RoundGoldBonus";
 import { InfoDialog } from "@/components/InfoDialog";
 import { TargetNumber } from "@/components/game/TargetNumber";
 import { BoardSeat, BroadcastCallout, LiveFeed, MatchScore } from "@/components/spectate/BoardParts";
+import { boardPreferences, readBoardPreferences, saveBoardPreferences } from "@/components/spectate/displayPreferences";
 import { useBoardDisplay } from "@/hooks/useBoardDisplay";
 import { useLiveCues } from "@/hooks/useLiveCues";
 import { useSpectate } from "@/hooks/useSpectate";
 import { Button, Input, Muted, Notice } from "@/styles/theme";
 
-const defaults = { abilities: true, results: true, feed: true, achievements: true, wake: true };
-const preferences = { abilities: "랜덤·스페셜 능력 대형 연출", results: "라운드 결과 연출", feed: "실시간 진행 내역",
-    achievements: "업적 달성 연출", wake: "화면 절전 방지" };
-const settingsKey = "blackjack:spectate:display";
-const readPreferences = () => {
-    try {
-        const saved = JSON.parse(localStorage.getItem(settingsKey));
-        return Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, typeof saved?.[key] === "boolean" ? saved[key] : value]));
-    } catch {
-        return defaults;
-    }
-};
 const labels = { live: "LIVE", connected: "CONNECTED", reconnecting: "RECONNECTING", offline: "OFFLINE" };
 const duration = (event) => event.type === "ABILITY_USED" ? spotlightDuration(event) : event.type === "ROUND_SETTLED" ? 1350 : 2100;
 const noMoves = Object.freeze({});
@@ -112,7 +101,7 @@ const LiveBoard = ({ data, status, onLogout }) => {
     const round = game?.round;
     const previousRound = useRef(round?.id);
     const newRound = previousRound.current !== round?.id;
-    const [settings, setSettings] = useState(readPreferences);
+    const [settings, setSettings] = useState(readBoardPreferences);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [reference, setReference] = useState(null);
     const [error, setError] = useState("");
@@ -139,7 +128,7 @@ const LiveBoard = ({ data, status, onLogout }) => {
     const handleSetting = (key, value) => {
         const next = { ...settings, [key]: value };
         setSettings(next);
-        try { localStorage.setItem(settingsKey, JSON.stringify(next)); } catch { /* Settings remain usable in this tab. */ }
+        saveBoardPreferences(next);
     };
     const handleFullscreen = async () => {
         setError("");
@@ -201,7 +190,7 @@ const LiveBoard = ({ data, status, onLogout }) => {
         {((cue?.type === "ROUND_SETTLED" && settings.results) || (cue?.type === "ACHIEVEMENTS" && settings.achievements)) && <BroadcastCallout event={cue} names={names} />}
         <Options ref={options} aria-labelledby="spectate-options" onClose={() => setSettingsOpen(false)}>
             <h2 id="spectate-options">관전 설정</h2>
-            {Object.entries(preferences).map(([key, label]) => <label key={key}>
+            {Object.entries(boardPreferences).map(([key, label]) => <label key={key}>
                 <input type="checkbox" checked={settings[key]} onChange={(event) => handleSetting(key, event.target.checked)} /> {label}
             </label>)}
             {settings.wake && <small>{wake === "on" ? "화면 절전 방지 활성화됨" : wake === "unsupported" ?

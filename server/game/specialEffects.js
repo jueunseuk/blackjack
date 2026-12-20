@@ -144,8 +144,8 @@ export const resolveSafeEffects = (round, targetScore, folded) => {
     if (!round.safeEffects?.length) return;
     const strength = (hand) => handStrength(hand, targetScore, round.event);
     round.safeResults = round.safeEffects.map((effect) => {
-        if (folded) return { ...effect, status: "skipped" };
         const { playerId, targetId, type, cardId } = effect;
+        if (folded || round.players?.[playerId]?.folded || round.players?.[targetId]?.folded) return { ...effect, status: "skipped" };
         const [own] = round.hands[playerId];
         const [other] = round.hands[targetId];
         const protectedCard = publicCards(other).find(({ id, shielded }) => id === cardId && shielded);

@@ -1,48 +1,57 @@
-# 동물 카드 테마 애니메이션
+# BLACKJACK 다인용 서비스 확장
 
-[요구사항 원문](ANIMAL_CARD_ANIMATION_REQUIREMENTS.md) · [직전 완료 체크포인트](GOLDEN_DOMINION_CHECKPOINT.md)
+[원본 요구사항](MULTIPLAYER_REQUIREMENTS.md) · [Phase 상태](MULTIPLAYER_PHASES.md) · [기존 감사와 설계](MULTIPLAYER_ARCHITECTURE.md) · [직전 체크포인트](ANIMAL_CARD_ANIMATION_CHECKPOINT.md)
 
-2026년 12월 17일 `feat/shop`의 `5f63d6f`에서 시작했습니다. 작업 트리는 깨끗했고 `317d3b8`과 시작 커밋의 소스·설정·의존성이 같았습니다. 이전 Vitest 786/786, Chromium 전체 32/33과 수정 범위 6/6, ESLint와 빌드 기록을 대조했습니다. 첨부 원문 SHA-256은 `BF8B269756E768238C4DA700C232276A855212853BA6D47C9059733BBBFF5DB3`입니다.
+2026년 12월 19일 KST, 깨끗한 `feat/multi`의 `16c4967`에서 시작했습니다. 기준 트리 해시는 `8899dc9622c6aa1abd7b7eeb769a918b7fc81026`이고 첨부 원문 SHA-256은 `26D9E5178B9369BA47AB94041783A2BF6FA4AC0C03FF6FE5007E8F1D380A4728`입니다.
 
-| 단계 | 상태 | 구현 및 검증 |
-|---|---|---|
-| 1 기존 그래픽과 깜빡임 | VERIFIED | 카바숑 기본 눈, 표정 반응, 공통 SVG와 카드 배치를 확인했습니다. |
-| 2 공통 눈 깜빡임 | VERIFIED | 30개 조합에서 두 눈이 동시에 닫혔다 열리고 카드마다 시작점이 다른 것을 확인했습니다. |
-| 3 공통 몸 움직임 | VERIFIED | 몸통·머리와 앞발을 움직이며 카드 모서리와 쿠션 문양의 위치를 유지했습니다. |
-| 4 동물별 보조 움직임 | VERIFIED | 귀·날개·호흡·기울기를 실제 브라우저 프레임에서 확인했습니다. |
-| 5 전체 문양과 화면 적용 | VERIFIED | 30개 조합, 카드 선택, 상점·보관함·장착, 양쪽 게임과 관전 화면을 확인했습니다. |
-| 6 성능과 접근성 | VERIFIED | CSS 변환과 미디어 쿼리를 사용합니다. 관전 페이지에서 일시 정지 상태와 재개 후 시간을 측정했습니다. |
-| 7 실제 브라우저 | VERIFIED | 390×844 모바일 게임, 1920×1080 현황판, 34·42·123·246px 카드와 30개 조합의 프레임을 확인했습니다. |
-| 8 최종 테스트와 문서 | VERIFIED | ESLint, Vitest 786개, Vite 빌드, Chromium 전체 35개와 보완 시나리오 2개를 통과했습니다. |
+## 현재 진행
 
-## 기존 구현과 결정
+회원·방·게임·관전·경제·업적·전적과 가이드 구현을 연결했습니다. 신규 저장 스키마 1과 규칙 12는 기존 단일 방 스키마 7과 규칙 1~11과 분리합니다. 구 경로는 명시적인 legacy 모드와 회귀 테스트에 사용합니다. 18시 작업 재개 때 작업 트리와 원문 해시, 마지막 825개 통과 기록을 대조했습니다.
 
-- 카바숑은 공통 SVG의 눈 그룹을 `scaleY(.09)`로 압축했습니다. 6초 반복 중 45~50%인 약 300ms가 깜빡임 구간이었으며 눈썹과 눈 사이의 높이 차도 같은 변환에 포함됐습니다. 일회성 표정 반응은 420ms였습니다. 카드와 상점 모두 크기에 맞춰 같은 SVG를 렌더링했습니다.
-- 기존 원화 경로와 팔레트를 사용합니다. 눈썹에서 분리한 양쪽 눈은 각자의 중심을 기준으로 세로 16%까지 접히며 3.8~5.5초마다 129~187ms 동안 깜빡입니다. 몸과 앞발은 고정한 쿠션 앞뒤에서 같은 3.4~4.8초 주기의 호흡과 흔들림을 공유합니다. 토끼와 카바숑에는 귀, 병아리에는 날개, 수달에는 몸통 기울기, 햄스터에는 호흡, 고양이에는 고개 기울기를 더했습니다.
-- SVG 인스턴스 ID에서 눈과 몸의 지속 시간과 시작점을 구합니다. 반복 변환 그룹을 유지하고 일회성 표정 반응을 해당 부분에서 재생합니다. 공개 카드 섹션의 폴링 후 SVG 노드와 CSS 애니메이션 인스턴스가 유지되는지 비교했습니다.
-- SVG 그림이 움직이는 동안 귀가 뷰포트 경계에서 잘리지 않도록 카드 안쪽 여백을 사용할 수 있게 했습니다. SVG 그리드의 최소 높이를 지정해 그리기 영역과 기존 숫자·문양 배치를 유지했습니다.
-- 카드 전체의 이동·뒤집기는 바깥 카드 요소에서 처리하고 동물은 안쪽 SVG 그룹에서 움직입니다. 숨은 카드는 기존 뒷면을 사용합니다. 페이지의 `visibilitychange`에서 루트 속성을 갱신하고 CSS를 일시 정지합니다. 사용자 동작 줄이기 설정에서는 정지한 SVG를 표시합니다.
+- 신규 저장소는 필요한 방·게임·지갑·거래 필드만 읽고 단일 HSET으로 비교 결과를 기록합니다.
+- 별도의 관전 토큰을 발급하고 과거 데이터는 원문과 체크섬을 보존합니다.
+- 회원의 전적 초기화는 재인증과 CAS에서 자기 통계와 노출 시작점만 바꿉니다. 전적 원본 및 타인 기록과 재화는 보존합니다.
+- 운영 전환은 승인 이후 실행합니다. [실행 및 복구](DATA_MIGRATION_PLAN.md) · [전환 절차](DEPLOYMENT_RUNBOOK.md)
 
 ## 변경 파일
 
-- 원화 그룹과 공통 SVG · [동물별 원화](../src/components/cosmetics/animalArtwork.jsx), [애니메이션 스타일](../src/components/cosmetics/AnimalSuitArtwork.jsx)
-- 화면 연결 · [게임 카드](../src/components/game/PlayingCard.jsx), [상점](../src/components/cosmetics/AnimalShop.jsx), [탭 표시 상태](../src/main.jsx)
-- 브라우저 검증 · [30개 조합과 게임·관전](../tests/e2e/animalMotion.spec.js), [상점·보관함·장착·교환](../tests/e2e/cosmetics.spec.js), [카드 선택](../tests/e2e/abilityChoice.spec.js), [보호막·리롤·융합](../tests/e2e/turnExpansion.spec.js), [격리 시나리오](../tests/fixtures/browser-server.js)
-- 유지보수 · [동물 컬렉션과 캡처](COSMETICS.md#애니메이션-프레임), [개발 상태](DEVELOPMENT_STATUS.md)
+- 서버 인증·방·게임·관전·경제·업적·전적과 저장소는 `server/multiplayer`, `server/repositories/multiplayer.js`, `server/controllers/http.js`에 있습니다. 카드 효과와 자산 정책은 `server/game`, `server/services`의 기존 코드를 공유합니다.
+- 회원 홈·방·가이드·관전은 `src/multiplayer`에 있습니다. `StatisticsPage`, `AchievementsPage`, `RoomContext`, 관전 설정과 능력 대형 카드를 함께 사용합니다.
+- 이전 프로그램은 `scripts/migrate-multiplayer.mjs`입니다. 새 테스트는 `tests/unit/multiplayerRules.test.js`, `tests/integration/multiplayer*.test.js`, `tests/e2e/multiplayer*.spec.js`에 있습니다.
 
 ## 실제 검증
 
-- 14:15 KST · 기준 Git과 첨부 SHA-256을 확인했습니다.
-- 14:20 KST · `npm run test -- tests/unit/card.test.jsx tests/unit/roundPresentation.test.js` 18/18, `npm run lint` 성공.
-- 14:21 KST · `npm run test:e2e -- animalMotion.spec.js cosmetics.spec.js abilityChoice.spec.js --output <임시 경로>` 초기 관련 범위 통과.
-- 14:23~14:29 KST · 탭 정지 테스트가 CSS 정지 반영 전 시간을 읽은 사례가 있어 `animation.ready`를 기다리게 수정했습니다. SVG 경계 검증과 34px 회귀에서 발견한 그리드 높이 문제를 보정했습니다. 프레임 촬영은 두 번째 주기의 지정 시점을 사용해 30개 조합의 양쪽 눈이 각각 설정한 상태인지 확인합니다.
-- 14:29 KST · Node 24.23.0에서 `npm run lint` 성공, `npm run test` 786/786, `npm run build` 성공. Vite 메인 청크 경고는 514.97 kB입니다.
-- 14:29 KST · `npm run test:e2e -- --config <4188 임시 설정> animalMotion.spec.js cosmetics.spec.js --output <임시 경로>` 7/7. 실제 Chromium 프레임을 5.7초 동안 읽어 30개 조합의 눈·몸과 보조 움직임을 확인했습니다.
-- 14:29~14:34 KST · `npm run test:e2e -- --config <포트별 임시 설정> --shard=<1/2 또는 2/2> --output <임시 경로>` Chromium 35/35. 4189의 1/2 구간 23/23, 4190의 2/2 구간 12/12입니다. 임시 설정은 저장소의 Playwright 설정을 가져와 테스트 서버 포트와 테스트 경로만 지정했습니다.
-- 14:31 KST · `npm run test:e2e -- --config <4188 임시 설정> animalMotion.spec.js -g "모바일 게임과 관전" --output <임시 경로>` 1/1. 모바일에서 내 자리를 화면 중앙에 둔 캡처를 저장했습니다.
-- 14:34 KST · `npm run test:e2e -- --config <4188 임시 설정> turnExpansion.spec.js --output <임시 경로>` 2/2. 기존 시나리오에 실제 동물 테마를 장착했습니다. 첫 실행에서 모션을 검사하는 플레이어가 동작 줄이기 모드여서 해당 테스트의 미디어 설정을 수정한 뒤 다시 실행했습니다. 동물 카드의 보호막·리롤·융합과 융합 카드 표시를 확인했습니다.
-- 14:34 KST · `npm run lint`, `git diff --check` 성공. 눈을 뜬 순간·감은 순간·다시 뜬 순간과 모바일·관전 캡처를 개발 문서에 연결했습니다.
+- 12:54 KST · Node 24.23.0 `npm run test` 786/786, 기준 22개 파일.
+- 13:01 KST · 회원·기존 HTTP 선택 65개 통과. 격리 서버에 연결하지 않은 두 검증은 별도 실행했습니다.
+- 13:06 KST · `BLACKJACK_TEST_REDIS_PORT=6412 npm run test -- tests/integration/multiplayerAccounts.test.js tests/integration/multiplayerMigration.test.js` 10/10 및 `npm run test:e2e -- multiplayerAccounts.spec.js` 1/1. 비밀번호 확인 테스트의 불일치 입력을 브라우저 최소 길이에 맞춰 보정했습니다.
+- 13:11 KST · 격리 Redis와 메모리의 `multiplayerRooms.test.js` 5/5. 마지막 자리, 중복 참가와 시작을 확인했습니다.
+- 13:16 KST · `multiplayerRules.test.js engine.test.js roundRules.test.js` 159/159. 2~8인 분배, 패스, Fold, Naturals, 팟·수수료 검증.
+- 13:36 KST · 격리 Redis를 포함한 회원·방·게임·이전·규칙 테스트 30/30과 ESLint, Vite 빌드 성공. 브라우저 4인 공동 승리·전적·개인 업적을 확인했습니다.
+- 13:41 KST · 격리 Redis의 `multiplayerWallet.test.js multiplayerMigration.test.js`와 `multiplayerRules.test.js` 21/21. 초기 지갑, 실제 저장 키 추출, 무료 칩과 영수증·업적 보상 중복 방지, 보호막·강탈·초기 카드 비공개를 확인했습니다. `npm run test:e2e -- multiplayerGame.spec.js` 2/2. 관전 테스트에서 카드 영역을 접근 가능한 section으로 바꾸고 8인 TV 화면을 다시 검증했습니다.
+- 13:52 KST · 완료 경기 전적 확장 전 `npm run test:e2e` 41/41. 이후 전적 JSX에 누락된 `Row`를 작업 재개 때 브라우저 로그로 확인해 수정했습니다.
+- 13:59 KST · `BLACKJACK_TEST_REDIS_PORT=6412 npm run test` 825/825. 실제 Redis에서 동시 Raise·Call·Fold, 능력 소비·상점 구매, 정각 적립·보상 수령·베팅, 랜덤 전체 재추첨과 첫 확정을 검증했습니다.
+- 18:00 KST · 관전 설정과 동시 정산 보완 뒤 `npm run test` 825/825, `npm run lint`, `npm run build` 성공. 가이드·개인 초기화와 능력별·무한 모드·이전 백필 검증을 이어서 추가했습니다.
+- 18:07 KST · 독립 루프백 서버에서 `npm run test:e2e -- multiplayerAccounts.spec.js multiplayerGame.spec.js` 7/7. 전적, 개인 초기화, 모바일 가이드, 8인 현황판 설정·대형 카드와 절전 모의 경로를 확인했습니다.
+- 18:08 KST · Node 24.23.0과 루프백 Redis 7.0.15에서 `BLACKJACK_TEST_REDIS_PORT=6412 npm run test` 848/848, 28개 파일. 21종 능력과 무한 모드, 이전 도중 백필 복원, 계정별 전적과 공개 업적 DTO를 확인했습니다. `npm run lint`, `npm run build` 성공입니다. Vite는 메인 청크 520.27 kB 경고를 출력했습니다.
+- 18:10 KST · 격리 Redis와 루프백 REST에서 `node scripts/migrate-multiplayer.mjs backup`, `apply` 무쓰기, `apply --write` 두 번, `verify --before-activation` 성공. 회원 두 명, 라운드 두 건, 이전·원본 지갑과 원본 필드가 일치했습니다. 격리 Chromium에서 같은 저장 구조로 이전 계정의 재화, 장착, 과거 수령 및 전적과 새 게임의 Choice 새로고침 복구를 확인했습니다.
+- 18:11 KST · 별도 Chromium 세션 여섯 개로 회원 네 명과 관전자 두 명의 독립 방을 동시 검증했습니다. 두 방의 타겟 19·27, 덱 1·8과 카드·게임·관전 세션의 범위가 분리되었습니다.
+- 18:14 KST · `npm run test:e2e -- --shard=1/2` 23/23, `npm run test:e2e -- --shard=2/2 --config <격리 실행 설정>` 19/19. 두 번째 서버는 동일 설정에서 포트 4227과 독립 결과 경로만 사용했습니다. 이전 단계에서 보였던 전적 `Row` 오류와 가이드 예제 초기화 순서를 수정한 뒤 코드가 고정된 상태로 실행했습니다.
+- 18:14 KST · `BLACKJACK_TEST_REDIS_PORT=6412 npm run test` 850/850, 28개 파일. 마지막 검증은 필수 선택 미응답의 CAS와 퍼펙트 핸드 단계, 함께 업적 수령 중복 방지를 보강했습니다. ESLint도 재통과했습니다. 같은 앱 소스·설정의 Vite 및 Chromium 성공 결과를 재사용합니다.
 
-## 직접 검증 범위
+## 다음 검증
 
-Chromium과 테스트 메모리 저장소를 사용했습니다. 모바일과 TV는 브라우저 뷰포트로 재현했고 탭 전환은 `visibilitychange`와 문서 숨김 상태로 재현했습니다. 실제 휴대폰·TV 하드웨어와 Safari·Firefox에서는 직접 실행하지 않았습니다. 운영 환경에서 사용되는 데이터나 배포 권한과 독립된 경로로 검증했습니다.
+개발 검증과 [최종 보고](MULTIPLAYER_DELIVERY.md), [브라우저 화면](MULTIPLAYER_VISUAL_REVIEW.md)을 정리했습니다. 승인된 운영 전환 시 실행 절차에 따라 매핑 정보와 별도 비밀번호를 준비합니다. 운영 Redis, 실제 휴대폰·TV, Safari·Firefox, 동시 사용 규모의 최대 처리량은 별도 범위입니다.
+
+## 최종 코드 리뷰 · 2026-12-19 18:36 KST
+
+독립 리뷰 요청 원문은 Codex 첨부 `d36cb27c-8ece-46e6-a1ba-d9fec834e65f`의 Pasted text.txt입니다. 초기에는 Review 1–9 IN_PROGRESS, 10–11 PENDING이었고 구형 배포 쓰기 차단, 이전 대상과 자산 검증, 업적 최고치 병합을 보완했습니다.
+
+## 최종 리뷰 마감 · 2026-12-20 10:06 KST
+
+- `feat/multi`의 HEAD와 `master` 분기 기준은 `16c4967`입니다. 미커밋 작업 트리를 보존했고 스테이징한 파일은 없습니다. [11개 Review Phase와 전체 발견 목록](FINAL_CODE_REVIEW.md)
+- Review 1·10·11은 REVIEWED, Review 2–9는 VERIFIED입니다. 동결 경쟁과 마이그레이션의 계정 연결·복원, 다인 정산과 전원 이탈 복구, 업적 보정까지 확인했습니다. 12건을 수정했고 운영에서 확인할 조건을 남겼습니다.
+- 12월 19일 23:35:31 KST에 Node 24.23.0과 격리 Redis 7.0.15 포트 6412에서 `BLACKJACK_TEST_REDIS_PORT=6412 npm run test`가 31개 파일 **864/864**를 통과했습니다. `npm run lint`와 `npm run build` 완료 로그를 대조했습니다. 빌드의 메인 청크 520.27 kB 경고는 남았습니다.
+- `npm run test:e2e` Chromium 전체 **42/42**, 보완 후 회원 E2E **7/7**, Firefox·WebKit 핵심 흐름 **각 2/2**를 로그에서 확인했습니다. 격리 Redis CLI의 동결·이전·재실행과 복원 근거도 확인했습니다. [데이터 이전 검증](DATA_MIGRATION_VERIFICATION.md)
+- 마지막 전체 회귀 이후의 미커밋 파일 수정 시각을 대조했습니다. 이 세션은 `actions.js`의 끝 빈 줄을 정리하고 전환·복구 순서와 체크포인트를 갱신했습니다. 소스의 다른 내용은 같았으므로 전체 회귀를 재실행하지 않았습니다. `git diff --check HEAD`, 스테이징 검사와 추적되지 않은 소스·문서의 공백 검사를 통과했습니다.
+- 마감 시점 소스·설정·테스트·자산 등 문서 제외 Git 파일 186개의 SHA-256 목록 다이제스트는 `F6334B2CC15D7D195D9DF5A6E3E8B9CB08A34A4756372C51203E83F52614D495`입니다. 경로별 SHA-256을 파일 경로순으로 줄바꿈해 집계한 값이며 직전 실행 당시의 다이제스트는 기록되지 않았습니다.
+- **CONDITIONAL GO.** 승인된 운영 창에서 구 배포의 쓰기 권한 폐기, 안전한 드레인·동결, 공급자 백업 복원·Dry Run, 두 계정 연결 및 일반 개방 전 만료 실행기 가동을 확인해야 합니다. 운영 Redis 접근, 운영 이전, 커밋, Push, Production 배포는 수행하지 않았습니다. [운영 판단](PRODUCTION_READINESS.md) · [Runbook](DEPLOYMENT_RUNBOOK.md)
