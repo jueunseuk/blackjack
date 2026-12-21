@@ -3,9 +3,9 @@ import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_CATALOG, abilityDefinition, LEGACY_CHOICE, NORMAL_ABILITY, SPECIAL_ABILITY } from "../../shared/abilities.js";
+import { ABILITY_CATALOG, abilityDefinition, CHAIN_SWAP, LEGACY_CHOICE, NORMAL_ABILITY, SPECIAL_ABILITY } from "../../shared/abilities.js";
 import { MULTIPLAYER_RULES_VERSION } from "../../shared/multiplayer.js";
-import { EVENTS, LUCKY_CAP, LUCKY_PERCENT } from "../../shared/strategy.js";
+import { EVENTS, LUCKY_CAP, LUCKY_PERCENT, rankedGoldenCard } from "../../shared/strategy.js";
 import { AbilityIcon } from "@/components/abilities/AbilityCard";
 import { PlayingCard } from "@/components/game/PlayingCard";
 import { Button, Muted, Panel, Row, Select, Stack } from "@/styles/theme";
@@ -112,10 +112,20 @@ const AbilityExample = ({ example: [situation, action, result, before, after, sc
     {before && <ScoreChange><SampleCards ranks={before} /><ArrowRight size={18} aria-hidden="true" /><SampleCards ranks={after} /><strong>{score}</strong></ScoreChange>}
 </Example>;
 
+const ChainSwapExample = () => <Example steps={["나, 다온, 마루 모두 실제 공개 카드가 있습니다.",
+    "첫 번째 상대는 다온, 두 번째 상대는 마루를 선택합니다.", "서버가 세 장을 뽑아 같은 방향으로 옮깁니다. 보호막이 뽑히면 세 장 모두 제자리에 남습니다."]}>
+    <Stack>
+        {[["나", "다온", "8"], ["다온", "마루", "3"], ["마루", "나", "K"]].map(([from, to, rank]) => <Row key={from}>
+            <strong>{from}</strong><SampleCards ranks={[rank]} /><ArrowRight size={18} aria-hidden="true" /><strong>{to}</strong>
+        </Row>)}
+    </Stack>
+</Example>;
+
 const abilities = Object.values(ABILITY_CATALOG).filter(({ enabled, id }) => enabled && id !== LEGACY_CHOICE);
 const AbilityOverview = () => <Stack>
     <p>자신의 턴에서 랜덤 능력과 스페셜 능력을 각각 한 번 사용할 수 있습니다. 능력 봉쇄 라운드와 추가 베팅 협의 중에는 사용이 제한됩니다.</p>
     <p>교환·소거·강제 드로우·기부는 상대 한 명만 지정하고 카드는 서버가 고릅니다. 무효화와 강탈은 상대의 공개 카드도 지정합니다. 정산 예약은 사용 순서대로 처리되며 보호막과 소유권을 다시 확인합니다.</p>
+    <p>연쇄 교환은 실제 참가자가 세 명 이상인 게임의 지급 후보에 들어갑니다. 사용하려면 현재 라운드에서 교환할 수 있는 상대 두 명을 순서대로 골라야 합니다.</p>
     <p>선택과 재배치 후보는 본인만 볼 수 있습니다. 첫 베팅 확정 전에는 게임마다 한 번 50칩으로 랜덤 능력 전체를 재추첨할 수 있습니다.</p>
     <OverviewLinks>
         <Link id="random-list" to="/guide/normal-abilities"><strong>랜덤 능력</strong><span>게임 시작 시 지급되는 능력</span><ArrowRight size={16} aria-hidden="true" /></Link>
@@ -141,6 +151,7 @@ const AbilitiesGuide = ({ category, anchor, path }) => {
             <p>{item.help}</p>
             {item.condition && <Muted><strong>사용 조건</strong> · {item.condition}</Muted>}
             {abilityExamples[id] && <AbilityExample example={abilityExamples[id]} />}
+            {id === CHAIN_SWAP && <ChainSwapExample />}
         </AbilityDetail>}
     </Stack>;
 };
@@ -148,12 +159,15 @@ const AbilitiesGuide = ({ category, anchor, path }) => {
 const eventIcons = { negativeDay: Layers3, goldenCard: Sparkles, luckyNumber: Hash, limitedChoice: Coins, abilityLock: CircleOff };
 const EventsGuide = () => <Stack>
     <p>이벤트를 활성화한 방에서는 매 라운드 설정된 확률에 따라 이벤트가 발생합니다. 공개된 이벤트 이름을 확인한 뒤 베팅과 카드 행동을 결정하세요.</p>
-    <EventGrid>{Object.entries(EVENTS).map(([id, event]) => {
+    <EventGrid>{Object.entries(EVENTS).map(([id, definition]) => {
         const Icon = eventIcons[id];
+        const event = id === "goldenCard" ? { ...definition, ...rankedGoldenCard } : definition;
         return <EventCard key={id} id={id} tabIndex={-1}>
             <Row as="h3"><Icon size={20} aria-hidden="true" />{event.name}</Row>
             <EventTag>{id === "luckyNumber" ? "승리 배당 보너스" : event.short}</EventTag>
             <p>{id === "luckyNumber" ? `지정 숫자의 실제 카드마다 팟에서 배분받은 기본 승리 배당에 ${LUCKY_PERCENT}%를 더합니다. 최대 ${LUCKY_CAP}%이며 복제 카드는 제외합니다.` : event.help}</p>
+            {id === "goldenCard" && <><EventTag>예시 · 3 → 6점 · K → 20점 · −3 → −6점</EventTag>
+                <Muted>J, Q, K는 개별 후보입니다. 이전 규칙의 황금 카드는 7을 14점으로 계산합니다.</Muted></>}
         </EventCard>;
     })}</EventGrid>
 </Stack>;

@@ -1,4 +1,6 @@
-export const MULTIPLAYER_RULES_VERSION = 12;
+export const FIRST_MULTIPLAYER_RULES_VERSION = 12;
+export const RANKED_GOLDEN_CARD_RULES_VERSION = 13;
+export const MULTIPLAYER_RULES_VERSION = 13;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 8;
 export const MAX_ROUNDS = 100;

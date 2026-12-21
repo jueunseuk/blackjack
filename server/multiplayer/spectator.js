@@ -71,6 +71,11 @@ export const createRoomSpectator = ({ repository, secret, clock = Date.now }) =>
                 members: Object.values(room.members).map(({ name }) => ({ name })),
                 events: (reset ? events : events.filter((event) => event.sequence > from)).map((event) => ({
                     ...event, playerId: identify(event.playerId), targetPlayerId: identify(event.targetPlayerId),
+                    ...(event.chainSwap && { chainSwap: {
+                        playerId: identify(event.chainSwap.playerId), targetPlayerIds: event.chainSwap.targetPlayerIds.map(identify),
+                        blockedPlayerId: identify(event.chainSwap.blockedPlayerId),
+                        moves: event.chainSwap.moves.map(({ fromId, toId, card }) => ({ fromId: identify(fromId), toId: identify(toId), card }))
+                    } }),
                     ...(event.awards && { awards: event.awards.map((award) => ({ ...award, playerId: identify(award.playerId) })) }),
                     ...(event.changes && { changes: event.changes.map((change) => ({ ...change, playerId: identify(change.playerId) })) })
                 })),

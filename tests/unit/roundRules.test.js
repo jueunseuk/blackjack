@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 
 import { cardPoints, chooseRoundRules, eventCandidates, hasCardRoom, luckyBonus, natural, score } from "../../server/game/roundRules.js";
 import { GAME_DEFAULTS } from "../../shared/settings.js";
+import { fusionPreview } from "../../shared/scoring.js";
+import { eventTitle } from "../../shared/strategy.js";
 
 const cards = (...ranks) => ranks.map((rank, index) => ({ id: String(index), rank, suit: "♠" }));
 const sequence = (...values) => (bound) => {
@@ -83,4 +85,43 @@ it("제한된 선택은 최초 카드도 포함하고 이벤트가 없는 다음
     hand.cards.pop();
     expect(hasCardRoom(round, hand)).toBe(true);
     expect(hasCardRoom({ event: null }, hand, 3)).toBe(true);
+});
+
+it("황금 카드의 발생 확률은 유지하고 실제 덱의 Rank를 한 종류씩 같은 후보로 추첨한다", () => {
+    const settings = { ...GAME_DEFAULTS, eventChance: 30, negativeCardCounts: { "-1": 6, "-2": 0, "-3": 1 } };
+    const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "-1", "-3"];
+    for (const [index, goldenRank] of ranks.entries()) {
+        const bounds = [];
+        const values = [0, 29, 1, index];
+        const result = chooseRoundRules(settings, {}, (bound) => { bounds.push(bound); return values.shift(); }, false, 13);
+        expect(result.event).toEqual({ type: "goldenCard", goldenRank });
+        expect(bounds).toEqual([21, 100, 4, ranks.length]);
+    }
+    expect(chooseRoundRules(settings, {}, sequence(0, 30), false, 13).event).toBeNull();
+    const disabled = chooseRoundRules({ ...settings, negativeCards: false }, {}, (bound) => bound === 100 ? 0 : bound === 3 ? 0 : bound - 1, false, 13);
+    expect(disabled.event).toEqual({ type: "goldenCard", goldenRank: "K" });
+    expect(chooseRoundRules(settings, {}, sequence(0, 29, 1), false, 12).event).toEqual({ type: "goldenCard" });
+    expect(eventTitle({ type: "goldenCard" })).toBe("황금 카드");
+    expect(eventTitle({ type: "goldenCard" }, { includeLegacyGoldenScore: true })).toBe("황금 카드 · 7 → 14점");
+});
+
+it.each([["3", 6], ["9", 18], ["J", 20], ["Q", 20], ["K", 20], ["-3", -6]])(
+    "황금 카드 %s는 문양과 관계없이 %i점을 적용한다", (goldenRank, points) => {
+        const event = { type: "goldenCard", goldenRank };
+        expect(score(["♠", "♥", "♣", "♦"].map((suit) => ({ rank: goldenRank, suit })), 35, event).total).toBe(4 * points);
+        expect(cardPoints({ rank: goldenRank, reversed: true }, event)).toBe(-points);
+        expect(cardPoints({ rank: goldenRank, nullified: true }, event)).toBe(0);
+        expect(cardPoints({ rank: "7" }, event)).toBe(7);
+    }
+);
+
+it("황금 에이스는 목표에 따라 2점 또는 22점이고 융합도 같은 점수 기여도를 사용한다", () => {
+    const event = { type: "goldenCard", goldenRank: "A" };
+    const hand = cards("A", "A", "3");
+    expect(score(hand, 26, event)).toEqual({ total: 7, soft: false });
+    expect(score(hand, 27, event)).toEqual({ total: 27, soft: true });
+    expect(fusionPreview(hand, ["0", "2"], 27, event)).toMatchObject({ points: [22, 3], fusionValue: 12, total: 14 });
+    expect(eventTitle(event)).toBe("황금 카드 · A → 2점 또는 22점");
+    expect(natural(cards("A", "K"), 21, event)).toBe(false);
+    expect(natural(cards("A", "K"), 21, { type: "goldenCard", goldenRank: "3" })).toBe(true);
 });

@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 
-import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath, LEGACY_CHOICE, NORMAL_ABILITIES,
+import { ABILITY_LABELS, ABILITY_RARITIES, ABILITY_REWORK_VERSION, abilityDefinition, abilityGuidePath, LEGACY_CHOICE,
     GOLDEN_DOMINION_RULES_VERSION, NORMAL_ABILITY, SPECIAL_ABILITIES, SPECIAL_ABILITY, SPECIAL_CHOICE, TURN_RULES_VERSION } from "../../../shared/abilities.js";
 import { ABILITY_REROLL_COST } from "../../../shared/economy.js";
 import { AbilityIcon } from "@/components/abilities/AbilityCard";
-import { ABILITY_COUNT_RANGE, DEFAULTS, HAND_LIMIT } from "@/constants/app";
+import { ABILITIES, ABILITY_COUNT_RANGE, DEFAULTS, HAND_LIMIT } from "@/constants/app";
 import { GuideContents, GuideExample, GuideNote, GuideTable, Section } from "@/guide/GuideContent";
 import { newAbilityDetails, newAbilityVisuals } from "@/guide/documents/turnAbilities";
 
@@ -174,10 +174,9 @@ const AbilityEntries = ({ entries }) => entries.map(({ id, name, english, price,
     <AbilityGuideDetails type={id} />
 </Section>);
 
-const eligible = (registry) => Object.values(registry).filter(({ enabled }) => enabled);
 const contents = (entries) => entries.map(({ id, name }) => [id, name, <AbilityIcon type={id} size={17} />]);
-const random = eligible(NORMAL_ABILITIES);
-const special = eligible(SPECIAL_ABILITIES);
+const random = Object.values(ABILITIES);
+const special = Object.values(SPECIAL_ABILITIES).filter(({ enabled }) => enabled);
 
 const AbilityTiming = () => <GuideNote>두 종류 모두 배분을 마친 뒤 <b>내 카드 조작 차례</b>에 각 한 번씩 사용할 수 있습니다. 같은 라운드에 한 종류씩 함께 쓸 수 있습니다. 초기 베팅·추가 베팅 응답 중, 상대 카드 차례, 스탠드한 뒤, 연결 대기 중, 후보 선택 중 또는 능력 봉쇄 라운드에는 사용할 수 없습니다. 최초 두 장은 직접 고르거나 무작위로 변경할 수 있는 공개 대상에 포함되지 않습니다.</GuideNote>;
 

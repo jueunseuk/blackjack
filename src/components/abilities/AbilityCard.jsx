@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef } from "react";
 import { ArrowLeftRight, ArrowRight, Coins, Copy, Crosshair, Crown, Eraser, GitFork, Layers3, Magnet, RefreshCw, Repeat2, Scissors, Send, Shield, Undo2 } from "lucide-react";
-import { CircleCheck, Merge, RotateCw, ShieldPlus } from "lucide-react";
+import { CircleCheck, Merge, RotateCw, ShieldPlus, Workflow } from "lucide-react";
 import styled, { css, keyframes } from "styled-components";
 
-import { ABILITY_LABELS, ABILITY_RARITIES, abilityDefinition, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
+import { ABILITY_LABELS, ABILITY_RARITIES, abilityDefinition, CHAIN_SWAP, SPECIAL_ABILITY, SPECIAL_CHOICE } from "../../../shared/abilities.js";
 import { HelpButton } from "@/components/game/HelpButton";
 import { formatChips } from "@/constants/app";
 import { motion } from "@/styles/theme";
@@ -11,7 +11,7 @@ import { motion } from "@/styles/theme";
 const icons = { undo: Undo2, redraw: RefreshCw, choice: GitFork, reverse: Repeat2, swap: ArrowLeftRight, copy: Copy,
     erase: Eraser, goldenBlessing: Coins, precision: Crosshair, insurance: Shield,
     forcedDraw: Send, donate: ArrowRight, surgicalRemoval: Scissors, steal: Magnet, [SPECIAL_CHOICE]: Layers3,
-    reroll: RotateCw, shield: ShieldPlus, reorder: ArrowLeftRight, goldenGrace: Crown, fusion: Merge, failSafe: CircleCheck };
+    reroll: RotateCw, shield: ShieldPlus, reorder: ArrowLeftRight, goldenGrace: Crown, fusion: Merge, failSafe: CircleCheck, [CHAIN_SWAP]: Workflow };
 const motifs = {
     reroll: "M29 18h18v29H29zM73 22h18v29H73zM31 12c14-13 43-13 57 2m-6-8 6 8-10 1M88 57c-14 13-43 13-57-2m6 8-6-8 10-1",
     shield: "M60 5l30 10v20c0 13-11 23-30 32-19-9-30-19-30-32V15zM44 20h32v33H44z",
@@ -24,6 +24,7 @@ const motifs = {
     [SPECIAL_CHOICE]: "M28 20l20-4 7 39-20 4zm52-4 20 4-7 39-20-4zM48 11h25v44H48zM55 31l5 5 8-11M61 1v6m0 51v8",
     reverse: "M16 34h31m26 0h31M34 23v22m19-35L43 62m33-51L65 62",
     swap: "M19 23h82l-11-9M100 45H19l11 9M32 17v36m54-36v36",
+    [CHAIN_SWAP]: "M50 4h20v25H50zM14 38h20v25H14zM86 38h20v25H86zM77 13l18 17m-1-8 1 8-8-1M79 56H42m7-6-7 6 7 6M29 31l15-17m-8 1 8-1v8",
     copy: "M33 22h31v40H33zM45 12h31v40H45zM57 4h31v40H57z",
     erase: "M41 12h35v21l-11 8 9 11H41zM80 25h6m-4 14h12m-13 12h7m5-28h5",
     forcedDraw: "M15 45h23m-19 7h22m-28-18h20m16-20 32-7 10 42-32 7zm43 8h16l-6-6m6 6-6 6",
@@ -122,8 +123,16 @@ export const AbilityCard = ({ type, count, reason, rulesVersion, selected = fals
         </Face>
         <Foot><small>{consumed ? "사용 완료" : ABILITY_RARITIES[ability.rarity]}</small>
             {onInfo && <HelpButton above label={`${ability.name} 도움말`} description={reason ?? ability.short} onClick={handleInfo} />}</Foot>
+        {reason && !onInfo && <Unavailable>{reason}</Unavailable>}
     </Card>;
 };
+
+const Unavailable = styled.small`
+    display: block;
+    padding: 0 10px 10px;
+    color: ${({ theme }) => theme.muted};
+    line-height: 1.5;
+`;
 
 const resolved = keyframes`from { box-shadow: 0 0 0 2px var(--ability); } to { box-shadow: 0 4px 12px #0004; }`;
 const revealed = keyframes`from { opacity: 0; transform: translateY(6px) rotateY(24deg); } to { opacity: 1; transform: none; }`;

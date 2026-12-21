@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-import { NORMAL_ABILITIES, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { SPECIAL_ABILITIES } from "../../shared/abilities.js";
 import { MAX_FREE_CHIPS, MIN_FREE_CHIPS } from "../../shared/economy.js";
-import { EVENTS } from "../../shared/strategy.js";
+import { ABILITIES, EVENTS } from "../../shared/strategy.js";
 
 const documents = {
     introduction: "게임 소개", "getting-started": "게임 시작", gameplay: "게임 진행", cards: "카드와 점수", results: "승패 판정",
@@ -82,7 +82,8 @@ test("문서 가이드는 직접 접근, 카테고리 이동, 브라우저 기�
     const randomContents = page.getByRole("navigation", { name: "랜덤 능력 목차" });
     await expect(randomContents.getByText("능력 종류 · 10종", { exact: true })).toBeVisible();
     await expect(randomContents.getByRole("link", { name: "선택", exact: true })).toHaveCount(0);
-    for (const { name, english } of Object.values(NORMAL_ABILITIES)) {
+    await expect(randomContents.getByRole("link", { name: "연쇄 교환", exact: true })).toHaveCount(0);
+    for (const { name, english } of Object.values(ABILITIES)) {
         await expect(page.getByRole("region", { name: `${name} (${english})`, exact: true })).toContainText("결과");
     }
     await page.goto("/guide/abilities#choice");

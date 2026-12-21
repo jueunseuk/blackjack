@@ -9,6 +9,7 @@ import { api, errorText, newRequestId } from "@/apis/client";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
 import { InfoDialog } from "@/components/InfoDialog";
 import { AbilitySpotlight, spotlightDuration } from "@/components/game/AbilitySpotlight";
+import { ChainSwapResult, chainSwapDirection } from "@/components/game/ChainSwapResult";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { RoundGoldBonus } from "@/components/game/RoundGoldBonus";
 import { Button, Input, Muted, Notice, Panel, Row, Select, Stack } from "@/styles/theme";
@@ -48,6 +49,7 @@ const RoundClock = ({ deadline, observedAt }) => {
 const AbilityControls = ({ state, me, busy, onAction }) => {
     const [pick, setPick] = useState(null);
     const [target, setTarget] = useState("");
+    const [secondTarget, setSecondTarget] = useState("");
     const [selected, setSelected] = useState([]);
     const [adjustment, setAdjustment] = useState(PRECISION_VALUES[0]);
     const [choicePicks, setChoicePicks] = useState([]);
@@ -62,6 +64,10 @@ const AbilityControls = ({ state, me, busy, onAction }) => {
     const targetId = targets.length === 1 ? targets[0].id : target;
     const activeTarget = targets.find(({ id }) => id === targetId);
     const definition = picked ? abilityDefinition(picked.type, round.rulesVersion) : null;
+    const ordered = definition?.opponentCount > 1;
+    const names = Object.fromEntries(state.participants.map(({ id, name }) => [id, name]));
+    const canUse = ordered ? activeTarget && secondTarget !== targetId && targets.some(({ id }) => id === secondTarget) :
+        !targets.length || activeTarget;
     const source = activeTarget?.otherCardIds ? round.players.find(({ id }) => id === targetId)?.cards :
         picked?.cardIds ? round.players.find(({ id }) => id === me)?.cards : [];
     const available = activeTarget?.otherCardIds ?? picked?.cardIds ?? [];
@@ -70,11 +76,13 @@ const AbilityControls = ({ state, me, busy, onAction }) => {
     const handlePick = (id) => {
         setPick(id);
         setTarget("");
+        setSecondTarget("");
         setSelected([]);
     };
     const handleUse = async () => {
         const credential = definition.category === SPECIAL_ABILITY ? { specialId: picked.type } : { abilityId: picked.id };
-        const input = { ...credential, ...(targetId && { targetId }), ...(definition.selection === "number" && { adjustment }) };
+        const input = { ...credential, ...(ordered ? { targetPlayerIds: [targetId, secondTarget] } : targetId && { targetId }),
+            ...(definition.selection === "number" && { adjustment }) };
         if (needed === 2) input.cardIds = selected;
         if (needed === 1) input[activeTarget?.otherCardIds ? "otherCardId" : "cardId"] = selected[0];
         if (await onAction("ability", input)) handlePick(null);
@@ -101,12 +109,26 @@ const AbilityControls = ({ state, me, busy, onAction }) => {
         <h3>능력 카드</h3>
         {state.reroll?.remaining === 1 && !state.reroll.reason && <Button disabled={busy} onClick={() => onAction("reroll")}>랜덤 능력 전체 재추첨 · 50칩</Button>}
         {items.length ? <AbilityList>{items.map((item) => <AbilityCard key={item.id} type={item.type} count={item.count}
-            rulesVersion={round.rulesVersion} reason={item.reason} selected={pick === item.id} onSelect={item.reason || busy ? undefined : () => handlePick(item.id)} />)}</AbilityList> :
+            rulesVersion={round.rulesVersion} reason={item.reason} pending={busy} selected={pick === item.id} onSelect={() => handlePick(item.id)} />)}</AbilityList> :
             <Muted>사용할 수 있는 능력 카드가 없습니다.</Muted>}
         {picked && !picked.reason && <>
-            {targets.length > 1 && <label>대상 플레이어<Select value={targetId} onChange={(event) => { setTarget(event.target.value); setSelected([]); }}>
+            {ordered ? <Stack>
+                <label>첫 번째 상대<Select value={activeTarget ? targetId : ""} onChange={(event) => {
+                    setTarget(event.target.value);
+                    if (event.target.value === secondTarget) setSecondTarget("");
+                }}>
+                    <option value="">상대 선택</option>
+                    {targets.map(({ id }) => <option key={id} value={id}>{names[id]}</option>)}
+                </Select></label>
+                <label>두 번째 상대<Select value={targets.some(({ id }) => id === secondTarget) && secondTarget !== targetId ? secondTarget : ""}
+                    disabled={!activeTarget} onChange={(event) => setSecondTarget(event.target.value)}>
+                    <option value="">상대 선택</option>
+                    {targets.filter(({ id }) => id !== targetId).map(({ id }) => <option key={id} value={id}>{names[id]}</option>)}
+                </Select></label>
+                <Muted>교환 방향 · {canUse ? chainSwapDirection({ playerId: me, targetPlayerIds: [targetId, secondTarget] }, names) : "나 → 첫 번째 상대 → 두 번째 상대 → 나"}</Muted>
+            </Stack> : targets.length > 1 && <label>대상 플레이어<Select value={targetId} onChange={(event) => { setTarget(event.target.value); setSelected([]); }}>
                 <option value="">상대 선택</option>
-                {targets.map(({ id }) => <option key={id} value={id}>{state.participants.find((player) => player.id === id)?.name}</option>)}
+                {targets.map(({ id }) => <option key={id} value={id}>{names[id]}</option>)}
             </Select></label>}
             {available.length > 0 && <Row role="group" aria-label="능력 대상 카드">
                 {source?.filter(({ id }) => available.includes(id)).map((card) => <CardOption key={card.id} type="button"
@@ -116,7 +138,7 @@ const AbilityControls = ({ state, me, busy, onAction }) => {
                 </CardOption>)}</Row>}
             {definition.selection === "number" && <label>점수 보정<Select value={adjustment} onChange={(event) => setAdjustment(Number(event.target.value))}>
                 {PRECISION_VALUES.map((value) => <option key={value}>{value}</option>)}</Select></label>}
-            <Row><Button $primary disabled={busy || (targets.length > 0 && !targetId) || selected.length !== needed} onClick={handleUse}>능력 사용</Button>
+            <Row><Button $primary disabled={busy || !canUse || selected.length !== needed} onClick={handleUse}>능력 사용</Button>
                 <Button onClick={() => handlePick(null)}>선택 취소</Button></Row>
         </>}
     </Stack></Panel>;
@@ -215,6 +237,7 @@ export const MemberGame = ({ room, onExit, onWallet }) => {
     const changed = new Map(round.events.filter((event) => cardMove[event.type] && event.card).map((event) => [event.card.id, cardMove[event.type]]));
     const canNext = !state.ended && !!result && !state.agreed.includes(me);
     const names = Object.fromEntries(state.participants.map((player) => [player.id, player.name]));
+    const chainSwap = round.events.findLast((event) => event.chainSwap)?.chainSwap;
     const locked = busy || !!pending;
 
     return <Stack>
@@ -223,7 +246,7 @@ export const MemberGame = ({ room, onExit, onWallet }) => {
                 <RoundClock deadline={round.deadline} observedAt={state.observedAt} /></Row>
             {!result && <Row><Muted>현재 팟 {round.players.reduce((sum, player) => sum + player.bet, 0)}칩</Muted>
                 {round.phase === "PLAYER_TURN" && <Muted>덱 {round.deckRemaining}장 · {round.turn?.id && `${names[round.turn.id]} 차례`}</Muted>}</Row>}
-            {round.event && <Muted>{eventTitle(round.event)}</Muted>}
+            {round.event && <Muted>{eventTitle(round.event, { includeLegacyGoldenScore: true })}</Muted>}
             {state.ended && <><Notice role="status">{endNames[state.ended.reason] ?? "게임 종료"} · 완료 {state.completedRounds}라운드</Notice>
                 <Panel><h3>경기 결과</h3>{state.ended.bankruptcy.length > 0 && <p>파산 {state.ended.bankruptcy.map((id) => names[id]).join(" · ")}</p>}
                     {state.participants.map(({ id, name, stats }) => <p key={id}>{name} · {stats?.wins ?? 0}승 {stats?.losses ?? 0}패 {stats?.pushes ?? 0}무
@@ -254,11 +277,12 @@ export const MemberGame = ({ room, onExit, onWallet }) => {
             {!state.ended && <Button $danger disabled={locked} onClick={() => handleAction("leave")}>게임에서 나가기</Button>}</Row>
         </Stack></Panel>
         <AbilityControls key={round.id} state={state} me={me} busy={locked} onAction={handleAction} />
+        {chainSwap && <Panel><h3>연쇄 교환 결과</h3><ChainSwapResult result={chainSwap} names={names} /></Panel>}
         {round.safeEffects?.map((effect, index) => <Muted key={index}>{names[effect.playerId]} · {abilityDefinition(effect.type, round.rulesVersion).name} ·
             {effect.status === "applied" ? "발동" : effect.blocked ? "보호막 차단 · 능력 반환" : effect.status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략"}</Muted>)}
         {cue && <AbilitySpotlight key={`${round.id}:${cue.sequence}`} event={{ ...cue, blocked: cue.blockedCard,
             targetCard: round.players.find(({ id: key }) => key === cue.targetPlayerId)?.cards.find(({ id: key }) => key === (cue.sourceId ?? cue.selectedIds?.[0])) }}
-            name={names[cue.playerId]} targetName={names[cue.targetPlayerId]}
+            name={names[cue.playerId]} targetName={names[cue.targetPlayerId]} names={names}
             mine={cue.playerId === me} rulesVersion={round.rulesVersion} onDismiss={() => setCue(null)}
             onDetails={() => { setDetail(abilityDefinition(cue.ability, round.rulesVersion)); setCue(null); }} />}
         {detail && <InfoDialog title={detail.name} onDismiss={() => setDetail(null)}><p>{detail.help}</p></InfoDialog>}

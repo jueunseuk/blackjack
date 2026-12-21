@@ -5,6 +5,7 @@ import styled, { keyframes } from "styled-components";
 import { ABILITY_CATALOG, ABILITY_LABELS, abilityDefinition, isChoiceAbility, SPECIAL_ABILITY, waitsForCards } from "../../../shared/abilities.js";
 import { cardLabel } from "../../../shared/scoring.js";
 import { AbilityCard } from "@/components/abilities/AbilityCard";
+import { ChainSwapResult } from "@/components/game/ChainSwapResult";
 import { Button, motion, Muted, Row } from "@/styles/theme";
 
 const entrance = 160;
@@ -12,7 +13,7 @@ const exit = 120;
 const readDuration = (event) => ABILITY_CATALOG[event.ability]?.category === SPECIAL_ABILITY ? 5000 : 4000;
 export const spotlightDuration = (event) => entrance + readDuration(event) + exit;
 
-export const AbilitySpotlight = ({ event, name, targetName, mine, large, rulesVersion, onDismiss, onDetails }) => {
+export const AbilitySpotlight = ({ event, name, targetName, names, mine, large, rulesVersion, onDismiss, onDetails }) => {
     const dialog = useRef(null);
     const close = useRef(null);
     const outside = useRef(false);
@@ -57,7 +58,8 @@ export const AbilitySpotlight = ({ event, name, targetName, mine, large, rulesVe
                 <Effect><strong>{summary}</strong><p>{ability.help}</p>
                     {targetName && <p>대상 <b>{targetName}</b></p>}
                     {confirmed && !confirmed.isHidden && <p>제거한 공개 카드 <b>{cardLabel(confirmed)}</b></p>}
-                    {!confirmed && targets.length > 0 && <p>관련 공개 카드 <b>{targets.map((card) => cardLabel(card)).join(" · ")}</b></p>}
+                    {event.chainSwap && names ? <ChainSwapResult result={event.chainSwap} names={names} /> :
+                        !confirmed && targets.length > 0 && <p>관련 공개 카드 <b>{targets.map((card) => cardLabel(card)).join(" · ")}</b></p>}
                 </Effect>
             </CardArea>
         </div>
