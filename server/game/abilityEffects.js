@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { TURN_RULES_VERSION } from "../../shared/abilities.js";
+import { CHAIN_SWAP, TURN_RULES_VERSION } from "../../shared/abilities.js";
 import { HAND_LIMIT } from "../../shared/strategy.js";
 import { clearShield, drawCard, isRealCard } from "./cards.js";
 import { hasCardRoom } from "./roundRules.js";
@@ -143,6 +143,7 @@ const pickTargets = (pools, apply, reason) => ({
         const candidates = pools(context);
         const selectedIds = prepare(() => candidates.map((group) => group[random(group.length)].id));
         const targets = selectedIds.map((id, index) => candidates[index].find((card) => card.id === id));
+        if (targets.some((card) => !card)) return { error: "공개 카드의 상태가 바뀌었습니다. 다시 확인해 주세요." };
         return { ...apply(context, targets), targetIds: candidates.flat().map(({ id }) => id), selectedIds };
     }
 });
@@ -180,6 +181,19 @@ export const normalEffects = {
     swap: pickTargets(({ own, opponents }) => [realPublicCards(own.hand), realPublicCards(opponents[0].hand)], (context, [give, take]) =>
         take.shielded ? { blockedCard: take } : legacyNormalEffects.swap.apply(context, { cardId: give.id, otherCardId: take.id }),
     "양쪽에 교환할 수 있는 실제 공개 카드가 필요합니다."),
+    [CHAIN_SWAP]: pickTargets(({ own, opponents }) => [own, ...opponents].map(({ hand }) => realPublicCards(hand)), ({ own, opponents }, cards) => {
+        const blocked = cards.findIndex((card, index) => index > 0 && card.shielded);
+        if (blocked !== -1) return { blockedCard: cards[blocked], blockedPlayerId: opponents[blocked - 1].id };
+        const seats = [own, ...opponents];
+        seats.forEach(({ hand }, index) => hand.cards.splice(hand.cards.indexOf(cards[index]), 1));
+        const moves = seats.map((from, index) => {
+            const to = seats[(index + 1) % seats.length];
+            const card = clearShield(cards[index]);
+            to.hand.cards.push(card);
+            return { fromId: from.id, toId: to.id, card };
+        });
+        return { affected: seats, moves };
+    }, "교환할 세 사람 모두 실제 공개 카드가 한 장 이상 필요합니다."),
     copy: pickTargets(({ round, own }) => [hasCardRoom(round, own.hand) ? realPublicCards(own.hand) : []], (context, [original]) =>
         legacyNormalEffects.copy.apply(context, { cardId: original.id }), "실제 공개 카드와 카드를 추가할 자리가 필요합니다."),
     forcedDraw: {

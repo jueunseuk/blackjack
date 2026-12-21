@@ -1,4 +1,4 @@
-import { MULTIPLAYER_RULES_VERSION } from "./multiplayer.js";
+import { FIRST_MULTIPLAYER_RULES_VERSION } from "./multiplayer.js";
 
 export const NORMAL_ABILITY = "ability";
 export const SPECIAL_ABILITY = "special";
@@ -8,6 +8,8 @@ export const ABILITY_REWORK_VERSION = 7;
 export const SPECIAL_CHOICE_RULES_VERSION = 8;
 export const TURN_RULES_VERSION = 9;
 export const GOLDEN_DOMINION_RULES_VERSION = 11;
+export const CHAIN_SWAP_RULES_VERSION = 13;
+export const CHAIN_SWAP = "chainSwap";
 export const PASS_LIMIT = 2;
 export const LEGACY_CHOICE = "choice";
 export const SPECIAL_CHOICE = "specialChoice";
@@ -48,8 +50,13 @@ export const NORMAL_ABILITIES = {
         "공개 카드가 한 장 이상 있고 덱에 같은 수의 카드가 남아 있어야 합니다.", "#6bd4cf", "none", "common", null, { random: true, minRules: TURN_RULES_VERSION }),
     donate: definition("donate", NORMAL_ABILITY, "기부", "Donate", "내 공개 카드 한 장을 무작위로 전달",
         "내 실제 공개 카드 중 무작위 한 장을 상대에게 넘깁니다. 양쪽 점수와 스탠드한 상대의 버스트를 다시 계산합니다.",
-        "내 핸드에 두 장 이상 남고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#edb78b", "random", "common", null)
+        "내 핸드에 두 장 이상 남고 상대 핸드에 한 장을 추가할 수 있어야 합니다.", "#edb78b", "random", "common", null),
+    [CHAIN_SWAP]: definition(CHAIN_SWAP, NORMAL_ABILITY, "연쇄 교환", "Chain Swap", "세 참가자의 공개 카드 순환 교환",
+        "상대 두 명을 순서대로 고릅니다. 서버가 세 사람의 실제 공개 카드를 한 장씩 골라 나 → 첫 번째 상대 → 두 번째 상대 → 나의 순서로 옮깁니다. 상대의 보호막이 선택되면 모든 교환이 차단됩니다.",
+        "기권하지 않은 참가자가 세 명 이상이고, 세 사람 모두 실제 공개 카드가 한 장 이상 필요합니다.", "#78dec4", "random", "common", null,
+        { minRules: CHAIN_SWAP_RULES_VERSION, minPlayers: 3, opponentCount: 2 })
 };
+
 export const SPECIAL_ABILITIES = {
     insurance: definition("insurance", SPECIAL_ABILITY, "패배 보험", "Insurance", "점수 비교 패배 시 확정 베팅의 절반 반환",
         "이번 라운드에서 일반적인 점수 비교로 패배하면 최종 확정 베팅 금액의 50%를 돌려받습니다. Fold에는 적용되지 않습니다.",
@@ -115,7 +122,7 @@ const multiplayerDetails = {
 };
 export const abilityDefinition = (type, rulesVersion = GOLDEN_DOMINION_RULES_VERSION) => {
     const ability = ABILITY_CATALOG[type];
-    if (rulesVersion >= MULTIPLAYER_RULES_VERSION && Object.hasOwn(multiplayerDetails, type)) return { ...ability, ...multiplayerDetails[type] };
+    if (rulesVersion >= FIRST_MULTIPLAYER_RULES_VERSION && Object.hasOwn(multiplayerDetails, type)) return { ...ability, ...multiplayerDetails[type] };
     if (rulesVersion < GOLDEN_DOMINION_RULES_VERSION && type === "goldenGrace") return { ...ability,
         short: "내 승리 골드 보상 3배", help: "이 게임에서는 이 능력을 사용한 플레이어가 이길 때 승리 골드가 3배입니다. 황금의 축복과 함께 적용되면 6배입니다.",
         condition: "사용자의 일반·내추럴·폴드 승리에 적용합니다." };

@@ -33,12 +33,15 @@ const cardView = (round, card, own, visible) => {
     if (card.initial && !own) view.id = alias(round, card);
     return view;
 };
+const chainSwapView = (round, result) => ({ ...result,
+    moves: result.moves.map((move) => ({ ...move, card: publicCard(move.card, false, round.event) })) });
 const eventsView = (round, viewerId) => (round.events ?? []).map((event) => {
     const { sequence, type, at, playerId, handIndex, amount, total, passStreak, ability, card, targetIds, pending, choiceCount, attempted,
         changes, blockedCard, selectedIds, replacedIds, fusionSources, targetPlayerId, sourceId, removedCard, awards } = event;
     const own = playerId === viewerId;
     return { sequence, type, at, playerId, handIndex, amount, total, passStreak, ability, targetIds, pending, choiceCount,
         selectedIds, replacedIds, fusionSources, targetPlayerId, sourceId, awards,
+        ...(event.chainSwap && { chainSwap: chainSwapView(round, event.chainSwap) }),
         ...(removedCard && { removedCard: cardView(round, removedCard, own, own) }),
         ...(card && (type !== "HIT_GUARDED" || own) && { card: cardView(round, card, own, own || round.phase === "ROUND_RESULT") }),
         ...(type === "HIT_GUARDED" && own && { attempted }),
@@ -215,7 +218,7 @@ const exitGame = (game, room, wallets, id, now, deck) => {
     return foldPlayer(game, wallets, id, now, deck);
 };
 
-export const createGames = ({ repository, clock = Date.now, deckFactory = (settings) => makeDeck(settings) }) => {
+export const createGames = ({ repository, clock = Date.now, deckFactory = (settings) => makeDeck(settings), randomAbility }) => {
     const load = async (actor, requestedRoom, requestedGame, includeEnded = false) => {
         const memberField = membershipKey(actor.id);
         const roomId = record(await repository.read([memberField]), memberField);
@@ -313,7 +316,8 @@ export const createGames = ({ repository, clock = Date.now, deckFactory = (setti
             } else if (action === "reroll") {
                 const eligible = abilityRerollFor(game, actor.id, wallets[actor.id].chips, false);
                 demand(eligible?.remaining && !eligible.reason, "REROLL_UNAVAILABLE", eligible?.reason ?? "재추첨할 수 없습니다.");
-                preparedAbility[0] ??= drawAbilities(game.settings.rules.abilityCount);
+                preparedAbility[0] ??= drawAbilities(game.settings.rules.abilityCount, randomAbility,
+                    { rulesVersion: round.rulesVersion, playerCount: round.order.length });
                 game.inventories[actor.id] = preparedAbility[0];
                 (game.abilityRerolls ??= {})[actor.id] = actionId;
                 wallets[actor.id].chips -= ABILITY_REROLL_COST;
@@ -350,6 +354,7 @@ export const createGames = ({ repository, clock = Date.now, deckFactory = (setti
                     for (const row of result.rows) {
                         const { id } = row;
                         const { current, field, indexForHistory, history } = summary[id];
+                        const chainSwap = round.chainSwaps?.find(({ playerId }) => playerId === id);
                         rowStats(current, row, round, result.winners.length > 1, now);
                         current.historyCount = indexForHistory + 1;
                         rowStats(game.score[id] ??= {}, row, round, result.winners.length > 1, now);
@@ -358,6 +363,8 @@ export const createGames = ({ repository, clock = Date.now, deckFactory = (setti
                             ...row, gameId, roundId, rulesVersion: round.rulesVersion, time: now, targetScore: round.targetScore, event: round.event,
                             cards: round.hands[id][0].cards.map((card) => publicCard(card, true, round.event)), style: round.cardStyles[id], balance: wallets[id].chips,
                             initialBet: round.initialBet, ability: round.abilityUsed[id], specialAbility: round.specialUsed[id],
+                            ...(chainSwap && { chainSwap: chainSwapView(round, chainSwap),
+                                chainSwapNames: Object.fromEntries([id, ...chainSwap.targetPlayerIds].map((player) => [player, game.participants[player].name])) }),
                             sharedWin: result.winners.length > 1 && result.winners.includes(id)
                         });
                     }

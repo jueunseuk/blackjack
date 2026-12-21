@@ -5,13 +5,14 @@ import { createAccounts, fieldsFor } from "../../server/multiplayer/accounts.js"
 import { createGames } from "../../server/multiplayer/games.js";
 import { gameKey } from "../../server/multiplayer/rooms.js";
 import { record, redisMultiplayer } from "../../server/repositories/multiplayer.js";
+import { CHAIN_SWAP } from "../../shared/abilities.js";
 import { withApi } from "../fixtures/http.js";
 import { localMultiplayer, localRedisClient, testRedisPort } from "../fixtures/localRedis.js";
 import { memoryMultiplayer } from "../fixtures/multiplayer.js";
 
-const fixture = async (repository, exercise, startTime = 1000, mode = "fixed") => {
+const fixture = async (repository, exercise, startTime = 1000, mode = "fixed", { size = 4, randomAbility } = {}) => {
     const accounts = createAccounts({ repository, initialChips: 1000, clock: () => startTime });
-    const members = await Promise.all(Array.from({ length: 4 }, async (_, index) => {
+    const members = await Promise.all(Array.from({ length: size }, async (_, index) => {
         const password = "test member fixture";
         const { token, data } = await accounts.register({ login: `member_${index}`, nickname: `게임 회원 ${index + 1}`, password, confirmation: password },
             `member-${index}`);
@@ -22,7 +23,7 @@ const fixture = async (repository, exercise, startTime = 1000, mode = "fixed") =
     await withApi(async ({ request, advance }) => {
         const post = (member, path, body) => request(path, member.cookie, "POST", body);
         const [host] = members;
-        const room = (await post(host, "rooms/create", { name: "공동 정산 방", actionId: randomUUID(), rounds: 1, mode, fixedTarget: 21,
+        const room = (await post(host, "rooms/create", { name: "공동 정산 방", actionId: randomUUID(), rounds: 1, mode, fixedTarget: 21, maxPlayers: 8,
             rules: { eventChance: 0 } })).data;
         for (const member of members.slice(1)) expect((await post(member, "rooms/join", { code: room.code })).status).toBe(200);
         await Promise.all(members.map(async (member) => expect((await post(member, "rooms/ready", { actionId: randomUUID(), roomId: room.id, ready: true })).status).toBe(200)));
@@ -40,12 +41,74 @@ const fixture = async (repository, exercise, startTime = 1000, mode = "fixed") =
             const offered = await submit(order[0], before, "propose", { amount: 100 });
             expect(offered.status).toBe(200);
             const results = await Promise.all(order.slice(1).map((member) => submit(member, offered.data, "accept")));
-            expect(results.map(({ status }) => status)).toEqual([200, 200, 200]);
+            expect(results.map(({ status }) => status)).toEqual(Array(members.length - 1).fill(200));
             return (await get(order[0])).data;
         };
         await exercise({ repository, room, gameId, host, order, get, body, submit, post, confirm, advance, request });
-    }, { env: { BLACKJACK_MODE: "multiplayer", SESSION_SECRET: "isolated multiplayer test spectator secret" }, multiplayerRepository: repository, deckFactory, startTime });
+    }, { env: { BLACKJACK_MODE: "multiplayer", SESSION_SECRET: "isolated multiplayer test spectator secret" }, multiplayerRepository: repository,
+        deckFactory, startTime, randomAbility });
 };
+
+test.each([[2, "donate"], [3, CHAIN_SWAP]])("최대 8인 방의 실제 %i인 첫 지급과 유료 재추첨은 같은 후보를 사용한다", async (size, type) => {
+    await fixture(memoryMultiplayer(), async ({ order: [member], get, submit }) => {
+        const before = (await get(member)).data;
+        expect(before.abilities.items.map((item) => item.type)).toEqual(Array(3).fill(type));
+        const result = await submit(member, before, "reroll");
+        expect(result.status).toBe(200);
+        expect(result.data.abilities.items.map((item) => item.type)).toEqual(Array(3).fill(type));
+        expect(result.data.wallet.chips).toBe(before.wallet.chips - 50);
+    }, 1000, "fixed", { size, randomAbility: (bound) => bound - 1 });
+});
+
+test("상대가 떠나도 기존 연쇄 교환이 남고 새로 재추첨할 때만 현재 인원을 반영한다", async () => {
+    await fixture(memoryMultiplayer(), async ({ order: [member, , leaving], get, submit }) => {
+        const before = (await get(member)).data;
+        expect((await submit(leaving, (await get(leaving)).data, "leave")).status).toBe(200);
+        const after = (await get(member)).data;
+        expect(after.round.order).toHaveLength(2);
+        expect(after.abilities.items.map(({ id, type }) => ({ id, type })))
+            .toEqual(before.abilities.items.map(({ id, type }) => ({ id, type })));
+        const rerolled = await submit(member, after, "reroll");
+        expect(rerolled.status).toBe(200);
+        expect(rerolled.data.abilities.items.every(({ type }) => type !== CHAIN_SWAP)).toBe(true);
+    }, 1000, "fixed", { size: 3, randomAbility: (bound) => bound - 1 });
+});
+
+test.runIf(!!testRedisPort)("세 자리 교환의 동시 재시도, 관전 데이터, 전적을 격리 Redis에서 검증한다", async () => {
+    await fixture(localMultiplayer(), async ({ order, confirm, get, submit, body, post, request, room, repository, gameId }) => {
+        const [a, b, c] = order;
+        await confirm();
+        for (const member of order) {
+            expect((await submit(member, (await get(member)).data, "hit")).status).toBe(200);
+            expect((await submit(member, (await get(member)).data, "pass")).status).toBe(200);
+        }
+        const before = (await get(a)).data;
+        const time = before.version;
+        const key = gameKey(gameId);
+        const saved = record(await repository.read([key]), key);
+        const hidden = saved.round.hands[a.id][0].cards[0].id;
+        const action = body(before, "ability", { abilityId: before.abilities.items[0].id, targetPlayerIds: [b.id, c.id] });
+        const { cookie: spectator } = await request("spectate/auth", null, "POST", { code: room.code });
+        const results = await Promise.all([post(a, "games/action", action), post(a, "games/action", action)]);
+        expect(results.map(({ status }) => status)).toEqual([200, 200]);
+        const after = (await get(a)).data;
+        expect(after.version).toBe(time + 1);
+        expect(after.abilities.items).toHaveLength(2);
+        expect((await post(a, "games/action", { ...action, actionId: randomUUID() })).status).toBe(409);
+        const events = (await request("spectate/state", spectator)).data.events.filter(({ ability }) => ability === CHAIN_SWAP);
+        expect(events).toHaveLength(1);
+        const { chainSwap } = events[0];
+        expect(chainSwap.moves.map(({ fromId, toId, card }) => [fromId, toId, card.rank])).toEqual([
+            [chainSwap.playerId, chainSwap.targetPlayerIds[0], "4"], [...chainSwap.targetPlayerIds, "3"],
+            [chainSwap.targetPlayerIds[1], chainSwap.playerId, "2"]
+        ]);
+        expect(chainSwap.targetPlayerIds.every((id) => id.startsWith("seat-"))).toBe(true);
+        expect(JSON.stringify(events)).not.toContain(hidden);
+        for (const member of order) expect((await submit(member, (await get(member)).data, "stand")).status).toBe(200);
+        const stats = (await request("statistics/history", a.cookie)).data.rows;
+        expect(stats[0].chainSwap.moves.map(({ card }) => card.rank)).toEqual(["4", "3", "2"]);
+    }, 1000, "fixed", { randomAbility: (bound) => bound - 1 });
+}, 25_000);
 
 test.runIf(!!testRedisPort)("전원 연결이 끊긴 방을 회원 요청 없이 복구하고 중복 실행에도 한 번만 정산한다", async () => {
     await fixture(localMultiplayer(), async ({ repository, room, gameId, order, confirm }) => {

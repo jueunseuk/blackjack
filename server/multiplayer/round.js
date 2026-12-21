@@ -17,11 +17,12 @@ const orderFor = (ids, random) => {
 
 export const createRound = (game, ids, inventories, now, random = randomInt) => {
     const settings = game.settings.rules;
+    const rulesVersion = game.rulesVersion ?? game.round.rulesVersion;
     const order = orderFor(ids, random);
-    const rules = chooseRoundRules(settings, game.inventories, random, game.settings.specialAbilities && hasOwnedSpecial(inventories));
+    const rules = chooseRoundRules(settings, game.inventories, random, game.settings.specialAbilities && hasOwnedSpecial(inventories), rulesVersion);
     if (game.settings.fixedTarget != null) rules.targetScore = game.settings.fixedTarget;
     const round = {
-        id: randomUUID(), number: game.completedRounds + 1, rulesVersion: MULTIPLAYER_RULES_VERSION,
+        id: randomUUID(), number: game.completedRounds + 1, rulesVersion,
         phase: "BETTING", order, starterId: order[0], turn: null, offer: null, offerVersion: 0,
         initialBet: null, players: Object.fromEntries(ids.map((id) => [id, { bet: 0, folded: false, stood: false }])),
         ...rules, passStreak: 0, choice: null, safeEffects: [], discard: [], abilityUsed: {}, specialUsed: {},
@@ -37,8 +38,9 @@ export const createMultiplayerGame = (room, inventories, now, random = randomInt
     const ids = Object.keys(room.members);
     const game = {
         id: randomUUID(), roomId: room.id, participants: Object.fromEntries(ids.map((id) => [id, { name: room.members[id].name, joinedAt: now }])),
-        settings: room.settings, startedAt: now, completedRounds: 0, version: 0,
-        inventories: Object.fromEntries(ids.map((id) => [id, room.settings.rules.abilities ? drawAbilities(room.settings.rules.abilityCount, randomAbility) : []]))
+        settings: room.settings, startedAt: now, completedRounds: 0, version: 0, rulesVersion: MULTIPLAYER_RULES_VERSION,
+        inventories: Object.fromEntries(ids.map((id) => [id, drawAbilities(room.settings.rules.abilities ? room.settings.rules.abilityCount : 0,
+            randomAbility, { rulesVersion: MULTIPLAYER_RULES_VERSION, playerCount: ids.length })]))
     };
     game.round = createRound(game, ids, inventories, now, random);
     return game;

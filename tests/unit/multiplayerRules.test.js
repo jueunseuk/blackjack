@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 
 import { GAME_DEFAULTS } from "../../shared/settings.js";
-import { NORMAL_ABILITIES, SPECIAL_ABILITIES } from "../../shared/abilities.js";
-import { abilityView, chooseCard, useAbility } from "../../server/game/abilities.js";
+import { CHAIN_SWAP, NORMAL_ABILITIES, SPECIAL_ABILITIES } from "../../shared/abilities.js";
+import { abilityView, chooseCard, drawAbilities, eligibleAbilityPool, useAbility } from "../../server/game/abilities.js";
 import { actionsForRound, canWager, play } from "../../server/multiplayer/actions.js";
 import { observeMemberAchievements, observeTable, oldTableProgress } from "../../server/multiplayer/achievements.js";
-import { createMultiplayerGame } from "../../server/multiplayer/round.js";
+import { createMultiplayerGame, createRound } from "../../server/multiplayer/round.js";
 import { settlementFor } from "../../server/multiplayer/settlement.js";
 import { gameView } from "../../server/multiplayer/games.js";
 import { resolveSafeEffects } from "../../server/game/specialEffects.js";
@@ -173,9 +173,9 @@ test("같은 카드에 예약한 두 강탈을 순서대로 처리하고 상대 
     expect(gameView(game, null, 3000)).not.toHaveProperty("abilities");
 });
 
-const registry = [...Object.values(NORMAL_ABILITIES), ...Object.values(SPECIAL_ABILITIES)];
+const registry = [...Object.values(NORMAL_ABILITIES), ...Object.values(SPECIAL_ABILITIES)].filter(({ id }) => id !== CHAIN_SWAP);
 test.each(registry.map(({ id, category }, index) => [id, category, [2, 3, 4, 8][index % 4]]))
-("%s 능력을 규칙 12의 %s 분류와 %i인 좌석에서 한 번만 사용한다", (type, category, size) => {
+("%s 능력을 %s 분류와 %i인 좌석에서 한 번만 사용한다", (type, category, size) => {
     const { game, round } = start(size);
     game.settings.rules.abilities = true;
     const publicCards = (id) => ["2", "3"].map((rank) => ({ id: `${id}-${rank}`, rank, suit: "♠" }));
@@ -208,6 +208,109 @@ test.each(registry.map(({ id, category }, index) => [id, category, [2, 3, 4, 8][
         expect(chooseCard(game, "A", type === "reorder" ? undefined : ids[0], 2002, type === "reorder" ? ids : undefined)).toBeNull();
         expect(round.choice).toBeNull();
     }
+});
+
+test.each([2, 3, 4, 5, 6, 7, 8])("최대 8인 방에서 실제 %i인 기준으로 지급 목록을 만들고 중복 추첨을 유지한다", (size) => {
+    const seats = members.slice(0, size);
+    const basePool = eligibleAbilityPool({ rulesVersion: 12, playerCount: 8 });
+    const pool = eligibleAbilityPool({ rulesVersion: 13, playerCount: size });
+    expect(pool).toEqual(size === 2 ? basePool : [...basePool, CHAIN_SWAP]);
+    expect(drawAbilities(pool.length, (bound) => {
+        expect(bound).toBe(pool.length);
+        return bound - 1;
+    }, { rulesVersion: 13, playerCount: size }).map(({ type }) => type)).toEqual(Array(pool.length).fill(pool.at(-1)));
+    const inventories = Object.fromEntries(seats.map((id) => [id, {}]));
+    const room = { id: "room", members: Object.fromEntries(seats.map((id) => [id, { name: id }])),
+        settings: { maxPlayers: 8, rules: { ...GAME_DEFAULTS, eventChance: 0 } } };
+    const game = createMultiplayerGame(room, inventories, 1000, (bound) => bound - 1);
+    expect(Object.values(game.inventories).flatMap((items) => items.map(({ type }) => type)))
+        .toEqual(Array(size * GAME_DEFAULTS.abilityCount).fill(pool.at(-1)));
+});
+
+test("저장된 규칙 12 게임은 다음 라운드에도 황금 카드 7을 유지한다", () => {
+    const { game, ids } = start(2);
+    delete game.rulesVersion;
+    game.round.rulesVersion = 12;
+    game.settings.rules.eventChance = 100;
+    const random = (bound) => bound === 4 ? 1 : 0;
+    expect(createRound(game, ids, { A: {}, B: {} }, 2000, random)).toMatchObject({ rulesVersion: 12, event: { type: "goldenCard" } });
+    expect(createRound(game, ids, { A: {}, B: {} }, 2000, random).event).not.toHaveProperty("goldenRank");
+});
+
+const setupChain = () => {
+    const { game, round } = start(4);
+    game.settings.rules.abilities = true;
+    game.inventories.A = [{ id: "chain", type: CHAIN_SWAP }];
+    const cards = Object.fromEntries(["8", "3", "K", "2"].map((rank, index) => [members[index], { id: `public-${rank}`, rank, suit: "♠" }]));
+    for (const [id, card] of Object.entries(cards)) round.hands[id][0].cards.push(card);
+    const action = (targetPlayerIds, extra = {}) => useAbility(game, "A", { abilityId: "chain", targetPlayerIds, ...extra }, 2000, { random: () => 0 });
+    return { game, round, cards, action };
+};
+
+test("선택 순서대로 세 손패를 순환 교환하고 점수와 스탠드를 기존 규칙으로 갱신한다", () => {
+    const { game, round, cards, action } = setupChain();
+    for (const id of ["B", "C", "D"]) {
+        round.players[id].stood = true;
+        round.hands[id][0].done = true;
+    }
+    const initial = round.order.map((id) => round.hands[id][0].cards.slice(0, 2));
+    expect(action(["B", "C"])).toBeNull();
+    expect(round.order.map((id) => round.hands[id][0].cards.slice(0, 2))).toEqual(initial);
+    expect(round.order.map((id) => round.hands[id][0].cards.at(-1))).toEqual([cards.C, cards.A, cards.B, cards.D]);
+    expect(round.order.map((id) => round.players[id].stood)).toEqual([false, false, false, true]);
+    expect(round.chainSwaps[0].moves.map(({ fromId, toId }) => [fromId, toId])).toEqual([["A", "B"], ["B", "C"], ["C", "A"]]);
+    expect(round.events.find(({ ability }) => ability === CHAIN_SWAP).changes.map(({ score, bust }) => [score, bust]))
+        .toEqual([[26, false], [24, false], [19, false]]);
+    expect(game.inventories.A).toEqual([]);
+});
+
+test("세 핸드에서 무작위 인덱스를 각각 적용하며 CAS 재시도에는 같은 카드를 사용한다", () => {
+    const { game, round } = setupChain();
+    for (const id of ["A", "B", "C"]) round.hands[id][0].cards.push({ id: `${id}:second`, rank: "5", suit: "♥" });
+    const body = { abilityId: "chain", targetPlayerIds: ["C", "B"] };
+    let selected;
+    let draws = 0;
+    const prepare = (build) => selected ??= build();
+    const random = (bound) => { expect(bound).toBe(2); return [1, 0, 1][draws++]; };
+    const copy = structuredClone(game);
+    expect(useAbility(copy, "A", body, 2000, { prepare, random })).toBeNull();
+    expect(useAbility(game, "A", body, 2000, { prepare, random })).toBeNull();
+    expect(draws).toBe(3);
+    expect(round.chainSwaps[0].moves.map(({ fromId, toId, card }) => [fromId, toId, card.id]))
+        .toEqual([["A", "C", "A:second"], ["C", "B", "public-K"], ["B", "A", "B:second"]]);
+    expect(round.chainSwaps).toEqual(copy.round.chainSwaps);
+});
+
+test("잘못된 대상, 비공개·복제·융합 카드, 이탈과 기권을 거부하면서 보유 능력을 유지한다", () => {
+    const { game, round, cards, action } = setupChain();
+    expect(action(["B", "B"])).toMatch(/서로 다른/);
+    expect(action(["A", "C"])).toMatch(/서로 다른/);
+    expect(action(["B", "missing"])).toMatch(/서로 다른/);
+    expect(action(["B", "C"], { cardId: round.hands.B[0].cards[0].id })).toMatch(/무작위/);
+    round.hands.B[0].cards[2] = { ...cards.B, copy: true };
+    round.hands.B[0].cards.push({ id: "fusion", fusionValue: 3 });
+    expect(action(["B", "C"])).toMatch(/공개 카드/);
+    round.players.C.folded = true;
+    round.players.D.folded = true;
+    expect(abilityView(game, "A").items[0].reason).toMatch(/상대 두 명/);
+    expect(action(["B", "C"])).toMatch(/활동 중/);
+    expect(game.inventories.A).toHaveLength(1);
+    round.hands.B[0].cards = [...round.hands.B[0].cards.slice(0, 2), cards.B];
+    round.players.C.folded = false;
+    expect(abilityView(game, "A").items[0].reason).toBeUndefined();
+    expect(action(["B", "C"])).toBeNull();
+});
+
+test.each(["B", "C"])("상대 %s의 보호막은 전체 교환을 막고 기존 보호막·능력 소비 정책을 따른다", (id) => {
+    const { game, round, cards, action } = setupChain();
+    cards[id].shielded = true;
+    const before = structuredClone(round.hands);
+    const passStreak = round.passStreak = 1;
+    expect(action(["B", "C"])).toBeNull();
+    expect(round.hands).toEqual(before);
+    expect(round.chainSwaps[0]).toMatchObject({ moves: [], blockedPlayerId: id });
+    expect(round.passStreak).toBe(passStreak);
+    expect(game.inventories.A).toEqual([]);
 });
 
 test("퍼펙트 핸드 개인 업적은 실제 동시 달성자에게만 해당 인원과 그 이하 단계를 연다", () => {

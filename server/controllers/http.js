@@ -87,7 +87,7 @@ const readBody = async (req) => {
     }
 };
 
-export const createHandler = ({ env = process.env, repository, multiplayerRepository, clock = Date.now, deckFactory, randomStarter, randomRound, randomAbility, randomEffect,
+export const createHandler = ({ env = process.env, repository, multiplayerRepository, clock = Date.now, deckFactory, randomStarter, randomRound, randomMemberRound, randomAbility, randomEffect,
     randomChipAmount, achievementDefinitions = ACHIEVEMENT_DEFINITIONS } = {}) => {
     const definitions = compileAchievements(achievementDefinitions);
     let storage = repository;
@@ -180,7 +180,7 @@ export const createHandler = ({ env = process.env, repository, multiplayerReposi
                     return send(200, { success: true, data });
                 }
                 if (gameRoute) {
-                    games ??= createGames({ repository: memberStorage, clock, deckFactory });
+                    games ??= createGames({ repository: memberStorage, clock, deckFactory, randomAbility });
                     const body = req.method === "POST" ? await readBody(req) : null;
                     if (maintenance === "drain" && body?.action === "next") throw new RoomError("MAINTENANCE", "게임 전환을 준비 중입니다.", 503);
                     const actor = await accounts.actor(token);
@@ -189,7 +189,7 @@ export const createHandler = ({ env = process.env, repository, multiplayerReposi
                     return send(200, { success: true, data });
                 }
                 if (roomRoute) {
-                    rooms ??= createRooms({ repository: memberStorage, clock, randomAbility });
+                    rooms ??= createRooms({ repository: memberStorage, clock, random: randomMemberRound, randomAbility });
                     const actor = await accounts.actor(token);
                     const body = req.method === "POST" ? await readBody(req) : null;
                     const data = body === null ? await rooms.current(actor, url.searchParams.get("roomId")) :

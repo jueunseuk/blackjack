@@ -10,6 +10,7 @@ import { api, errorText } from "@/apis/client";
 import { InfoDialog } from "@/components/InfoDialog";
 import { AbilityGuideExcerpt } from "@/components/abilities/AbilityGuideExcerpt";
 import { AbilitySpotlight, spotlightDuration } from "@/components/game/AbilitySpotlight";
+import { chainSwapDirection } from "@/components/game/ChainSwapResult";
 import { PlayingCard } from "@/components/game/PlayingCard";
 import { RoundGoldBonus } from "@/components/game/RoundGoldBonus";
 import { BroadcastCallout } from "@/components/spectate/BoardParts";
@@ -179,7 +180,7 @@ export const MemberWatch = () => {
         {data && !game && <Panel><h2>대기실</h2><p>{data.members.map(({ name }) => name).join(" · ")}</p></Panel>}
         {game && <>
             <Target><Muted>라운드 {round.number} · 타겟 넘버</Muted><strong>{round.targetScore}</strong>
-                <Row>{round.event && <span>{eventTitle(round.event)}</span>}<RoundGoldBonus multiplier={round.goldMultiplier} /></Row></Target>
+                <Row>{round.event && <span>{eventTitle(round.event, { includeLegacyGoldenScore: true })}</span>}<RoundGoldBonus multiplier={round.goldMultiplier} /></Row></Target>
             <Table aria-label="참가자 카드 테이블" $columns={columns}>
                 {round.players.map((player) => {
                     const row = round.result?.rows.find(({ id }) => id === player.id);
@@ -201,13 +202,14 @@ export const MemberWatch = () => {
                 {settings.feed && <Panel><h2>LIVE FEED</h2><ScoreRows>{events.filter((event) => labels[event.type] || event.ability || event.awards).slice(-8).reverse().map((event) =>
                     <p key={event.sequence}>{names[event.playerId] ?? ""} {event.ability ? abilityDefinition(event.ability, round.rulesVersion)?.name :
                         event.awards ? `업적 ${event.awards.length}개 달성` : labels[event.type]}{event.targetPlayerId && ` · 대상 ${names[event.targetPlayerId]}`}
+                        {event.chainSwap && ` · ${chainSwapDirection(event.chainSwap, names)}`}
                         {event.blockedCard && " · 보호막 차단"}{event.pending && " · 예약"}</p>)}</ScoreRows></Panel>}
             </Bottom>
             {round.safeEffects?.map((effect, index) => <Muted key={index}>{names[effect.playerId]} · {abilityDefinition(effect.type, round.rulesVersion).name} ·
                 {effect.status === "applied" ? "발동" : effect.blocked ? "보호막 차단 · 능력 반환" : effect.status === "returned" ? "미발동 · 능력 반환" : "폴드로 발동 생략"}</Muted>)}
             {cue?.type === "ABILITY_USED" && canShowAbility && <AbilitySpotlight key={cue.sequence} event={{ ...cue, blocked: cue.blockedCard,
                 targetCard: round.players.find(({ id }) => id === cue.targetPlayerId)?.cards.find(({ id }) => id === (cue.sourceId ?? cue.selectedIds?.[0])) }}
-                name={names[cue.playerId]} targetName={names[cue.targetPlayerId]} large rulesVersion={round.rulesVersion} onDismiss={dismiss}
+                name={names[cue.playerId]} targetName={names[cue.targetPlayerId]} names={names} large rulesVersion={round.rulesVersion} onDismiss={dismiss}
                 onDetails={() => { setReference({ ability: cue.ability, roundId: round.id }); dismiss(); }} />}
             {visibleReference && <InfoDialog closeFirst title={`${abilityDefinition(visibleReference.ability, round.rulesVersion).name} 도움말`} onDismiss={() => setReference(null)}>
                 <AbilityGuideExcerpt type={visibleReference.ability} rulesVersion={round.rulesVersion} />

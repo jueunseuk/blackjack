@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { createAccounts } from "../../server/multiplayer/accounts.js";
 import { gameKey } from "../../server/multiplayer/rooms.js";
 import { record } from "../../server/repositories/multiplayer.js";
+import { MULTIPLAYER_RULES_VERSION } from "../../shared/multiplayer.js";
 import { withApi } from "../fixtures/http.js";
 import { localMultiplayer, testRedisPort } from "../fixtures/localRedis.js";
 import { memoryMultiplayer } from "../fixtures/multiplayer.js";
@@ -69,7 +70,7 @@ describe.each([
             const active = race.find(({ status }) => status === 200).data;
             const gameField = gameKey(active.gameId);
             const game = record(await repo.read([gameField]), gameField);
-            expect(game.round).toMatchObject({ targetScore: 27, rulesVersion: 12, phase: "BETTING" });
+            expect(game.round).toMatchObject({ targetScore: 27, rulesVersion: MULTIPLAYER_RULES_VERSION, phase: "BETTING" });
             expect(game.round.order.toSorted()).toEqual([host.id, a.id, b.id].toSorted());
             expect((await join(request, outsider, room.code)).error.code).toBe("GAME_IN_PROGRESS");
             expect((await command(request, a, active, "remove", { targetId: host.id })).error.code).toBe("GAME_IN_PROGRESS");

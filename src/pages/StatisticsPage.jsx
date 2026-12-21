@@ -4,9 +4,11 @@ import styled from "styled-components";
 
 import { ABILITY_CATALOG, abilityGuidePath, LEGACY_CHOICE } from "../../shared/abilities.js";
 import { cardStyleSlot, DEFAULT_CARD_STYLE } from "../../shared/cosmetics.js";
+import { FIRST_MULTIPLAYER_RULES_VERSION } from "../../shared/multiplayer.js";
 import { cardLabel } from "../../shared/scoring.js";
 import { api, errorText } from "@/apis/client";
 import { signedChips } from "@/components/game/ChipAmount";
+import { ChainSwapResult } from "@/components/game/ChainSwapResult";
 import { Cards, PlayingCard } from "@/components/game/PlayingCard";
 import { BLACKJACK_TARGET, eventTitle, NEGATIVE_RANKS, RESULTS, formatChips } from "@/constants/app";
 import { useRoom } from "@/contexts/RoomContext";
@@ -102,7 +104,7 @@ const History = ({ players, generation, historyCount }) => {
         {result?.rows.map((row) => <Record key={`${row.roundId}:${row.playerId}`}>
             <strong>{players.find((player) => player.id === row.playerId || player.legacyId === row.playerId)?.name ?? "내 기록"}{row.sharedWin && " · 공동 승리"}</strong>
             {row.participantNames?.length > 0 && <Muted>당시 참가 {row.participantNames.join(" · ")}</Muted>}
-            <Muted>{ruleLabels[row.rulesVersion] ?? (row.rulesVersion === 12 ? "다인용 규칙" : "게임 기록")} · {Number.isFinite(row.time) ?
+            <Muted>{ruleLabels[row.rulesVersion] ?? (row.rulesVersion >= FIRST_MULTIPLAYER_RULES_VERSION ? "다인용 규칙" : "게임 기록")} · {Number.isFinite(row.time) ?
                 <time dateTime={new Date(row.time).toISOString()}>{new Date(row.time).toLocaleString("ko-KR")}</time> : "시각 미기록"}</Muted>
             <Muted>목표 점수 {row.targetScore ?? BLACKJACK_TARGET}점
                 {row.decks && ` · ${row.decks}덱`}
@@ -110,11 +112,12 @@ const History = ({ players, generation, historyCount }) => {
                 {row.negativeCards === true && row.negativeCardCounts && ` · 덱당 ${NEGATIVE_RANKS.map((rank) => `${rank} 카드 ${row.negativeCardCounts[rank]}장`).join(" · ")}`}
             </Muted>
             {(row.event || row.ability || row.specialAbility || row.goldenBlessing || row.goldEarned) && <Muted>
-                {[row.event && eventTitle(row.event), row.ability && `랜덤 능력 · ${ABILITY_CATALOG[row.ability].name} 사용`,
+                {[row.event && eventTitle(row.event, { includeLegacyGoldenScore: true }), row.ability && `랜덤 능력 · ${ABILITY_CATALOG[row.ability].name} 사용`,
                     row.specialAbility && `스페셜 능력 · ${ABILITY_CATALOG[row.specialAbility].name} 사용`, row.goldenBlessing && "골드 보상 2배",
                     row.goldEarned && `골드 코인 +${row.goldEarned}개 · 적용 배율 ×${row.goldEarned}`].filter(Boolean).join(" · ")}
             </Muted>}
             {row.ability === LEGACY_CHOICE && <Link to={abilityGuidePath(LEGACY_CHOICE)}>이전 랜덤 선택 규칙</Link>}
+            {row.chainSwap && <ChainSwapResult result={row.chainSwap} names={row.chainSwapNames} />}
             {row.initialBet != null && <Muted>초기 {formatChips(row.initialBet)}칩 · 공통 추가 {formatChips(row.additionalBet)}칩 · 전체 베팅 {formatChips(row.totalBet)}칩</Muted>}
             {row.hands.map((hand, index) => <p key={index}>{row.hands.length > 1 && `핸드 ${index + 1} · `}{RESULTS[hand.result]} · {hand.score}점 · {(hand.cards ?? []).map((card) => cardLabel(card)).join(" ")}
                 {hand.settlement ? ` · 베팅 ${formatChips(hand.bet)}칩 · 최종 지급액 ${formatChips(hand.paid)}칩 · 순손익 ${signedChips(hand.paid - hand.bet)}칩`

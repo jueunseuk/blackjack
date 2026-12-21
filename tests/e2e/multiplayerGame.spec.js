@@ -12,6 +12,115 @@ const add = (context, origin, index) => post(context.request, origin, "auth/regi
     login: `multi_${index}`, nickname: `참가자 ${index + 1}`, password: "browser-only fixture password", confirmation: "browser-only fixture password"
 }, 201);
 
+const startChainGame = async (contexts, origin) => {
+    const [host, ...opponents] = contexts;
+    const profiles = await Promise.all(contexts.map(async (context, index) => (await add(context, origin, index)).profile));
+    const room = await post(host.request, origin, "rooms/create", { name: "연쇄 교환 검증", actionId: randomUUID(), maxPlayers: 8, rounds: 1,
+        fixedTarget: 30, rules: { eventChance: 100 } });
+    for (const context of opponents) await post(context.request, origin, "rooms/join", { code: room.code });
+    for (const context of contexts) await post(context.request, origin, "rooms/ready", { roomId: room.id, actionId: randomUUID(), ready: true });
+    const { data: ready } = await (await host.request.get("/api/rooms/current")).json();
+    await post(host.request, origin, "rooms/start", { roomId: room.id, actionId: randomUUID(), expectedVersion: ready.version });
+    return { profiles, room };
+};
+
+test("최대 8인 방에 실제 2명이 시작하면 최초 지급과 전체 재추첨에 연쇄 교환이 없다", async ({ browser, baseURL, request }) => {
+    expect((await request.post("/__browser/reset?scenario=chainSwap")).ok()).toBe(true);
+    const contexts = await Promise.all(Array.from({ length: 2 }, () => browser.newContext({ baseURL })));
+    try {
+        await startChainGame(contexts, baseURL);
+        const [host, other] = await Promise.all(contexts.map((context) => context.newPage()));
+        const donation = (page) => page.getByRole("button", { name: "기부", exact: true });
+        const chain = (page) => page.getByRole("button", { name: "연쇄 교환", exact: true });
+        for (const page of [host, other]) {
+            await page.goto("/lobby");
+            await expect(donation(page)).toHaveCount(3);
+            await expect(chain(page)).toHaveCount(0);
+        }
+        const reroll = host.getByRole("button", { name: "랜덤 능력 전체 재추첨 · 50칩" });
+        await reroll.click();
+        await expect(reroll).toHaveCount(0);
+        await expect(donation(host)).toHaveCount(3);
+        await expect(chain(host)).toHaveCount(0);
+        const { data: game } = await (await host.request.get("/api/games/current")).json();
+        expect(game).toMatchObject({ round: { rulesVersion: 13 }, reroll: { remaining: 0 } });
+        expect(game.round.order).toHaveLength(2);
+    } finally {
+        await Promise.all(contexts.map((context) => context.close()));
+    }
+});
+
+test("연쇄 교환의 지급과 순서 선택, 황금 카드, 관전과 가이드를 로컬 브라우저에서 확인한다", async ({ browser, baseURL, request }) => {
+    expect((await request.post("/__browser/reset?scenario=chainSwap")).ok()).toBe(true);
+    const contexts = await Promise.all(Array.from({ length: 4 }, (_, index) =>
+        browser.newContext({ baseURL, viewport: { width: index === 0 ? 390 : 1200, height: 900 } })));
+    try {
+        const [a, b, c, spectator] = contexts;
+        const { profiles: [first, second, third], room } = await startChainGame([a, b, c], baseURL);
+        const get = async (context) => (await (await context.request.get("/api/games/current")).json()).data;
+        const act = async (context, action, fields = {}) => {
+            const state = await get(context);
+            return post(context.request, baseURL, "games/action", { action, roomId: room.id, gameId: state.id,
+                roundId: state.round.id, expectedVersion: state.version, offerVersion: state.round.offerVersion, actionId: randomUUID(), ...fields });
+        };
+        const player = await a.newPage();
+        const watch = await spectator.newPage();
+        await player.goto("/lobby");
+        await watch.goto("/spectate");
+        await watch.getByLabel("방 코드").fill(room.code);
+        await watch.getByRole("button", { name: "관전 입장" }).click();
+        const golden = "황금 카드 · 3 → 6점";
+        await expect(player.getByText(golden)).toBeVisible();
+        await expect(watch.getByText(golden)).toBeVisible();
+        const ability = player.getByRole("button", { name: "연쇄 교환", exact: true });
+        await expect(ability).toHaveCount(3);
+        await expect(ability.first()).toBeDisabled();
+        await expect(player.getByText(/자신의 카드 조작 차례에 사용할 수 있습니다/).first()).toBeVisible();
+        await act(a, "propose", { amount: 100 });
+        await act(b, "accept");
+        await act(c, "accept");
+        for (const context of [a, b, c]) {
+            await act(context, "hit");
+            await act(context, "pass");
+        }
+        await player.reload();
+        await watch.reload();
+        await expect(player.getByText(golden)).toBeVisible();
+        await expect(watch.getByText(golden)).toBeVisible();
+        await ability.first().click();
+        const targetOne = player.getByLabel("첫 번째 상대");
+        const targetTwo = player.getByLabel("두 번째 상대");
+        await expect(targetTwo).toBeDisabled();
+        await targetOne.selectOption(second.id);
+        await expect(targetTwo.getByRole("option", { name: second.name })).toHaveCount(0);
+        await targetTwo.selectOption(third.id);
+        const direction = `${first.name} → ${second.name} → ${third.name} → ${first.name}`;
+        for (const width of [390, 1200]) {
+            await player.setViewportSize({ width, height: 900 });
+            await expect(player.getByText(`교환 방향 · ${direction}`)).toBeVisible();
+            await expect.poll(() => player.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        }
+        await player.getByRole("button", { name: "능력 사용", exact: true }).click();
+        await expect(player.getByRole("heading", { name: "연쇄 교환 결과" })).toBeVisible();
+        await expect(player.getByRole("region", { name: "내 카드" }).getByRole("img", { name: "K ♠" })).toBeVisible();
+        const cue = watch.getByRole("dialog", { name: /능력 사용/ });
+        await expect(cue.getByText(direction, { exact: true })).toBeVisible();
+        await expect(watch.getByRole("img", { name: "비공개 카드" })).toHaveCount(6);
+        for (const context of [a, b, c]) await act(context, "stand");
+        await player.goto("/statistics");
+        await expect(player.getByText(direction, { exact: true })).toBeVisible();
+        await expect(player.getByText(/황금 카드 · 3 → 6점 · 랜덤 능력 · 연쇄 교환 사용/)).toBeVisible();
+        await watch.goto("/guide/normal-abilities");
+        await watch.getByRole("link", { name: "연쇄 교환", exact: true }).click();
+        await expect(watch.getByRole("heading", { name: "연쇄 교환", exact: true })).toBeVisible();
+        await expect(watch.getByRole("img", { name: "K ♠" })).toBeVisible();
+        await watch.goto("/guide/events");
+        await expect(watch.getByText(/3 → 6점 · K → 20점/)).toBeVisible();
+    } finally {
+        await Promise.all(contexts.map((context) => context.close()));
+    }
+});
+
 test("네 자리 대기실에서 방 코드로 시작하고 세션을 복구해 공동 승리를 정산한다", async ({ browser, baseURL, request }, info) => {
     expect((await request.post("/__browser/reset?scenario=members")).ok()).toBe(true);
     const contexts = await Promise.all(Array.from({ length: 4 }, (_, index) =>

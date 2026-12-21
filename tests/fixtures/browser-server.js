@@ -20,6 +20,8 @@ const perfectDecks = [["A", "K", "A", "Q", "3"]];
 const scenarios = {
     members: { multiplayer: true, abilities: Array(25).fill("forcedDraw"),
         roundDecks: [["8", "8", "8", "8", "8", "8", "8", "8", "7", "7", "7", "7", "7", "7", "7", "7", "2", "3", "4"]] },
+    chainSwap: { multiplayer: true, randomAbility: (bound) => bound - 1, memberRules: { 100: 0, 5: 1, 16: 2 },
+        roundDecks: [["4", "4", "4", "5", "5", "5", "8", "3", "K"]] },
     goldenDominion: {
         roundDecks: [["9", "8", "K", "8", "2"]],
         gold: { PLAYER_ONE: 6, PLAYER_TWO: 4 },
@@ -82,7 +84,7 @@ const scenarios = {
 let offset;
 let repository;
 const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities = [], gold = {}, inventories = {}, initialChips = "1000",
-    startTime = Date.parse("2026-01-01T09:30:00+09:00"), achievementDefinitions, multiplayer = false } = {}) => {
+    startTime = Date.parse("2026-01-01T09:30:00+09:00"), achievementDefinitions, multiplayer = false, memberRules, randomAbility } = {}) => {
     offset = startTime - Date.now();
     repository = memoryRepository(gold, inventories);
     let roll = 0;
@@ -97,7 +99,8 @@ const createFixture = ({ roundDecks = decks, target = 21, rules = [], abilities 
         clock: () => Date.now() + offset,
         randomStarter: () => starter++ % 2,
         randomRound: (bound) => rules[roll++] ?? (bound === 21 ? target - 15 : bound - 1),
-        randomAbility: () => Object.keys(NORMAL_ABILITIES).indexOf(abilities[inventory++] ?? "goldenBlessing"),
+        randomMemberRound: memberRules && ((bound) => memberRules[bound] ?? bound - 1),
+        randomAbility: randomAbility ?? (() => Object.keys(NORMAL_ABILITIES).indexOf(abilities[inventory++] ?? "goldenBlessing")),
         randomEffect: () => 0,
         randomChipAmount: () => 3,
         deckFactory: (_settings, round) => (roundDecks[round - 1] ?? roundDecks.at(-1))
